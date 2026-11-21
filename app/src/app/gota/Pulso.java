@@ -86,6 +86,26 @@ final class Pulso {
     }
 
     /** Aviso simples; copiar = {rótulo, texto} põe um botão que copia o texto. */
+    /** As Mãos se desligaram sozinhas (app de banco aberto ou tempo sem uso): avisa, e o toque leva ao passo de religar. */
+    static void maosDesligadas(Context c, String motivo, String app) {
+        canais(c);
+        String texto = "banco".equals(motivo)
+                ? "Você abriu " + (app.isEmpty() ? "um app de banco" : app) + ", então as Mãos se desligaram para o banco não bloquear o celular. Quando terminar, toque aqui para religar."
+                : "tempo".equals(motivo) ? "Ficaram um tempo sem uso e se desligaram por segurança. Toque aqui quando quiser religar."
+                : "As Mãos foram desligadas. Toque aqui quando quiser religar.";
+        android.content.Intent i = new android.content.Intent(c, MainActivity.class).putExtra("maos", true)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        Notification n = new Notification.Builder(c, "banco".equals(motivo) ? CANAL_AVISOS : "convite")
+                .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+                .setContentTitle("🖐️ Mãos da Gota desligadas")
+                .setContentText(texto)
+                .setStyle(new Notification.BigTextStyle().bigText(texto))
+                .setContentIntent(PendingIntent.getActivity(c, 290, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
+                .setAutoCancel(true)
+                .build();
+        c.getSystemService(NotificationManager.class).notify(290, n);
+    }
+
     static void aviso(Context c, int id, String titulo, String texto, String[] copiar) {
         canais(c);
         Notification.Builder b = new Notification.Builder(c, CANAL_AVISOS)

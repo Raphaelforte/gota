@@ -12,7 +12,10 @@ import android.service.notification.StatusBarNotification;
 public class Avisos extends NotificationListenerService {
     static volatile Avisos instancia;
 
-    @Override public void onListenerConnected() { instancia = this; }
+    @Override public void onListenerConnected() {
+        instancia = this;
+        if (!Protecao.gotaInstalada(this)) { instancia = null; requestUnbind(); }   // Gota desinstalada: para de ler
+    }
 
     // código de verificação: palavra-chave + 4 a 8 dígitos (aceita "123-456" e "123 456")
     private static final java.util.regex.Pattern PALAVRA = java.util.regex.Pattern.compile(

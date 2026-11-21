@@ -22,6 +22,13 @@ public class PonteGota extends ContentProvider {
         int uid = Binder.getCallingUid();
         if (getContext().getPackageManager().checkSignatures(uid, android.os.Process.myUid()) != PackageManager.SIGNATURE_MATCH) return null;
         Bundle r = new Bundle();
+        if ("maos_desligou".equals(metodo) && extras != null) {
+            long id = Binder.clearCallingIdentity();
+            try { Pulso.maosDesligadas(getContext(), extras.getString("motivo", ""), extras.getString("app", "")); }
+            finally { Binder.restoreCallingIdentity(id); }
+            r.putBoolean("ok", true);
+            return r;
+        }
         if ("codigo".equals(metodo) && extras != null) {
             if (!Cerebro.prefs(getContext()).getBoolean("proativa", false)) { r.putBoolean("ok", false); return r; }
             String cod = extras.getString("codigo", "");

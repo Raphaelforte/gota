@@ -29,10 +29,74 @@ public class Maos extends AccessibilityService {
             + "exclu\\w*|apag\\w*|delet\\w*|remov\\w*|publica\\w*|postar|post|compartilh\\w*|share|ligar|chamar|call|assin\\w*|subscribe|"
             + "aceit\\w*|accept|contrat\\w*|pedir|fazer pedido|reservar|book|sair|logout|desinstal\\w*|bloque\\w*|denunci\\w*|resgat\\w*|sacar|investir)\\b");
 
-    @Override protected void onServiceConnected() { instancia = this; }
-    @Override public void onAccessibilityEvent(AccessibilityEvent e) {}
+    // ---------- proteção: desliga sozinha (banco aberto, tempo sem uso, Gota desinstalada) ----------
+
+    static volatile long ultimoUso;
+    private final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean desligando;
+
+    static void usado() { ultimoUso = android.os.SystemClock.elapsedRealtime(); }
+
+    private final Runnable relogio = new Runnable() {
+        @Override public void run() {
+            int min = Protecao.minutos(Maos.this);
+            if (min > 0 && android.os.SystemClock.elapsedRealtime() - ultimoUso > min * 60_000L) { desligar("tempo", null); return; }
+            h.postDelayed(this, 60_000);
+        }
+    };
+
+    private final android.content.BroadcastReceiver removido = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(android.content.Context c, android.content.Intent i) {
+            android.net.Uri u = i.getData();
+            if (u != null && "app.gota".equals(u.getSchemeSpecificPart()) && !i.getBooleanExtra(android.content.Intent.EXTRA_REPLACING, false))
+                semGota();
+        }
+    };
+
+    @Override protected void onServiceConnected() {
+        instancia = this;
+        usado();
+        if (!Protecao.gotaInstalada(this)) { semGota(); return; }
+        android.content.IntentFilter f = new android.content.IntentFilter(android.content.Intent.ACTION_PACKAGE_REMOVED);
+        f.addDataScheme("package");
+        registerReceiver(removido, f);
+        h.postDelayed(relogio, 60_000);
+    }
+
+    @Override public void onAccessibilityEvent(AccessibilityEvent e) {
+        if (e.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || e.getPackageName() == null) return;
+        String p = e.getPackageName().toString();
+        if (Protecao.bancos(this) && Protecao.ehBanco(p)) desligar("banco", p);
+    }
+
+    /** Desliga a Acessibilidade de verdade (some da lista de serviços ligados, que é o que os bancos olham). */
+    synchronized void desligar(String motivo, String app) {
+        if (desligando) return;
+        desligando = true;
+        h.removeCallbacks(relogio);
+        String nome = app;
+        try { if (app != null) nome = getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(app, 0)).toString(); } catch (Exception ignored) {}
+        if (!"gota".equals(motivo)) Protecao.avisarGota(this, motivo, nome);
+        instancia = null;
+        disableSelf();
+    }
+
+    /** A Gota foi desinstalada: as Mãos não ficam esquecidas ligadas; oferece desinstalar também. */
+    private void semGota() {
+        try {
+            startActivity(new android.content.Intent(android.content.Intent.ACTION_DELETE, android.net.Uri.parse("package:" + getPackageName()))
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception ignored) {}
+        desligar("gota", null);
+    }
+
     @Override public void onInterrupt() {}
-    @Override public boolean onUnbind(android.content.Intent i) { instancia = null; return super.onUnbind(i); }
+    @Override public boolean onUnbind(android.content.Intent i) {
+        instancia = null;
+        h.removeCallbacks(relogio);
+        try { unregisterReceiver(removido); } catch (Exception ignored) {}
+        return super.onUnbind(i);
+    }
 
     /** Janela do app que a pessoa está usando (pula as janelas da própria Gota). */
     private AccessibilityNodeInfo raiz() {

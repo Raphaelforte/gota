@@ -23,13 +23,24 @@ public class Ponte extends ContentProvider {
         }
         if (x == null) x = new Bundle();
         Maos m = Maos.instancia;
+        if (metodo.equals("config")) {
+            Protecao.prefs(getContext()).edit().putBoolean("bancos", x.getBoolean("bancos", true)).putInt("minutos", x.getInt("minutos", 30)).apply();
+            b.putString("ok", "ok");
+            return b;
+        }
+        if (metodo.equals("desligar")) {
+            if (m != null) m.desligar("pedido", null);
+            b.putString("ok", "As Mãos foram desligadas.");
+            return b;
+        }
         Avisos av = Avisos.instancia;
         if (metodo.equals("status")) {
             b.putBoolean("acessibilidade", m != null);
             b.putBoolean("notificacoes", av != null);
-            b.putInt("versao", 4);
+            b.putInt("versao", 5);
             return b;
         }
+        Maos.usado();   // pedido de verdade (status e config não contam como uso)
         if (metodo.equals("notificacoes") || metodo.equals("responder")) {
             if (av == null) { b.putString("erro", "A leitura de notificações das Mãos da Gota está desligada."); return b; }
             if (metodo.equals("notificacoes")) { b.putString("ok", av.listar()); return b; }

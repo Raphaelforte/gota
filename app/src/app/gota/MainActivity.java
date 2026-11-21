@@ -76,6 +76,7 @@ public class MainActivity extends Activity {
             finish();
             return;
         }
+        if (MaosPonte.instalado(this)) rede.submit(() -> MaosPonte.configurar(this));
         if (getIntent().getBooleanExtra("ligar", false) && Settings.canDrawOverlays(this)) {
             getIntent().removeExtra("ligar");
             ligar();
@@ -321,7 +322,22 @@ public class MainActivity extends Activity {
         boolean bateria = Linux.livreDaBateria(this);
         lista.addView(linhaAcao("🔋 Funcionar com a tela apagada", bateria ? "✓ liberado" : "liberar", bateria, () -> Linux.pedirLiberacaoBateria(this)));
         lista.addView(linhaAcao("📁 Organizar seus arquivos", arquivos ? "✓ permitido" : "permitir", arquivos, this::pedirArquivos));
-        lista.addView(linhaAcao("🖐️ Mãos da Gota (usar os apps por você)", maosEstado(), maosProntas(), this::guiaMaos));
+        View maos = linhaAcao("🖐️ Mãos da Gota (usar os apps por você)", maosEstado(), maosProntas(), this::guiaMaos);
+        maos.setOnClickListener(v -> guiaMaos());   // ligadas também abre (para desligar na hora)
+        lista.addView(maos);
+        if (MaosPonte.instalado(this)) {
+            lista.addView(chave("🏦 Desligar as Mãos sozinha ao abrir app de banco (evita o banco bloquear o celular)",
+                    Cerebro.prefs(this).getBoolean("maos_bancos", true), v -> {
+                        Cerebro.prefs(this).edit().putBoolean("maos_bancos", v).apply();
+                        rede.submit(() -> MaosPonte.configurar(this));
+                        if (!v) Toast.makeText(this, "Atenção: com as Mãos ligadas, alguns bancos bloqueiam transações.", Toast.LENGTH_LONG).show();
+                    }));
+            lista.addView(chave("⏱️ Desligar as Mãos depois de 30 minutos sem uso",
+                    Cerebro.prefs(this).getInt("maos_minutos", 30) > 0, v -> {
+                        Cerebro.prefs(this).edit().putInt("maos_minutos", v ? 30 : 0).apply();
+                        rede.submit(() -> MaosPonte.configurar(this));
+                    }));
+        }
         boolean teclado = tecladoLigado();
         lista.addView(linhaAcao("⌨️ Teclado da Gota (ditar e escrever em qualquer app)", teclado ? "trocar" : "ligar", teclado, this::ligarTeclado));
         boolean agCt = Aparelho.pode(this, Manifest.permission.READ_CALENDAR) && Aparelho.pode(this, Manifest.permission.READ_CONTACTS);
@@ -1056,7 +1072,9 @@ public class MainActivity extends Activity {
                 + (avisos ? "✅" : "3️⃣") + " Ler notificações (opcional)";
         String msg = "Com as Mãos, a Gota usa os apps por você quando você pedir: lê a tela, toca, escreve e rola.\n\n"
                 + "🔒 Ela nunca age sozinha, não lê senhas e mostra um cartão pedindo sua permissão antes de enviar, "
-                + "pagar, comprar ou apagar qualquer coisa. Para parar na hora, toque na gota.\n\n" + passos;
+                + "pagar, comprar ou apagar qualquer coisa. Para parar na hora, toque na gota.\n\n"
+                + "🏦 Apps de banco bloqueiam o celular quando veem a Acessibilidade ligada. Por isso as Mãos se desligam sozinhas "
+                + "quando você abre um banco e depois de 30 minutos sem uso. Para usar de novo é só religar aqui.\n\n" + passos;
         AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("🖐️ Mãos da Gota").setMessage(msg)
                 .setNegativeButton("Agora não", (d, w) -> Cerebro.prefs(this).edit().remove("maos_guia").apply());
         if (!inst) {
@@ -1078,15 +1096,23 @@ public class MainActivity extends Activity {
                 } catch (Exception e) { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
             });
         } else if (!avisos) {
+            b.setNeutralButton("Desligar agora", (d, w) -> desligarMaos());
             b.setPositiveButton("Ligar notificações", (d, w) -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
                     .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, MaosPonte.PACOTE + "/" + MaosPonte.PACOTE + ".Avisos")));
         } else {
             Cerebro.prefs(this).edit().remove("maos_guia").apply();
             b.setMessage(msg + "\n\nTudo ligado! Peça no chat, por exemplo: \"lê as últimas mensagens do grupo da família\".");
             b.setPositiveButton("Ok", null);
-            b.setNeutralButton("Desligar", (d, w) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+            b.setNeutralButton("Desligar agora", (d, w) -> desligarMaos());
         }
         b.show();
+    }
+
+    private void desligarMaos() {
+        rede.submit(() -> {
+            MaosPonte.desligar(this);
+            h.postDelayed(() -> { Toast.makeText(this, "Mãos desligadas. Para usar de novo, é só religar aqui.", Toast.LENGTH_LONG).show(); recreate(); }, 600);
+        });
     }
 
     private boolean tecladoLigado() {

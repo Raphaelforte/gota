@@ -9,7 +9,7 @@ import org.json.JSONObject;
 /** Fala com o complemento "Mãos da Gota" (app separado, mesma assinatura) pela porta dele. */
 final class MaosPonte {
     static final String PACOTE = "app.gota.maos";
-    static final int VERSAO = 4;
+    static final int VERSAO = 5;
     private static final Uri PORTA = Uri.parse("content://app.gota.maos.ponte");
 
     /** Pedido parado pela pessoa (tocou na gota enquanto ela usava o celular). */
@@ -19,6 +19,20 @@ final class MaosPonte {
 
     static long versaoInstalada(Context c) {
         try { return c.getPackageManager().getPackageInfo(PACOTE, 0).getLongVersionCode(); } catch (Exception e) { return 0; }
+    }
+
+    /** Passa para as Mãos as escolhas de proteção (desligar com banco aberto e depois de X minutos sem uso). */
+    static void configurar(Context c) {
+        try {
+            Bundle x = new Bundle();
+            x.putBoolean("bancos", Cerebro.prefs(c).getBoolean("maos_bancos", true));
+            x.putInt("minutos", Cerebro.prefs(c).getInt("maos_minutos", 30));
+            c.getContentResolver().call(PORTA, "config", null, x);
+        } catch (Exception ignored) {}
+    }
+
+    static void desligar(Context c) {
+        try { c.getContentResolver().call(PORTA, "desligar", null, null); } catch (Exception ignored) {}
     }
 
     /** {acessibilidade, notificacoes} ou null se não instalado / sem resposta. */
