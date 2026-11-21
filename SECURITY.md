@@ -13,4 +13,6 @@ Respondemos assim que possível e avisamos quando a correção for publicada.
 - Atualizações só são aceitas com a assinatura digital do projeto (ECDSA P-256) e conferência de SHA-256.
 - O APK é assinado com a chave do projeto; as Mãos só aceitam comandos da Gota assinada com a mesma chave.
 - As Mãos nunca leem campos de senha e pedem sua permissão antes de enviar, pagar, comprar, apagar ou mudar configurações.
+- As Mãos ficam desligadas por padrão e se desligam sozinhas após 5 minutos sem uso, para não deixar a Acessibilidade ligada à toa (e não atrapalhar apps de banco).
+- Com o celular bloqueado, a Gota não lê mensagens, agenda, contatos nem usa as Mãos.
 - Logins e chaves de API ficam só no aparelho e nunca entram no backup nem no relatório de problemas.

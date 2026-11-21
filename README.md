@@ -22,6 +22,7 @@ Não é preciso Termux, root nem nenhum comando.
 - **Mãos da Gota (opcional):** um complemento que deixa a Gota usar os apps por você (ler a tela, tocar, escrever, rolar,
   ler e responder notificações). Antes de enviar, pagar, comprar, apagar ou mudar uma configuração aparece um cartão
   pedindo a sua permissão, e tocar na gota para tudo na hora. A trava fica no próprio complemento, não na IA.
+  Ficam **desligadas por padrão** (veja [Apps de banco](#apps-de-banco)).
 - **Lembretes e rotinas:** "me lembra do remédio todo dia às 8", "toda sexta me manda um resumo dos e-mails".
 - **🔎 O que é isso?** Um toque e a Gota explica a tela (boleto, contrato, mensagem estranha) e avisa quando parece **golpe**.
 - **📬 O que perdi?** e **✍️ Responder:** resumo das conversas e respostas sugeridas no seu jeito de escrever (você aprova cada uma).
@@ -36,6 +37,26 @@ Não é preciso Termux, root nem nenhum comando.
 - Várias gotas com personalidades diferentes, roupinhas, sons e widget.
 - Backup num arquivo seu (Drive, e-mail, pendrive), com senha opcional.
 - Atualiza sozinha. As atualizações são assinadas digitalmente e o app recusa qualquer coisa sem a assinatura do projeto.
+
+## Apps de banco
+
+Apps de banco bloqueiam o celular ou as transações quando veem um app de Acessibilidade de fora da Play Store ligado.
+Por isso as **Mãos da Gota ficam desligadas por padrão** e só ficam ligadas enquanto você usa:
+
+- **Ligar/desligar fácil:** chave "🖐️ Mãos da Gota" nas Configurações da Gota ou o botão rápido "Mãos da Gota" na barra de cima.
+- **Enquanto estão ligadas** aparece um aviso fixo lembrando do banco, com o botão **Desligar agora**.
+- **Desligam sozinhas** depois de 5 minutos sem uso.
+- **Reserva:** se você esquecer e abrir um app de banco, elas tentam se desligar sozinhas. Alguns bancos verificam
+  no instante em que abrem, então **desligue antes de abrir o banco**.
+- **Se a Gota for desinstalada,** as Mãos se desligam e oferecem desinstalar também.
+
+A Gota sem as Mãos não interfere nos apps de banco.
+
+## Galaxy Watch
+
+Ligue "⌚ Conversar pelo relógio" nas Configurações da Gota. No relógio, toque em "💧 Falar com a Gota" › Responder e fale.
+Se não aparecer, no app **Galaxy Wearable › Configurações do relógio › Notificações**: ligue a Gota nas notificações
+de apps e ligue "mostrar mesmo com o celular em uso".
 
 ## Privacidade
 
@@ -53,7 +74,7 @@ privada do próprio app. Nele ficam o "cérebro" (`cerebro/servidor.py`), o Clau
 - `build.sh`: monta o APK (`RELEASE=1 ./build.sh` para a versão de publicar).
 - `scripts/publicar-atualizacao.sh`: gera o manifesto de atualização assinado.
 
-Licenças de terceiros: [AVISOS-DE-TERCEIROS.md](AVISOS-DE-TERCEIROS.md).
+Licenças de terceiros: [AVISOS-DE-TERCEIROS.md](AVISOS-DE-TERCEIROS.md). O que mudou em cada versão: [NOVIDADES.md](NOVIDADES.md).
 
 ## Licença
 
