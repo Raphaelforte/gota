@@ -325,6 +325,39 @@ public class FloatService extends Service {
         }
     }
 
+    private int telaAltura() {
+        android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+        wm.getDefaultDisplay().getRealMetrics(m);
+        return m.heightPixels;
+    }
+
+    private long faixaLida = 0;
+    private float[] faixaCache;
+
+    /** Faixa vertical (em pixels da tela) ocupada pelo puxador do Painel Edge no lado dado; null se não houver. */
+    int[] faixaPainelSamsung(int lado, int H) {
+        if (!"samsung".equalsIgnoreCase(android.os.Build.MANUFACTURER)) return null;
+        long ag = SystemClock.uptimeMillis();
+        if (faixaCache == null || ag - faixaLida > 5000) {
+            android.content.ContentResolver cr = getContentResolver();
+            float ligado = 1, pos = -1, tam = -1, area = -1;
+            try { ligado = android.provider.Settings.Secure.getInt(cr, "edge_enable", 1); } catch (Exception ignored) {}
+            try { pos = android.provider.Settings.System.getFloat(cr, "edge_handler_position_percent", -1f); } catch (Exception ignored) {}
+            try { tam = android.provider.Settings.Secure.getFloat(cr, "edge_handle_size_percent", -1f); } catch (Exception ignored) {}
+            try { area = android.provider.Settings.System.getInt(cr, "active_edge_area", -1); } catch (Exception ignored) {}
+            faixaCache = new float[]{ligado, pos, tam, area};
+            faixaLida = ag;
+        }
+        if (faixaCache[0] == 0) return null;                                   // painel desligado
+        int area = (int) faixaCache[3];
+        if ((area == 1 && lado < 0) || (area == 0 && lado > 0)) return null;   // puxador do outro lado
+        float pos = faixaCache[1], tam = faixaCache[2];
+        if (pos < 0) return new int[]{Math.round(H * 0.30f), Math.round(H * 0.70f)};   // não deu para ler: evita o meio da borda
+        float alt = Math.max(H * Math.max(tam, 8f) / 100f, dp(90));
+        float y = H * pos / 100f;
+        return new int[]{Math.round(y - alt * 0.6f), Math.round(y + alt * 1.1f)};
+    }
+
     private void widget(String linha, boolean sempre) {
         long agora = SystemClock.uptimeMillis();
         if (!sempre && agora - ultimoWidget < 4000) return;
@@ -432,7 +465,7 @@ public class FloatService extends Service {
             lpGota.x = Math.round(centro - tam / 2f);
             // começa alta (20% da tela): longe da aba do painel lateral (Edge) da Samsung, que fica no meio da borda
             int yPadrao = g.id.equals("gota") ? prefs.getInt("y", b.height() / 5) : b.height() / 5 + ordem * dp(88);
-            lpGota.y = Math.max(dp(40), Math.min(prefs.getInt("y_" + g.id, yPadrao), b.height() - tam - dp(60)));
+            lpGota.y = yLivre(Math.max(dp(40), Math.min(prefs.getInt("y_" + g.id, yPadrao), b.height() - tam - dp(60))));
             gota.setEncaixe(1f, lado, lado > 0 ? b.width() - centro : centro);
             gota.setOnTouchListener(new View.OnTouchListener() {
                 float rx, ry, ultX, c0; int px, py, dirAnt, viradas, ladoIni; boolean moveu, segurou, colada; long inicioViradas;
@@ -512,6 +545,24 @@ public class FloatService extends Service {
             wm.addView(gota, lpGota);
         }
 
+        /**
+         * Samsung: o puxador do Painel Edge fica na borda e "rouba" toques e arrastos da gota.
+         * Se a gota encaixada cair na faixa dele (do mesmo lado), ela vai para logo acima ou abaixo.
+         */
+        int yLivre(int y) {
+            int[] f = faixaPainelSamsung(lado, telaAltura());
+            if (f == null) return y;
+            int tam = tamGota(), c = y + tam / 2, folga = tam / 2 + dp(12);
+            int topo = f[0] - folga, base = f[1] + folga;
+            if (c <= topo || c >= base) return y;
+            int min = dp(40), max = limites().height() - tam - dp(60);
+            int acima = topo - tam / 2, abaixo = base - tam / 2;
+            boolean cabeAcima = acima >= min, cabeAbaixo = abaixo <= max;
+            if (cabeAcima && (!cabeAbaixo || c - topo <= base - c)) return acima;
+            if (cabeAbaixo) return abaixo;
+            return y;
+        }
+
         float centro;
         float raio() { return tamGota() * 0.29f; }
         float cBorda(int l) { return l > 0 ? limites().width() + 0.12f * raio() : -0.12f * raio(); }
@@ -534,6 +585,8 @@ public class FloatService extends Service {
             int tam = tamGota();
             float cFim = encaixar ? cBorda(lado) : (lado > 0 ? b.width() - tam / 2f - dp(14) : tam / 2f + dp(14));
             float cIni = centro, k0 = gota.getEncaixe(), kFim = encaixar ? 1f : 0f, R = raio();
+            final int yIni = lpGota.y, yFim = encaixar ? yLivre(lpGota.y) : lpGota.y;
+            if (yFim != yIni) prefs.edit().putInt("y_" + g.id, yFim).apply();
             encaixada = encaixar;
             anim = ValueAnimator.ofFloat(0f, 1f);
             anim.setDuration(encaixar ? 520 : 380);
@@ -544,6 +597,7 @@ public class FloatService extends Service {
                 float C = cIni + (cFim - cIni) * f;
                 float dw = lado > 0 ? b.width() - C : C;
                 if (colada[0] && !encaixar && dw > 1.7f * R) { colada[0] = false; gota.splat(); }
+                lpGota.y = Math.round(yIni + (yFim - yIni) * f);
                 posicionar(C, k0 + (kFim - k0) * f, colada[0]);
             });
             anim.addListener(new android.animation.AnimatorListenerAdapter() {
