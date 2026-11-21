@@ -86,15 +86,57 @@ final class Pulso {
     }
 
     /** Aviso simples; copiar = {rótulo, texto} põe um botão que copia o texto. */
-    /** As Mãos se desligaram sozinhas (app de banco aberto ou tempo sem uso): avisa, e o toque leva ao passo de religar. */
+    static final int MAOS_LIGADAS = 291, MAOS_PEDIDO = 292;
+
+    /** Aviso fixo enquanto as Mãos estão ligadas: lembra do banco e tem o botão Desligar. */
+    static void maosLigadas(Context c) {
+        canais(c);
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        nm.cancel(290);
+        nm.cancel(MAOS_PEDIDO);
+        PendingIntent desligar = PendingIntent.getBroadcast(c, 291, new Intent(c, Receptor.class).setAction("MAOS_OFF"), PendingIntent.FLAG_IMMUTABLE);
+        String t = "⚠️ Desligue antes de abrir apps de banco. Elas se desligam sozinhas depois de 5 minutos sem uso.";
+        Notification n = new Notification.Builder(c, "convite")
+                .setSmallIcon(android.R.drawable.ic_menu_manage)
+                .setContentTitle("🖐️ Mãos da Gota ligadas")
+                .setContentText(t)
+                .setStyle(new Notification.BigTextStyle().bigText(t))
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .addAction(new Notification.Action.Builder(null, "Desligar agora", desligar).build())
+                .setContentIntent(desligar)
+                .build();
+        nm.notify(MAOS_LIGADAS, n);
+    }
+
+    /** A Gota precisou das Mãos e elas estão desligadas: um toque leva direto à chave delas. */
+    static void pedirMaos(Context c) {
+        canais(c);
+        String t = "Para fazer isso eu preciso das Mãos. Toque aqui e ligue \"Mãos da Gota\". Lembre de desligar antes de abrir o banco.";
+        Notification n = new Notification.Builder(c, CANAL_AVISOS)
+                .setSmallIcon(android.R.drawable.ic_menu_manage)
+                .setContentTitle("🖐️ Ligar as Mãos para esta tarefa")
+                .setContentText(t)
+                .setStyle(new Notification.BigTextStyle().bigText(t))
+                .setContentIntent(PendingIntent.getActivity(c, 292, MaosPonte.telaLigar(), PendingIntent.FLAG_IMMUTABLE))
+                .setAutoCancel(true)
+                .setTimeoutAfter(5 * 60_000)
+                .build();
+        c.getSystemService(NotificationManager.class).notify(MAOS_PEDIDO, n);
+    }
+
+    /** As Mãos desligaram: tira o aviso fixo; se foi sozinha (tempo/banco), conta o porquê. */
     static void maosDesligadas(Context c, String motivo, String app) {
         canais(c);
+        c.getSystemService(NotificationManager.class).cancel(MAOS_LIGADAS);
+        if (!"banco".equals(motivo) && !"tempo".equals(motivo)) return;
         String texto = "banco".equals(motivo)
                 ? "Você abriu " + (app.isEmpty() ? "um app de banco" : app) + ", então as Mãos se desligaram para o banco não bloquear o celular. Quando terminar, toque aqui para religar."
-                : "tempo".equals(motivo) ? "Ficaram um tempo sem uso e se desligaram por segurança. Toque aqui quando quiser religar."
+                : "tempo".equals(motivo) ? "Ficaram 5 minutos sem uso e se desligaram, para não atrapalhar os apps de banco."
                 : "As Mãos foram desligadas. Toque aqui quando quiser religar.";
         android.content.Intent i = new android.content.Intent(c, MainActivity.class).putExtra("maos", true)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        if ("tempo".equals(motivo)) i = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         Notification n = new Notification.Builder(c, "banco".equals(motivo) ? CANAL_AVISOS : "convite")
                 .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
                 .setContentTitle("🖐️ Mãos da Gota desligadas")
@@ -102,6 +144,7 @@ final class Pulso {
                 .setStyle(new Notification.BigTextStyle().bigText(texto))
                 .setContentIntent(PendingIntent.getActivity(c, 290, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
                 .setAutoCancel(true)
+                .setTimeoutAfter(30 * 60_000)
                 .build();
         c.getSystemService(NotificationManager.class).notify(290, n);
     }
@@ -130,6 +173,16 @@ final class Pulso {
                 c.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Gota", i.getStringExtra("texto")));
                 c.getSystemService(NotificationManager.class).cancel(i.getIntExtra("id", 0));
                 android.widget.Toast.makeText(c, "Copiado", android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if ("MAOS_OFF".equals(i.getAction())) {
+                PendingResult pr = goAsync();
+                new Thread(() -> {
+                    MaosPonte.desligar(c);
+                    c.getSystemService(NotificationManager.class).cancel(MAOS_LIGADAS);
+                    MaosTile.atualizar(c);
+                    pr.finish();
+                }).start();
                 return;
             }
             if (!"RESPONDER".equals(i.getAction())) return;

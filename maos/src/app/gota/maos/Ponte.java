@@ -24,7 +24,7 @@ public class Ponte extends ContentProvider {
         if (x == null) x = new Bundle();
         Maos m = Maos.instancia;
         if (metodo.equals("config")) {
-            Protecao.prefs(getContext()).edit().putBoolean("bancos", x.getBoolean("bancos", true)).putInt("minutos", x.getInt("minutos", 30)).apply();
+            Protecao.prefs(getContext()).edit().putBoolean("bancos", x.getBoolean("bancos", true)).putInt("minutos", x.getInt("minutos", 5)).apply();
             b.putString("ok", "ok");
             return b;
         }
@@ -37,7 +37,7 @@ public class Ponte extends ContentProvider {
         if (metodo.equals("status")) {
             b.putBoolean("acessibilidade", m != null);
             b.putBoolean("notificacoes", av != null);
-            b.putInt("versao", 5);
+            b.putInt("versao", 6);
             return b;
         }
         Maos.usado();   // pedido de verdade (status e config não contam como uso)

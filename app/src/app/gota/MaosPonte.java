@@ -9,7 +9,7 @@ import org.json.JSONObject;
 /** Fala com o complemento "Mãos da Gota" (app separado, mesma assinatura) pela porta dele. */
 final class MaosPonte {
     static final String PACOTE = "app.gota.maos";
-    static final int VERSAO = 5;
+    static final int VERSAO = 6;
     private static final Uri PORTA = Uri.parse("content://app.gota.maos.ponte");
 
     /** Pedido parado pela pessoa (tocou na gota enquanto ela usava o celular). */
@@ -26,9 +26,26 @@ final class MaosPonte {
         try {
             Bundle x = new Bundle();
             x.putBoolean("bancos", Cerebro.prefs(c).getBoolean("maos_bancos", true));
-            x.putInt("minutos", Cerebro.prefs(c).getInt("maos_minutos", 30));
+            x.putInt("minutos", Cerebro.prefs(c).getInt("maos_minutos", 5));
             c.getContentResolver().call(PORTA, "config", null, x);
         } catch (Exception ignored) {}
+    }
+
+    /** A tela do Android com a chave "Mãos da Gota" (direto nela quando o aparelho deixa). */
+    static Intent telaLigar() {
+        return new Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS")
+                .putExtra(Intent.EXTRA_COMPONENT_NAME, PACOTE + "/" + PACOTE + ".Maos")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+
+    static void abrirTelaLigar(Context c) {
+        try { c.startActivity(telaLigar()); }
+        catch (Exception e) { c.startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+    }
+
+    static boolean ligadas(Context c) {
+        Bundle st = status(c);
+        return st != null && st.getBoolean("acessibilidade");
     }
 
     static void desligar(Context c) {
@@ -73,6 +90,13 @@ final class MaosPonte {
             x.putBoolean("confirmado", cmd.optBoolean("confirmado"));
             Bundle b = c.getContentResolver().call(PORTA, acao, null, x);
             if (b == null) return r.put("erro", "As Mãos não responderam.");
+            String er = b.getString("erro");
+            if (er != null && er.contains("desligadas na Acessibilidade")) {
+                Pulso.pedirMaos(c);
+                return r.put("erro", "As Mãos estão DESLIGADAS (ficam desligadas por segurança dos apps de banco). Já apareceu uma notificação "
+                        + "\"Ligar as Mãos para esta tarefa\": peça para a pessoa tocar nela e ligar, ou usar o botão rápido \"Mãos da Gota\". "
+                        + "Depois que ela disser que ligou, tente de novo. Lembre que elas se desligam sozinhas após 5 min sem uso.");
+            }
             for (String k : new String[]{"ok", "erro", "confirmar"}) if (b.getString(k) != null) r.put(k, b.getString(k));
             if (r.has("confirmar")) r.put("confirmar", nomeDoApp(c, r.getString("confirmar")));
             if (acao.matches("tocar|voltar|inicio|rolar")) Thread.sleep(700);   // dá tempo da tela mudar

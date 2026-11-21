@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="descricao">Deixa a Gota usar os apps por você quando você pedir: ler a tela, tocar, escrever e rolar. Ela nunca age sozinha, não lê senhas e pede sua confirmação antes de enviar, pagar, comprar ou apagar qualquer coisa. Para não atrapalhar apps de banco, se desliga sozinha quando você abre um deles e depois de um tempo sem uso.</string>
+    <string name="descricao">Deixa a Gota usar os apps por você quando você pedir: ler a tela, tocar, escrever e rolar. Ela nunca age sozinha, não lê senhas e pede sua confirmação antes de enviar, pagar, comprar ou apagar qualquer coisa. IMPORTANTE: desligue as Mãos antes de abrir apps de banco (o banco bloqueia o celular quando vê a Acessibilidade ligada). Elas se desligam sozinhas depois de 5 minutos sem uso.</string>
 </resources>

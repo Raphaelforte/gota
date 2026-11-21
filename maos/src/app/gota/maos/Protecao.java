@@ -14,7 +14,7 @@ final class Protecao {
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("protecao", Context.MODE_PRIVATE); }
     static boolean bancos(Context c) { return prefs(c).getBoolean("bancos", true); }
     /** Minutos sem uso até desligar (0 = nunca). */
-    static int minutos(Context c) { return prefs(c).getInt("minutos", 30); }
+    static int minutos(Context c) { return prefs(c).getInt("minutos", 5); }
 
     // pacotes conhecidos e pedaços de nome típicos de bancos, carteiras e corretoras
     private static final Pattern BANCO = Pattern.compile(
@@ -23,7 +23,7 @@ final class Protecao {
             + "|com\\.mercadopago\\..*|br\\.com\\.uol\\.ps\\..*|com\\.btg.*|br\\.com\\.xp\\..*|com\\.xp\\..*|com\\.google\\.android\\.apps\\.walletnfcrel"
             + "|com\\.samsung\\.android\\.spay|com\\.paypal\\..*)$"
             + "|(^|\\.)(banco[a-z0-9_]*|nubank|itau[a-z0-9_]*|bradesco[a-z0-9_]*|santander[a-z0-9_]*|caixa|sicoob[a-z0-9_]*|sicredi[a-z0-9_]*|banrisul|"
-            + "safra|banestes|brb|neon|original|bmg|daycoval|agibank|pagbank|pagseguro|picpay|mercadopago|wallet|carteira)(\\.|$)");
+            + "safra|banestes|brb|neon|original|bmg|daycoval|agibank|pagbank|pagseguro|picpay|mercadopago|[a-z0-9_]*wallet|carteira[a-z0-9_]*)(\\.|$)");
 
     static boolean ehBanco(String pacote) {
         if (pacote == null) return false;
@@ -41,7 +41,7 @@ final class Protecao {
             android.os.Bundle b = new android.os.Bundle();
             b.putString("motivo", motivo);
             b.putString("app", app == null ? "" : app);
-            c.getContentResolver().call(android.net.Uri.parse("content://app.gota.ponte"), "maos_desligou", null, b);
+            c.getContentResolver().call(android.net.Uri.parse("content://app.gota.ponte"), "ligou".equals(motivo) ? "maos_ligou" : "maos_desligou", null, b);
         } catch (Exception ignored) {}
     }
 }

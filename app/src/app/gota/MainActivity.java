@@ -322,21 +322,23 @@ public class MainActivity extends Activity {
         boolean bateria = Linux.livreDaBateria(this);
         lista.addView(linhaAcao("🔋 Funcionar com a tela apagada", bateria ? "✓ liberado" : "liberar", bateria, () -> Linux.pedirLiberacaoBateria(this)));
         lista.addView(linhaAcao("📁 Organizar seus arquivos", arquivos ? "✓ permitido" : "permitir", arquivos, this::pedirArquivos));
-        View maos = linhaAcao("🖐️ Mãos da Gota (usar os apps por você)", maosEstado(), maosProntas(), this::guiaMaos);
-        maos.setOnClickListener(v -> guiaMaos());   // ligadas também abre (para desligar na hora)
-        lista.addView(maos);
-        if (MaosPonte.instalado(this)) {
-            lista.addView(chave("🏦 Desligar as Mãos sozinha ao abrir app de banco (evita o banco bloquear o celular)",
-                    Cerebro.prefs(this).getBoolean("maos_bancos", true), v -> {
-                        Cerebro.prefs(this).edit().putBoolean("maos_bancos", v).apply();
+        boolean maosOk = MaosPonte.instalado(this) && MaosPonte.versaoInstalada(this) >= MaosPonte.VERSAO;
+        if (!maosOk) lista.addView(linhaAcao("🖐️ Mãos da Gota (usar os apps por você)", maosEstado(), false, this::guiaMaos));
+        else {
+            lista.addView(chave("🖐️ Mãos da Gota (usar os apps por você)\n⚠️ Desligue antes de abrir apps de banco", maosProntas(), v -> {
+                if (v) ligarMaos(); else desligarMaos();
+            }));
+            lista.addView(chave("⏱️ Desligar as Mãos sozinha depois de 5 minutos sem uso",
+                    Cerebro.prefs(this).getInt("maos_minutos", 5) > 0, v -> {
+                        Cerebro.prefs(this).edit().putInt("maos_minutos", v ? 5 : 0).apply();
                         rede.submit(() -> MaosPonte.configurar(this));
-                        if (!v) Toast.makeText(this, "Atenção: com as Mãos ligadas, alguns bancos bloqueiam transações.", Toast.LENGTH_LONG).show();
+                        if (!v) Toast.makeText(this, "Atenção: com as Mãos ligadas, apps de banco bloqueiam o celular.", Toast.LENGTH_LONG).show();
                     }));
-            lista.addView(chave("⏱️ Desligar as Mãos depois de 30 minutos sem uso",
-                    Cerebro.prefs(this).getInt("maos_minutos", 30) > 0, v -> {
-                        Cerebro.prefs(this).edit().putInt("maos_minutos", v ? 30 : 0).apply();
-                        rede.submit(() -> MaosPonte.configurar(this));
-                    }));
+            if (android.os.Build.VERSION.SDK_INT >= 33)
+                lista.addView(linhaAcao("⚡ Botão rápido das Mãos (ligar/desligar puxando a barra de cima)", "adicionar", false, () ->
+                        getSystemService(android.app.StatusBarManager.class).requestAddTileService(
+                                new android.content.ComponentName(this, MaosTile.class), "Mãos da Gota",
+                                android.graphics.drawable.Icon.createWithResource(this, R.mipmap.ic_launcher), getMainExecutor(), r -> {})));
         }
         boolean teclado = tecladoLigado();
         lista.addView(linhaAcao("⌨️ Teclado da Gota (ditar e escrever em qualquer app)", teclado ? "trocar" : "ligar", teclado, this::ligarTeclado));
@@ -1041,7 +1043,23 @@ public class MainActivity extends Activity {
     private boolean maosProntas() {
         android.os.Bundle st = MaosPonte.status(this);
         // notificações são opcionais: com a acessibilidade ligada, as Mãos já funcionam
-        return st != null && st.getBoolean("acessibilidade") && MaosPonte.versaoInstalada(this) >= MaosPonte.VERSAO;
+        boolean ok = st != null && st.getBoolean("acessibilidade") && MaosPonte.versaoInstalada(this) >= MaosPonte.VERSAO;
+        if (ok) Cerebro.prefs(this).edit().putBoolean("maos_ja_ligou", true).apply();
+        return ok;
+    }
+
+    /** Ligar: na primeira vez o passo a passo (o Android pede "configurações restritas"); depois, direto na chave. */
+    private void ligarMaos() {
+        if (!Cerebro.prefs(this).getBoolean("maos_ja_ligou", false)) { guiaMaos(); return; }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("🖐️ Ligar as Mãos")
+                .setMessage("Na próxima tela, ligue \"Mãos da Gota\" e toque em Permitir.\n\n"
+                        + "⚠️ Desligue as Mãos ANTES de abrir qualquer app de banco: o banco bloqueia o celular quando vê a Acessibilidade ligada.\n\n"
+                        + "Enquanto estiverem ligadas, fica um aviso na barra de notificações com o botão \"Desligar agora\". "
+                        + "E elas se desligam sozinhas depois de 5 minutos sem uso.")
+                .setPositiveButton("Ligar", (d, w) -> MaosPonte.abrirTelaLigar(this))
+                .setNegativeButton("Cancelar", (d, w) -> montar())
+                .setOnCancelListener(d -> montar())
+                .show();
     }
 
     private String maosEstado() {
@@ -1073,8 +1091,9 @@ public class MainActivity extends Activity {
         String msg = "Com as Mãos, a Gota usa os apps por você quando você pedir: lê a tela, toca, escreve e rola.\n\n"
                 + "🔒 Ela nunca age sozinha, não lê senhas e mostra um cartão pedindo sua permissão antes de enviar, "
                 + "pagar, comprar ou apagar qualquer coisa. Para parar na hora, toque na gota.\n\n"
-                + "🏦 Apps de banco bloqueiam o celular quando veem a Acessibilidade ligada. Por isso as Mãos se desligam sozinhas "
-                + "quando você abre um banco e depois de 30 minutos sem uso. Para usar de novo é só religar aqui.\n\n" + passos;
+                + "⚠️ Apps de banco bloqueiam o celular quando veem a Acessibilidade ligada. Por isso as Mãos ficam desligadas: "
+                + "ligue só quando for usar e desligue antes de abrir o banco (tem o botão \"Desligar agora\" no aviso da barra de cima). "
+                + "Elas também se desligam sozinhas depois de 5 minutos sem uso.\n\n" + passos;
         AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("🖐️ Mãos da Gota").setMessage(msg)
                 .setNegativeButton("Agora não", (d, w) -> Cerebro.prefs(this).edit().remove("maos_guia").apply());
         if (!inst) {

@@ -61,6 +61,7 @@ public class Maos extends AccessibilityService {
         f.addDataScheme("package");
         registerReceiver(removido, f);
         h.postDelayed(relogio, 60_000);
+        Protecao.avisarGota(this, "ligou", null);   // a Gota mostra o aviso fixo "Mãos ligadas" com o botão Desligar
     }
 
     @Override public void onAccessibilityEvent(AccessibilityEvent e) {
@@ -77,6 +78,7 @@ public class Maos extends AccessibilityService {
         String nome = app;
         try { if (app != null) nome = getPackageManager().getApplicationLabel(getPackageManager().getApplicationInfo(app, 0)).toString(); } catch (Exception ignored) {}
         if (!"gota".equals(motivo)) Protecao.avisarGota(this, motivo, nome);
+        else Protecao.avisarGota(this, "pedido", null);
         instancia = null;
         disableSelf();
     }
@@ -92,6 +94,7 @@ public class Maos extends AccessibilityService {
 
     @Override public void onInterrupt() {}
     @Override public boolean onUnbind(android.content.Intent i) {
+        if (!desligando) Protecao.avisarGota(this, "sistema", null);   // desligada nas configurações do Android
         instancia = null;
         h.removeCallbacks(relogio);
         try { unregisterReceiver(removido); } catch (Exception ignored) {}
