@@ -128,6 +128,10 @@ final class Pulso {
     /** As Mãos desligaram: tira o aviso fixo; se foi sozinha (tempo/banco), conta o porquê. */
     static void maosDesligadas(Context c, String motivo, String app) {
         canais(c);
+        if (app != null && app.matches("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)+")) {   // veio o nome técnico (as Mãos não enxergam o nome do app)
+            try { app = c.getPackageManager().getApplicationLabel(c.getPackageManager().getApplicationInfo(app, 0)).toString(); }
+            catch (Exception e) { app = ""; }
+        }
         c.getSystemService(NotificationManager.class).cancel(MAOS_LIGADAS);
         if (!"banco".equals(motivo) && !"tempo".equals(motivo)) return;
         String texto = "banco".equals(motivo)
