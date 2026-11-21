@@ -93,7 +93,7 @@ public class MainActivity extends Activity {
             // voltando das configurações no meio do passo a passo: mostra o próximo passo
             h.postDelayed(() -> {
                 Bundle st = MaosPonte.status(this);
-                if (st != null && st.getBoolean("acessibilidade") && st.getBoolean("notificacoes")) Cerebro.prefs(this).edit().remove("maos_guia").apply();
+                if (st != null && st.getBoolean("acessibilidade")) Cerebro.prefs(this).edit().remove("maos_guia").apply();
                 guiaMaos();
             }, 600);
         }
@@ -998,8 +998,8 @@ public class MainActivity extends Activity {
 
     private boolean maosProntas() {
         android.os.Bundle st = MaosPonte.status(this);
-        return st != null && st.getBoolean("acessibilidade") && st.getBoolean("notificacoes")
-                && MaosPonte.versaoInstalada(this) >= MaosPonte.VERSAO;
+        // notificações são opcionais: com a acessibilidade ligada, as Mãos já funcionam
+        return st != null && st.getBoolean("acessibilidade") && MaosPonte.versaoInstalada(this) >= MaosPonte.VERSAO;
     }
 
     private String maosEstado() {
@@ -1011,7 +1011,7 @@ public class MainActivity extends Activity {
     private void instalarMaos() {
         if (!getPackageManager().canRequestPackageInstalls()) {
             Cerebro.prefs(this).edit().putBoolean("maos_instalar", true).apply();
-            Toast.makeText(this, "Ligue \"Permitir desta fonte\" para a Gota e volte aqui", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Ligue a chave da Gota (\"Autorizar permissão\" ou \"Permitir desta fonte\") e volte aqui", Toast.LENGTH_LONG).show();
             startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, android.net.Uri.parse("package:" + getPackageName())));
             return;
         }
