@@ -29,7 +29,7 @@ import org.json.JSONObject;
  */
 final class Atualizador {
     /** Manifesto oficial (definido na publicação). Pode ser trocado em prefs "url_atualizacao" (canal beta/testes). */
-    static final String MANIFESTO_PADRAO = "";
+    static final String MANIFESTO_PADRAO = "https://github.com/Raphaelforte/gota/releases/latest/download/manifesto.json";
     private static final String CHAVE_PUBLICA = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE/W0RerbCep/kIKP8keLK6W/RUZEgwbjWTYWG0mSfpMX0oqZj3fq/itnfFYP6nGkpWtwpDqOH9r7WTxafgnRx1A==";
 
     static String manifesto(Context c) { return Cerebro.prefs(c).getString("url_atualizacao", MANIFESTO_PADRAO); }
@@ -77,6 +77,7 @@ final class Atualizador {
             JSONObject app = m.optJSONObject("app");
             long minha = c.getPackageManager().getPackageInfo(c.getPackageName(), 0).getLongVersionCode();
             if (app != null && app.optLong("versao") > minha) atualizarApp(c, app);
+            Log.escrever(c, "atualização conferida: cérebro v" + (cer == null ? "?" : cer.optInt("versao")) + ", app v" + (app == null ? "?" : app.optLong("versao")));
         } catch (Exception e) {
             Log.escrever(c, "verificação de atualização falhou: " + e);
         }
