@@ -47,5 +47,11 @@ Licenças de terceiros: [AVISOS-DE-TERCEIROS.md](AVISOS-DE-TERCEIROS.md).
 
 ## Licença
 
-O código da Gota é distribuído sob a [Apache License 2.0](LICENSE). Componentes de terceiros (PRoot, talloc e
+Copyright 2026 Raphaelforte. O código da Gota é distribuído sob a [Apache License 2.0](LICENSE) (veja também [NOTICE](NOTICE)). Componentes de terceiros (PRoot, talloc e
 libandroid-shmem) mantêm as próprias licenças, listadas em [AVISOS-DE-TERCEIROS.md](AVISOS-DE-TERCEIROS.md).
+
+## Ajuda e contribuições
+
+- Problemas ou ideias: [Issues](../../issues/new/choose).
+- Falhas de segurança: relate de forma privada, veja [SECURITY.md](SECURITY.md).
+- Quer ajudar no código? Veja [CONTRIBUTING.md](CONTRIBUTING.md).
