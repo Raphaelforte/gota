@@ -206,7 +206,11 @@ def info_conta(c, fresco=False):
     info = {'id': k, 'provedor': c['provedor'], 'principal': not c.get('dir'), 'conectada': False, 'email': '', 'plano': ''}
     try:
         if c['provedor'] == 'claude':
-            r = subprocess.run(['claude', 'auth', 'status'], env=env_conta(k, 'claude'), capture_output=True, text=True, timeout=40)
+            # usa a pasta da própria conta (no fim do login ela ainda não está na lista de contas)
+            env = dict(os.environ)
+            if c.get('dir'):
+                env['CLAUDE_CONFIG_DIR'] = c['dir']
+            r = subprocess.run(['claude', 'auth', 'status'], env=env, capture_output=True, text=True, timeout=40)
             d = json.loads(r.stdout)
             info.update(conectada=bool(d.get('loggedIn')), email=d.get('email') or '', plano=d.get('subscriptionType') or '')
         else:
