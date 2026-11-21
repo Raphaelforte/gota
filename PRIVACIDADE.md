@@ -1,0 +1,14 @@
+# Como a Gota trata os seus dados
+
+- **Tudo fica no seu aparelho.** A Gota instala um pequeno Linux dentro dela mesma, numa área privada que outros apps não acessam.
+- **Suas conversas vão direto para a IA que você escolheu** (Anthropic/Claude, OpenAI/ChatGPT ou o provedor da sua chave), usando a **sua** conta e sujeitas aos termos dessa empresa. Quem faz a Gota não recebe nem guarda as suas conversas.
+- **Logins e chaves de API** ficam só no aparelho, em arquivos protegidos, e **nunca** entram no backup.
+- **Apps instalados:** a Gota lê só o nome dos apps do seu aparelho para saber o que pode abrir por você (ex.: Uber, iFood). A lista fica no aparelho e vai apenas para a IA que você conectou.
+- **Teclado da Gota:** só envia texto para a sua IA quando você toca em 💬 ou ✨, e nunca lê campos de senha.
+- **Mãos da Gota (opcional, só se você instalar e ligar):** a Gota lê a tela e as notificações apenas quando você pede uma tarefa, e o que ela lê vai só para a IA que você conectou. Campos de senha nunca são lidos. Antes de enviar, pagar, comprar, apagar ou mudar uma configuração, ela mostra um cartão pedindo a sua permissão. Para desligar, é só tirar a permissão em Acessibilidade ou desinstalar o complemento.
+- **Print da tela:** só acontece quando você toca em 📸 Print, e o próprio Android pede a sua confirmação a cada vez.
+- **Arquivos** (Documentos, Downloads, fotos…): só são lidos quando você pede algo que precise deles.
+- **Atualizações:** a Gota consulta este repositório público para saber se há versão nova. Nenhum dado seu é enviado nessa consulta.
+- **Backup:** só é feito quando você pede, e vai para onde você escolher. Com senha, o arquivo fica cifrado (AES-256-GCM).
+- **Relatório de problemas:** só é enviado se você tocar em "Enviar relatório", e senhas, chaves e e-mails são apagados antes.
+- **Para apagar tudo,** desinstale a Gota: o Linux, as conversas e os logins vão embora junto.

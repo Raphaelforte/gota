@@ -1,0 +1,11 @@
+# nunca publicar chaves, senhas nem saídas de build
+*.keystore
+*.jks
+*.pem
+senha-*
+chave/
+build/
+*.apk
+*.idsig
+app/assets/
+dist/

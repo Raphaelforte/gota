@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="app.gota.maos" android:versionCode="3" android:versionName="1.1">
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
+    <application android:label="Mãos da Gota" android:icon="@mipmap/ic_launcher">
+        <service android:name=".Maos" android:exported="false" android:label="Mãos da Gota"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter><action android:name="android.accessibilityservice.AccessibilityService" /></intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/maos" />
+        </service>
+        <service android:name=".Avisos" android:exported="false" android:label="Mãos da Gota"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+        </service>
+        <provider android:name=".Ponte" android:authorities="app.gota.maos.ponte" android:exported="true" />
+    </application>
+</manifest>

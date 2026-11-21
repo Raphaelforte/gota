@@ -1,0 +1,1515 @@
+package app.gota;
+
+import android.Manifest;
+import android.animation.ValueAnimator;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.os.BatteryManager;
+import android.os.SystemClock;
+import android.widget.HorizontalScrollView;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ServiceInfo;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.drawable.GradientDrawable;
+import android.hardware.display.DisplayManager;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.Looper;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.TextWatcher;
+import android.view.Display;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.PathInterpolator;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Mantém as gotas na tela (encaixadas na lateral quando minimizadas) e cuida das janelas de conversa. */
+public class FloatService extends Service {
+    static boolean rodando = false;
+
+    private static final int FUNDO_1 = 0xFF181B29, FUNDO_2 = 0xFF0F111B, BOLHA_ELE = 0xFF242A3D, CAMPO = 0xFF1F2435;
+    private static final int TEXTO_2 = 0xFF9AA3B8;
+
+    private final Handler h = new Handler(Looper.getMainLooper());
+    private final ExecutorService rede = Executors.newCachedThreadPool();
+    private final Map<String, Bolha> bolhas = new LinkedHashMap<>();
+    private WindowManager wm;
+    private Context tela;
+    private SharedPreferences prefs;
+    private int telaAtual = 0;
+    private DisplayManager.DisplayListener ouvinteTelas;
+    private boolean falar = false;
+    private TextToSpeech tts;
+    private SpeechRecognizer ouvido;
+    private int nivelBateria = -1;
+    private boolean carregando = false, avisouBateria = false;
+    private long ultimoWidget = 0;
+    private BroadcastReceiver bateria;
+    private final Runnable relogio = new Runnable() { @Override public void run() { aplicarHumor(); cuidarDoCerebro(); h.postDelayed(this, 60000); } };
+    private android.net.ConnectivityManager.NetworkCallback redeCallback;
+
+    private long ultimaChecagem = 0;
+
+    /** Mantém o cérebro ligado (religa se cair) e procura atualizações a cada 6 horas. */
+    private void cuidarDoCerebro() {
+        new Thread(() -> {
+            Linux.ligarCerebro(this);
+            long ag = System.currentTimeMillis();
+            if (ag - ultimaChecagem > 6 * 3600_000L) { ultimaChecagem = ag; Atualizador.verificar(this); }
+        }, "cuidador").start();
+    }
+
+    private int dp(float v) { return Math.round(v * (tela != null ? tela : this).getResources().getDisplayMetrics().density); }
+    private int tamGota() { return dp(74); }
+    private int largEncaixe() { return Math.round(tamGota() * 0.56f); }
+    private Rect limites() { return wm.getCurrentWindowMetrics().getBounds(); }
+
+    @Override public IBinder onBind(Intent i) { return null; }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        prefs = Cerebro.prefs(this);
+        String acao = intent != null ? intent.getAction() : null;
+        if ("PARAR".equals(acao)) {
+            prefs.edit().putBoolean("ligado", false).apply();
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (!rodando) {
+            primeiroPlano();
+            rodando = true;
+            falar = prefs.getBoolean("falar", false);
+            ouvinteTelas = new DisplayManager.DisplayListener() {
+                @Override public void onDisplayAdded(int id) {}
+                @Override public void onDisplayChanged(int id) {}
+                @Override public void onDisplayRemoved(int id) {
+                    if (id == telaAtual) {
+                        prefs.edit().putInt("tela", Display.DEFAULT_DISPLAY).apply();
+                        h.post(() -> mostrarNaTela(Display.DEFAULT_DISPLAY));
+                    }
+                }
+            };
+            getSystemService(DisplayManager.class).registerDisplayListener(ouvinteTelas, h);
+            bateria = new BroadcastReceiver() {
+                @Override public void onReceive(Context c, Intent i) {
+                    int sc = Math.max(1, i.getIntExtra(BatteryManager.EXTRA_SCALE, 100));
+                    nivelBateria = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) * 100 / sc;
+                    int st = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+                    carregando = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL;
+                    aplicarHumor();
+                }
+            };
+            registerReceiver(bateria, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            h.postDelayed(relogio, 60000);
+            cuidarDoCerebro();
+            new Thread(this::ouvirEventos, "eventos").start();
+        }
+        if (("ANEXO".equals(acao) || "ABRIR".equals(acao) || "REUNIAO".equals(acao)) && intent != null) {
+            if (wm == null) mostrarNaTela(intent.getIntExtra("tela", prefs.getInt("tela", 0)));
+            final Intent it = intent;
+            h.postDelayed(() -> tratar(it), 120);
+            return START_STICKY;
+        }
+        if ("RECARREGAR".equals(acao) && wm != null) {
+            carregarGotas();
+            return START_STICKY;
+        }
+        int id = intent != null ? intent.getIntExtra("tela", prefs.getInt("tela", 0)) : prefs.getInt("tela", 0);
+        prefs.edit().putInt("tela", id).apply();
+        mostrarNaTela(id);
+        return START_STICKY;
+    }
+
+    static volatile FloatService instancia;
+
+    /** Rede de segurança: se a gota estava ligada mas o serviço não está rodando (ex.: o Android não avisou da
+     *  atualização do app), liga de novo. Chamado ao abrir o app e o teclado. */
+    static void garantir(android.content.Context c) {
+        if (instancia != null || !Cerebro.prefs(c).getBoolean("ligado", false) || !android.provider.Settings.canDrawOverlays(c)) return;
+        try { c.startForegroundService(new Intent(c, FloatService.class)); } catch (Exception e) { Log.escrever(c, "gota não voltou: " + e); }
+    }
+    private Notification aviso;
+
+    /** O Android exige um serviço do tipo "captura de tela" ativo enquanto o print é tirado. */
+    static boolean modoCaptura(boolean ligar) {
+        FloatService s = instancia;
+        if (s == null || s.aviso == null) return false;
+        try {
+            s.startForeground(1, s.aviso, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                    | (ligar ? ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION : 0));
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    private void primeiroPlano() {
+        instancia = this;
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel("robo", "Gotas na tela", NotificationManager.IMPORTANCE_MIN));
+        PendingIntent abrir = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent parar = PendingIntent.getService(this, 1, new Intent(this, FloatService.class).setAction("PARAR"), PendingIntent.FLAG_IMMUTABLE);
+        Notification n = new Notification.Builder(this, "robo")
+                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setContentTitle("As gotas estão na tela")
+                .setContentText("Toque para configurar as gotas")
+                .setContentIntent(abrir)
+                .addAction(new Notification.Action.Builder(null, "⌨️ Teclado", PendingIntent.getActivity(this, 2,
+                        new Intent(this, TrocarTeclado.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)).build())
+                .addAction(new Notification.Action.Builder(null, "Desligar", parar).build())
+                .setOngoing(true)
+                .build();
+        aviso = n;
+        startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+    }
+
+    private void mostrarNaTela(int id) {
+        for (Bolha b : bolhas.values()) b.remover();
+        bolhas.clear();
+        DisplayManager dm = getSystemService(DisplayManager.class);
+        Display d = dm.getDisplay(id);
+        if (d == null) d = dm.getDisplay(Display.DEFAULT_DISPLAY);
+        telaAtual = d.getDisplayId();
+        tela = createDisplayContext(d).createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null);
+        wm = tela.getSystemService(WindowManager.class);
+        // mostra logo as gotas da última vez (sem esperar o cérebro) e depois atualiza
+        aplicar(gotasSalvas());
+        carregarGotas();
+    }
+
+    private List<Gota> gotasSalvas() {
+        List<Gota> l = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(prefs.getString("gotas", "[]"));
+            for (int i = 0; i < a.length(); i++) l.add(Gota.de(a.getJSONObject(i)));
+        } catch (Exception ignored) {}
+        if (l.isEmpty()) { Gota g = new Gota(); g.id = "gota"; l.add(g); }
+        return l;
+    }
+
+    private void carregarGotas() {
+        rede.submit(() -> {
+            try {
+                JSONObject r = Cerebro.chamar(this, "/gotas", new JSONObject(), 15000, null);
+                JSONArray a = r.getJSONArray("gotas");
+                prefs.edit().putString("gotas", a.toString()).apply();
+                List<Gota> l = new ArrayList<>();
+                for (int i = 0; i < a.length(); i++) l.add(Gota.de(a.getJSONObject(i)));
+                h.post(() -> { aplicar(l); GotaWidget.atualizar(this, null); });
+                JSONObject pl = Cerebro.chamar(this, "/pilulas", new JSONObject(), 15000, null);
+                prefs.edit().putString("pilulas", pl.getJSONArray("pilulas").toString()).apply();
+                h.post(() -> { for (Bolha b : bolhas.values()) b.montarPilulas(); });
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private Bolha bolhaTerminal() {
+        for (Bolha b : bolhas.values()) if (b.g.provedor.equals("claude")) return b;
+        return bolhas.isEmpty() ? null : bolhas.values().iterator().next();
+    }
+
+    /** Pedidos vindos de fora: arquivo compartilhado, abrir pelo widget/notificação, gravação de reunião. */
+    private void tratar(Intent it) {
+        String acao = it.getAction();
+        if ("REUNIAO".equals(acao)) {
+            String est = it.getStringExtra("estado");
+            for (Bolha b : bolhas.values()) { b.gota.setGravando(GravadorService.gravando); b.montarPilulas(); }
+            Bolha t = bolhaTerminal();
+            if (t == null) return;
+            if ("gravando".equals(est)) t.etiqueta("🎙️ Gravando a reunião. Para parar: 🎙️ no chat ou na notificação", 7000);
+            else if ("enviada".equals(est)) t.etiqueta("📝 Reunião enviada! Aviso quando estiver transcrita", 8000);
+            else if ("erro".equals(est)) t.etiqueta("Algo deu errado com a gravação 😕", 6000);
+            return;
+        }
+        Bolha b = bolhas.get(it.getStringExtra("gota"));
+        if (b == null) b = bolhaTerminal();
+        if (b == null) return;
+        if ("ANEXO".equals(acao)) {
+            ArrayList<String> cs = it.getStringArrayListExtra("caminhos"), ns = it.getStringArrayListExtra("nomes");
+            if (cs != null) for (int i = 0; i < cs.size(); i++) b.adicionarAnexo(cs.get(i), ns != null && i < ns.size() ? ns.get(i) : "arquivo");
+            String tx = it.getStringExtra("texto");
+            if (tx != null && !tx.isEmpty()) { if (b.painel == null) b.construirPainel(); b.campo.setText(tx); }
+        }
+        b.abrir();
+    }
+
+    // ---------- humor (bateria e hora) ----------
+
+    private void aplicarHumor() {
+        int hora = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+        float sono = (hora >= 23 || hora < 6) ? 0.7f : 0f;
+        boolean fraca = !carregando && nivelBateria >= 0 && nivelBateria <= 15;
+        if (fraca) sono = Math.max(sono, 0.6f);
+        for (Bolha b : bolhas.values()) b.gota.setHumor(sono, carregando);
+        if (fraca && !avisouBateria) {
+            avisouBateria = true;
+            Bolha t = bolhaTerminal();
+            if (t != null) t.etiqueta("🪫 Bateria em " + nivelBateria + "%… tô ficando com soninho", 6000);
+        }
+        if (!fraca) avisouBateria = false;
+    }
+
+    // ---------- eventos ao vivo (trabalho, aprovações, mensagens) ----------
+
+    private void ouvirEventos() {
+        long desde = -1;
+        while (rodando) {
+            try {
+                JSONObject r = Cerebro.chamar(this, "/eventos", new JSONObject().put("desde", desde).put("esperar", 25), 40000, null);
+                long seq = r.optLong("seq");
+                if (desde >= 0 && seq < desde) { desde = -1; continue; }   // o cérebro reiniciou
+                desde = seq;
+                JSONArray a = r.optJSONArray("eventos");
+                for (int i = 0; a != null && i < a.length(); i++) {
+                    JSONObject e = a.getJSONObject(i);
+                    h.post(() -> evento(e));
+                }
+            } catch (Exception e) {
+                try { Thread.sleep(15000); } catch (InterruptedException ie) { return; }
+            }
+        }
+    }
+
+    private void evento(JSONObject e) {
+        String tipo = e.optString("tipo"), origem = e.optString("origem"), txt = e.optString("texto");
+        Bolha b = bolhas.get(e.optString("gota"));
+        if (b == null) b = bolhaTerminal();
+        if (b == null) return;
+        switch (tipo) {
+            case "trabalho": b.trabalhando(txt, origem); break;
+            case "pronto": b.pronto(txt, origem); break;
+            case "aviso":
+                b.etiqueta("🔔 " + txt, 9000);
+                Sons.tocar(this, R.raw.gota_msg);
+                break;
+            case "aprovar": b.pedirAprovacao(e); break;
+            case "aprovado": for (Bolha x : bolhas.values()) x.aprovacaoResolvida(e.optString("id")); break;
+            case "mensagem": b.mensagemAutomatica(e); break;
+            case "maos": b.usarMaos(e); break;
+        }
+    }
+
+    private void widget(String linha, boolean sempre) {
+        long agora = SystemClock.uptimeMillis();
+        if (!sempre && agora - ultimoWidget < 4000) return;
+        ultimoWidget = agora;
+        GotaWidget.atualizar(this, linha);
+    }
+
+    /** Cria, atualiza ou remove as gotas da tela conforme a lista. */
+    private void aplicar(List<Gota> lista) {
+        if (wm == null) return;
+        List<String> manter = new ArrayList<>();
+        int i = 0;
+        for (Gota g : lista) {
+            if (!g.visivel) continue;
+            manter.add(g.id);
+            Bolha b = bolhas.get(g.id);
+            if (b == null) { b = new Bolha(g, i); bolhas.put(g.id, b); }
+            else b.atualizar(g);
+            i++;
+        }
+        for (String id : new ArrayList<>(bolhas.keySet())) {
+            if (!manter.contains(id)) { bolhas.get(id).remover(); bolhas.remove(id); }
+        }
+    }
+
+    // ---------- voz (compartilhada) ----------
+
+    private void dizer(String s) {
+        if (tts == null) {
+            tts = new TextToSpeech(this, st -> {
+                if (st == TextToSpeech.SUCCESS) {
+                    tts.setLanguage(new Locale("pt", "BR"));
+                    tts.speak(s, TextToSpeech.QUEUE_FLUSH, null, "r");
+                }
+            });
+        } else {
+            tts.speak(s, TextToSpeech.QUEUE_FLUSH, null, "r");
+        }
+    }
+
+    // ---------- uma gota na tela ----------
+
+    private final class Bolha {
+        Gota g;
+        GotaView gota, avatar;
+        WindowManager.LayoutParams lpGota, lpPainel;
+        FrameLayout raizPainel;
+        LinearLayout painel, mensagens;
+        ScrollView rolagem;
+        EditText campo;
+        TextView nome, status;
+        Icone iconeSom;
+        View botaoEnviar;
+        boolean painelAberto = false, encaixada = true, ocupado = false, tecladoAjustado = false;
+        int lado;
+        ValueAnimator anim;
+        TextView etiqueta;
+        WindowManager.LayoutParams lpEtiqueta, lpCartao;
+        View cartao;
+        LinearLayout pilulasView, anexosView;
+        HorizontalScrollView anexosRolagem;
+        final List<String[]> anexos = new ArrayList<>();
+        final List<JSONObject> aprovacoes = new ArrayList<>();
+        long ultimoToque = 0;
+        final Runnable tirarEtiquetaR = this::tirarEtiqueta;
+        final Runnable voltarStatus = () -> { if (!ocupado) definirStatus(null); };
+        final Runnable fimTrabalho = () -> { if (!ocupado && gota.getEstado() == GotaView.PENSANDO) estado(GotaView.PARADO); tirarEtiqueta(); };
+        final Runnable toqueSimples = this::tocar;
+
+        Bolha(Gota g, int ordem) {
+            this.g = g;
+            lado = prefs.getInt("lado_" + g.id, prefs.getInt("lado", 1));
+            criarGota(ordem);
+        }
+
+        void atualizar(Gota novo) {
+            g = novo;
+            gota.setCor(Gota.cores(g.cor));
+            gota.setRoupa(g.roupaEfetiva());
+            if (avatar != null) { avatar.setCor(Gota.cores(g.cor)); avatar.setRoupa(g.roupaEfetiva()); }
+            if (nome != null) nome.setText(g.nome);
+            definirStatus(null);
+        }
+
+        void remover() {
+            if (anim != null) anim.cancel();
+            tirarEtiqueta();
+            removerCartao();
+            if (painelAberto) { try { wm.removeView(raizPainel); } catch (Exception ignored) {} painelAberto = false; }
+            try { wm.removeView(gota); } catch (Exception ignored) {}
+        }
+
+        void criarGota(int ordem) {
+            gota = new GotaView(tela);
+            gota.setCor(Gota.cores(g.cor));
+            gota.setRoupa(g.roupaEfetiva());
+            gota.setGravando(GravadorService.gravando);
+            h.post(FloatService.this::aplicarHumor);
+            int tam = tamGota();
+            Rect b = limites();
+            lpGota = new WindowManager.LayoutParams(tam, tam, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT);
+            lpGota.gravity = Gravity.TOP | Gravity.START;
+            centro = cBorda(lado);
+            lpGota.x = Math.round(centro - tam / 2f);
+            // começa alta (20% da tela): longe da aba do painel lateral (Edge) da Samsung, que fica no meio da borda
+            int yPadrao = g.id.equals("gota") ? prefs.getInt("y", b.height() / 5) : b.height() / 5 + ordem * dp(88);
+            lpGota.y = Math.max(dp(40), Math.min(prefs.getInt("y_" + g.id, yPadrao), b.height() - tam - dp(60)));
+            gota.setEncaixe(1f, lado, lado > 0 ? b.width() - centro : centro);
+            gota.setOnTouchListener(new View.OnTouchListener() {
+                float rx, ry, ultX, c0; int px, py, dirAnt, viradas, ladoIni; boolean moveu, segurou, colada; long inicioViradas;
+                final int slop = ViewConfiguration.get(tela).getScaledTouchSlop();
+                final Runnable segurar = () -> { segurou = true; ditar(); };
+                @Override public boolean onTouch(View v, MotionEvent e) {
+                    switch (e.getActionMasked()) {
+                        case MotionEvent.ACTION_DOWN:
+                            rx = e.getRawX(); ry = e.getRawY(); px = lpGota.x; py = lpGota.y; moveu = false; segurou = false; ladoIni = lado; c0 = centro;
+                            ultX = rx; dirAnt = 0; viradas = 0;
+                            h.postDelayed(segurar, 550);
+                            return true;
+                        case MotionEvent.ACTION_MOVE:
+                            float dx = e.getRawX() - rx, dy = e.getRawY() - ry;
+                            if (segurou) return true;
+                            if (!moveu && Math.hypot(dx, dy) > slop) {
+                                moveu = true;
+                                h.removeCallbacks(segurar);
+                                tirarEtiqueta();
+                                removerCartao();
+                                if (anim != null) anim.cancel();
+                                if (painelAberto) fecharPainel(false);
+                                encaixada = false; colada = true;
+                            }
+                            if (moveu) {
+                                float mx = e.getRawX() - ultX;
+                                if (Math.abs(mx) > dp(14)) {
+                                    int d = mx > 0 ? 1 : -1;
+                                    long ag = SystemClock.uptimeMillis();
+                                    if (dirAnt != 0 && d != dirAnt) {
+                                        if (ag - inicioViradas > 1300) { viradas = 0; inicioViradas = ag; }
+                                        if (++viradas >= 4) { gota.tonta(); viradas = 0; }
+                                    }
+                                    dirAnt = d; ultX = e.getRawX();
+                                }
+                                Rect l = limites();
+                                float R = raio();
+                                // segue o dedo 1:1; só a forma muda. Perto da borda fica colada e estica; longe, descola com um "ploc"
+                                float C = Math.max(cBorda(-1), Math.min(cBorda(1), c0 + dx));
+                                lado = ladoDe(C, l.width(), ladoIni);
+                                float dw = lado > 0 ? l.width() - C : C;
+                                if (colada && dw > 1.7f * R) { colada = false; gota.splat(); }
+                                else if (!colada && dw < 1.15f * R) { colada = true; gota.splat(); }
+                                lpGota.y = Math.max(0, Math.min(l.height() - tamGota(), py + (int) dy));
+                                posicionar(C, colada ? 1f - suave((dw + 0.12f * R) / (1.82f * R)) : 0f, colada);
+                            }
+                            return true;
+                        case MotionEvent.ACTION_CANCEL:
+                            h.removeCallbacks(segurar);
+                            return true;
+                        case MotionEvent.ACTION_UP:
+                            h.removeCallbacks(segurar);
+                            if (segurou) return true;
+                            if (!moveu) {
+                                long ag = SystemClock.uptimeMillis();
+                                if (ag - ultimoToque < 300) { h.removeCallbacks(toqueSimples); ultimoToque = 0; carinho(); }
+                                else { ultimoToque = ag; h.postDelayed(toqueSimples, 270); }
+                                return true;
+                            }
+                            Rect lim = limites();
+                            float fx = e.getRawX(), mdx = fx - rx, mdy = e.getRawY() - ry;
+                            lado = ladoDe(fx, lim.width(), ladoIni);
+                            prefs.edit().putInt("y_" + g.id, lpGota.y).putInt("lado_" + g.id, lado).apply();
+                            // puxou para dentro da tela (mesmo um pouquinho, na horizontal): abre a conversa
+                            float paraDentro = ladoIni > 0 ? -mdx : mdx;
+                            float daBorda = lado > 0 ? lim.width() - fx : fx;
+                            boolean puxou = paraDentro > dp(56) && Math.abs(mdx) > Math.abs(mdy) * 0.8f;
+                            if (lado == ladoIni && (puxou || daBorda > lim.width() / 4f)) {   // trocou de borda: só gruda do outro lado
+                                for (Bolha o : bolhas.values()) if (o != Bolha.this && o.painelAberto) o.fecharPainel(true);
+                                mover(false, Bolha.this::abrirPainel);
+                            } else mover(true, Bolha.this::mostrarCartao);
+                            return true;
+                    }
+                    return false;
+                }
+            });
+            wm.addView(gota, lpGota);
+        }
+
+        float centro;
+        float raio() { return tamGota() * 0.29f; }
+        float cBorda(int l) { return l > 0 ? limites().width() + 0.12f * raio() : -0.12f * raio(); }
+        float suave(float x) { x = Math.max(0f, Math.min(1f, x)); return x * x * (3 - 2 * x); }
+
+        /** Põe o centro visual da gota em C (coordenada da tela), com encaixe k; colada = estica até a parede. */
+        void posicionar(float C, float k, boolean colada) {
+            centro = C;
+            int W = limites().width();
+            lpGota.width = tamGota();
+            lpGota.x = Math.round(C - tamGota() / 2f);
+            float dw = lado > 0 ? W - C : C;
+            gota.setEncaixe(k, lado, colada ? dw : Float.NaN);
+            try { wm.updateViewLayout(gota, lpGota); } catch (Exception ignored) {}
+        }
+
+        void mover(boolean encaixar, Runnable depois) {
+            if (anim != null) anim.cancel();
+            Rect b = limites();
+            int tam = tamGota();
+            float cFim = encaixar ? cBorda(lado) : (lado > 0 ? b.width() - tam / 2f - dp(14) : tam / 2f + dp(14));
+            float cIni = centro, k0 = gota.getEncaixe(), kFim = encaixar ? 1f : 0f, R = raio();
+            encaixada = encaixar;
+            anim = ValueAnimator.ofFloat(0f, 1f);
+            anim.setDuration(encaixar ? 520 : 380);
+            anim.setInterpolator(new PathInterpolator(0.2f, 0.9f, 0.25f, 1f));
+            final boolean[] colada = { encaixar || (lado > 0 ? b.width() - cIni : cIni) < 1.7f * R };
+            anim.addUpdateListener(a -> {
+                float f = (float) a.getAnimatedValue();
+                float C = cIni + (cFim - cIni) * f;
+                float dw = lado > 0 ? b.width() - C : C;
+                if (colada[0] && !encaixar && dw > 1.7f * R) { colada[0] = false; gota.splat(); }
+                posicionar(C, k0 + (kFim - k0) * f, colada[0]);
+            });
+            anim.addListener(new android.animation.AnimatorListenerAdapter() {
+                boolean cancelado;
+                @Override public void onAnimationCancel(android.animation.Animator a) { cancelado = true; }
+                @Override public void onAnimationEnd(android.animation.Animator a) {
+                    if (cancelado) return;
+                    gota.splat();
+                    if (depois != null) depois.run();
+                }
+            });
+            anim.start();
+        }
+
+        long maosAte;
+
+        /** A IA pediu para usar o celular: fecha o chat (para ela ver o app de baixo), mostra o aviso e executa. */
+        void usarMaos(JSONObject e) {
+            JSONObject cmd = e.optJSONObject("comando");
+            if (cmd == null) return;
+            String acao = cmd.optString("acao");
+            if (!acao.equals("notificacoes") && painelAberto) fecharPainel(true);
+            maosAte = SystemClock.uptimeMillis() + 15000;
+            etiqueta("🖐️ Usando o celular… (toque na gota para parar)", 15000);
+            estado(GotaView.PENSANDO);
+            rede.submit(() -> {
+                try { Thread.sleep(350); } catch (InterruptedException ignored) {}
+                JSONObject r = MaosPonte.executar(FloatService.this, cmd);
+                try { Cerebro.chamar(FloatService.this, "/maos-resultado", new JSONObject().put("id", e.optString("id")).put("resultado", r), 15000, null); }
+                catch (Exception ignored) {}
+            });
+        }
+
+        void tocar() {
+            if (SystemClock.uptimeMillis() < maosAte) {   // a Gota estava usando o celular: o toque é o "pare"
+                maosAte = 0;
+                MaosPonte.paradoAte = System.currentTimeMillis() + 60000;
+                etiqueta("✋ Parei de usar o celular", 4000);
+                return;
+            }
+            if (painelAberto) { fecharPainel(true); return; }
+            // só um chat aberto por vez
+            for (Bolha o : bolhas.values()) if (o != this && o.painelAberto) o.fecharPainel(true);
+            if (encaixada) mover(false, this::abrirPainel); else abrirPainel();
+        }
+
+        // ----- janela de conversa -----
+
+        GradientDrawable fundo(int cor, float raio) {
+            GradientDrawable d = new GradientDrawable();
+            d.setColor(cor);
+            d.setCornerRadius(dp(raio));
+            return d;
+        }
+
+        GradientDrawable circulo(int cor) {
+            GradientDrawable d = new GradientDrawable();
+            d.setShape(GradientDrawable.OVAL);
+            d.setColor(cor);
+            return d;
+        }
+
+        View botaoIcone(int tipo, int tam, GradientDrawable bg, Runnable acao) {
+            Icone i = new Icone(tela, tipo);
+            i.setBackground(bg);
+            i.setOnClickListener(v -> acao.run());
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(tam), dp(tam));
+            lp.leftMargin = dp(6);
+            i.setLayoutParams(lp);
+            return i;
+        }
+
+        void construirPainel() {
+            raizPainel = new FrameLayout(tela) {
+                @Override public boolean dispatchKeyEvent(KeyEvent e) {
+                    if (e.getKeyCode() == KeyEvent.KEYCODE_BACK && e.getAction() == KeyEvent.ACTION_UP) { fecharPainel(true); return true; }
+                    return super.dispatchKeyEvent(e);
+                }
+                @Override public boolean dispatchTouchEvent(MotionEvent e) {
+                    // tocou fora do chat: solta o teclado para o app de trás; tocou no chat: pega de volta
+                    if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) { focavel(false); return false; }
+                    if (e.getActionMasked() == MotionEvent.ACTION_DOWN) focavel(true);
+                    return super.dispatchTouchEvent(e);
+                }
+            };
+            painel = new LinearLayout(tela);
+            painel.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable fp = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{FUNDO_1, FUNDO_2});
+            fp.setCornerRadius(dp(28));
+            fp.setStroke(dp(1), Color.argb(34, 255, 255, 255));
+            painel.setBackground(fp);
+            painel.setPadding(dp(16), dp(14), dp(16), dp(14));
+            painel.setElevation(dp(14));
+            FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(-1, -1);
+            flp.setMargins(dp(14), dp(14), dp(14), dp(20));
+            raizPainel.addView(painel, flp);
+
+            LinearLayout topo = new LinearLayout(tela);
+            topo.setGravity(Gravity.CENTER_VERTICAL);
+            avatar = new GotaView(tela, true);
+            avatar.setCor(Gota.cores(g.cor));
+            avatar.setRoupa(g.roupaEfetiva());
+            topo.addView(avatar, new LinearLayout.LayoutParams(dp(40), dp(40)));
+            LinearLayout nomes = new LinearLayout(tela);
+            nomes.setOrientation(LinearLayout.VERTICAL);
+            nomes.setPadding(dp(10), 0, 0, 0);
+            nome = new TextView(tela);
+            nome.setText(g.nome);
+            nome.setTextColor(Color.WHITE);
+            nome.setTextSize(16);
+            nome.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            status = new TextView(tela);
+            status.setTextSize(12);
+            status.setSingleLine(true);
+            status.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            nomes.addView(nome);
+            nomes.addView(status);
+            topo.addView(nomes, new LinearLayout.LayoutParams(0, -2, 1));
+            int bgTopo = Color.argb(22, 255, 255, 255);
+            topo.addView(botaoIcone(Icone.TECLADO, 34, circulo(bgTopo), () -> {
+                fecharPainel(true);
+                startActivity(new Intent(FloatService.this, TrocarTeclado.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            }));
+            topo.addView(botaoIcone(Icone.CONFIG, 34, circulo(bgTopo), this::abrirConfiguracoes));
+            iconeSom = (Icone) botaoIcone(falar ? Icone.SOM : Icone.MUDO, 34, circulo(bgTopo), () -> {
+                falar = !falar;
+                prefs.edit().putBoolean("falar", falar).apply();
+                for (Bolha o : bolhas.values()) if (o.iconeSom != null) o.iconeSom.setTipo(falar ? Icone.SOM : Icone.MUDO);
+                Toast.makeText(FloatService.this, falar ? "Vou ler as respostas em voz alta" : "Respostas sem voz", Toast.LENGTH_SHORT).show();
+                if (!falar && tts != null) tts.stop();
+            });
+            topo.addView(iconeSom);
+            topo.addView(botaoIcone(Icone.FECHAR, 34, circulo(bgTopo), () -> fecharPainel(true)));
+            painel.addView(topo);
+
+            View linha = new View(tela);
+            linha.setBackgroundColor(Color.argb(20, 255, 255, 255));
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-1, dp(1));
+            llp.topMargin = dp(12);
+            painel.addView(linha, llp);
+
+            HorizontalScrollView hs = new HorizontalScrollView(tela);
+            hs.setHorizontalScrollBarEnabled(false);
+            hs.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            pilulasView = new LinearLayout(tela);
+            pilulasView.setPadding(0, dp(10), 0, dp(2));
+            hs.addView(pilulasView);
+            painel.addView(hs);
+            montarPilulas();
+
+            rolagem = new ScrollView(tela);
+            rolagem.setVerticalScrollBarEnabled(false);
+            rolagem.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            mensagens = new LinearLayout(tela);
+            mensagens.setOrientation(LinearLayout.VERTICAL);
+            mensagens.setPadding(0, dp(6), 0, dp(10));
+            rolagem.addView(mensagens);
+            painel.addView(rolagem, new LinearLayout.LayoutParams(-1, 0, 1));
+
+            anexosRolagem = new HorizontalScrollView(tela);
+            anexosRolagem.setHorizontalScrollBarEnabled(false);
+            anexosView = new LinearLayout(tela);
+            anexosRolagem.addView(anexosView);
+            anexosRolagem.setVisibility(View.GONE);
+            painel.addView(anexosRolagem);
+
+            LinearLayout baixo = new LinearLayout(tela);
+            baixo.setGravity(Gravity.CENTER_VERTICAL);
+            GradientDrawable gb = fundo(CAMPO, 26);
+            gb.setStroke(dp(1), Color.argb(26, 255, 255, 255));
+            baixo.setBackground(gb);
+            baixo.setPadding(dp(6), dp(5), dp(6), dp(5));
+            campo = new EditText(tela);
+            campo.setHint("Pergunte qualquer coisa…");
+            campo.setTextColor(Color.WHITE);
+            campo.setHintTextColor(Color.argb(120, 255, 255, 255));
+            campo.setTextSize(15);
+            campo.setMaxLines(5);
+            campo.setBackground(null);
+            campo.setPadding(dp(12), dp(8), dp(8), dp(8));
+            campo.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+            campo.setImeOptions(EditorInfo.IME_ACTION_SEND);
+            campo.setOnEditorActionListener((v, acao, ev) -> { if (acao == EditorInfo.IME_ACTION_SEND) { enviar(); return true; } return false; });
+            campo.setOnKeyListener((v, cod, ev) -> {
+                if (cod == KeyEvent.KEYCODE_ENTER && ev.getAction() == KeyEvent.ACTION_DOWN && !ev.isShiftPressed()) { enviar(); return true; }
+                return false;
+            });
+            baixo.addView(campo, new LinearLayout.LayoutParams(0, -2, 1));
+            baixo.addView(botaoIcone(Icone.CLIPE, 38, circulo(Color.argb(22, 255, 255, 255)), this::escolherArquivo));
+            baixo.addView(botaoIcone(Icone.MIC, 38, circulo(Color.argb(22, 255, 255, 255)), this::ouvir));
+            int[] cg = Gota.cores(g.cor);
+            GradientDrawable ge = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{cg[0], cg[1]});
+            ge.setShape(GradientDrawable.OVAL);
+            botaoEnviar = botaoIcone(Icone.ENVIAR, 38, ge, this::enviar);
+            botaoEnviar.setAlpha(0.45f);
+            baixo.addView(botaoEnviar);
+            campo.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+                @Override public void onTextChanged(CharSequence s, int a, int b, int c) {}
+                @Override public void afterTextChanged(Editable s) { botaoEnviar.setAlpha(s.toString().trim().isEmpty() ? 0.45f : 1f); }
+            });
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
+            blp.topMargin = dp(8);
+            painel.addView(baixo, blp);
+
+            lpPainel = new WindowManager.LayoutParams(dp(380), dp(500), WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH, PixelFormat.TRANSLUCENT);
+            lpPainel.gravity = Gravity.TOP | Gravity.START;
+            lpPainel.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING;
+            // janela flutuante não é empurrada pelo teclado: nós mesmos subimos/encolhemos o chat para caber acima dele
+            raizPainel.setOnApplyWindowInsetsListener((v, ins) -> { ajustarTeclado(ins); return ins; });
+            definirStatus(null);
+            // a conversa continua de onde parou (fica salva no aparelho); a saudação só aparece na primeira vez
+            gravarHist = false;
+            org.json.JSONArray hist = lerHist();
+            for (int i = 0; i < hist.length(); i++) {
+                JSONObject m = hist.optJSONObject(i);
+                if (m != null) bolha(m.optString("t"), m.optBoolean("eu"));
+            }
+            if (hist.length() == 0) bolha(saudacao(), false);
+            gravarHist = true;
+        }
+
+        // ----- histórico da conversa (arquivo privado do app, um por gota) -----
+        boolean gravarHist = true;
+
+        java.io.File arqHist() { return new java.io.File(getFilesDir(), "historico-" + g.id + ".json"); }
+
+        org.json.JSONArray lerHist() {
+            try { return new org.json.JSONArray(new String(java.nio.file.Files.readAllBytes(arqHist().toPath()), "UTF-8")); }
+            catch (Exception e) { return new org.json.JSONArray(); }
+        }
+
+        void registrar(String texto, boolean eu) {
+            if (texto == null || texto.isEmpty()) return;
+            try {
+                org.json.JSONArray h0 = lerHist(), h1 = new org.json.JSONArray();
+                h0.put(new JSONObject().put("t", texto).put("eu", eu).put("em", System.currentTimeMillis()));
+                for (int i = Math.max(0, h0.length() - 150); i < h0.length(); i++) h1.put(h0.get(i));
+                java.io.File tmp = new java.io.File(arqHist().getPath() + ".novo");
+                java.nio.file.Files.write(tmp.toPath(), h1.toString().getBytes("UTF-8"));
+                tmp.renameTo(arqHist());
+            } catch (Exception ignored) {}
+        }
+
+        /** Saudação pessoal: nome de quem usa, hora do dia e um convite que varia. */
+        String saudacao() {
+            String nome = prefs.getString("apelido", "").trim();
+            int hora = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+            String oi = hora < 5 ? "Ainda acordado" : hora < 12 ? "Bom dia" : hora < 18 ? "Boa tarde" : "Boa noite";
+            String abre = oi + (nome.isEmpty() ? "" : ", " + nome) + (hora < 5 ? "? 🌙" : hora < 12 ? "! ☀️" : hora < 18 ? "! 👋" : "! 🌙");
+            String[] convites = {
+                "Em que posso te ajudar agora?",
+                "O que vamos resolver juntos?",
+                "Me conta o que você precisa: pode escrever ou falar no microfone.",
+                "Quer que eu adiante alguma coisa pra você?",
+                "Tô por aqui. É só pedir!"
+            };
+            String convite = convites[new java.util.Random().nextInt(convites.length)];
+            if (!g.pronta) return abre + " Aqui é a " + g.nome + ". Para a gente começar, conecte uma conta de IA: toque na ⚙️ aqui em cima e escolha Claude ou ChatGPT. É rapidinho!";
+            return abre + " Aqui é a " + g.nome + ". " + convite;
+        }
+
+        void focavel(boolean f) {
+            if (!painelAberto || lpPainel == null) return;
+            boolean agora = (lpPainel.flags & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) == 0;
+            if (agora == f) return;
+            if (f) lpPainel.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+            else {
+                getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(campo.getWindowToken(), 0);
+                campo.clearFocus();
+                lpPainel.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+            }
+            try { wm.updateViewLayout(raizPainel, lpPainel); } catch (Exception ignored) {}
+        }
+
+        void definirStatus(String s) {
+            if (status == null) return;
+            if (s == null && !g.pronta) {
+                status.setText(g.provedor.equals("auto") ? "○ conecte uma conta de IA"
+                        : g.provedor.equals("claude") || g.provedor.equals("codex") ? "○ " + g.rotulo().split(" · ")[0] + " · conecte sua conta"
+                        : "○ " + g.rotulo().split(" · ")[0] + " · falta a chave");
+                status.setTextColor(0xFFFDBA74);
+                status.setOnClickListener(v -> abrirConfiguracoes());
+                return;
+            }
+            status.setOnClickListener(null);
+            status.setClickable(false);
+            status.setText(s != null ? s : "● " + g.rotulo());
+            status.setTextColor(s != null ? 0xFFC4B5FD : 0xFF6EE7B7);
+        }
+
+        void estado(int e) {
+            gota.setEstado(e);
+            if (avatar != null) avatar.setEstado(e);
+        }
+
+        /** Só troca de borda depois de passar 60% da largura rumo ao outro lado; antes disso, soltar abre o chat (bom em celular). */
+        int ladoDe(float x, int largura, int ladoInicial) {
+            float f = x / largura;
+            return ladoInicial > 0 ? (f < 0.4f ? -1 : 1) : (f > 0.6f ? 1 : -1);
+        }
+
+        void ajustarTeclado(android.view.WindowInsets ins) {
+            if (!painelAberto || lpPainel == null || raizPainel == null) return;
+            boolean visivel = ins.isVisible(android.view.WindowInsets.Type.ime());
+            int sobre = ins.getInsets(android.view.WindowInsets.Type.ime()).bottom;
+            if (visivel && sobre > 0) {
+                int[] loc = new int[2];
+                raizPainel.getLocationOnScreen(loc);
+                int topoTeclado = loc[1] + raizPainel.getHeight() - sobre;
+                int topoMin = ins.getInsets(android.view.WindowInsets.Type.statusBars()).top + dp(4);
+                int alt = Math.max(dp(220), Math.min(lpPainel.height, topoTeclado - topoMin));
+                lpPainel.y += (topoTeclado - alt) - loc[1];
+                lpPainel.height = alt;
+                tecladoAjustado = true;
+                try { wm.updateViewLayout(raizPainel, lpPainel); } catch (Exception ignored) {}
+            } else if (!visivel && tecladoAjustado) {
+                tecladoAjustado = false;
+                posicionarPainel();
+                try { wm.updateViewLayout(raizPainel, lpPainel); } catch (Exception ignored) {}
+            }
+        }
+
+        void posicionarPainel() {
+            Rect b = limites();
+            int m = dp(14);
+            int w = Math.min(dp(400), b.width() - dp(24)) + 2 * m;
+            int hh = Math.min(dp(600), (int) (b.height() * 0.66)) + 2 * m;
+            lpPainel.width = w;
+            lpPainel.height = hh;
+            lpPainel.x = lado > 0 ? Math.max(0, lpGota.x - w + m / 2) : Math.min(b.width() - w, lpGota.x + lpGota.width - m / 2);
+            int cyGota = lpGota.y + lpGota.height / 2;
+            lpPainel.y = Math.max(dp(16), Math.min(cyGota - hh / 3, b.height() - hh - dp(56)));
+        }
+
+        void abrirPainel() {
+            if (painel == null) construirPainel();
+            posicionarPainel();
+            tirarEtiqueta();
+            Sons.tocar(FloatService.this, R.raw.gota_pop);
+            lpPainel.flags &= ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+            try { wm.addView(raizPainel, lpPainel); } catch (Exception e) { return; }
+            painelAberto = true;
+            gota.setNovidade(false);
+            int cyGota = lpGota.y + lpGota.height / 2 - lpPainel.y;
+            painel.setPivotX(lado > 0 ? lpPainel.width : 0);
+            painel.setPivotY(Math.max(0, cyGota));
+            painel.setAlpha(0f);
+            painel.setScaleX(0.86f);
+            painel.setScaleY(0.86f);
+            painel.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(new DecelerateInterpolator(2.2f)).start();
+            rolarFim();
+            campo.requestFocus();
+        }
+
+        void fecharPainel(boolean encaixar) {
+            if (!painelAberto) return;
+            painelAberto = false;
+            final View raiz = raizPainel;
+            painel.animate().alpha(0f).scaleX(0.9f).scaleY(0.9f).setDuration(170).setInterpolator(new DecelerateInterpolator())
+                    .withEndAction(() -> { try { wm.removeView(raiz); } catch (Exception ignored) {} }).start();
+            if (encaixar) h.postDelayed(() -> { if (!painelAberto) mover(true, null); }, 120);
+        }
+
+        TextView bolha(String s, boolean meu) {
+            TextView t = new TextView(tela);
+            java.util.List<JSONObject> acoes = meu ? new java.util.ArrayList<>() : Acoes.extrair(s);
+            t.setText(meu ? s : Acoes.semAcoes(s));
+            t.setTextColor(Color.WHITE);
+            t.setTextSize(15);
+            t.setLineSpacing(0, 1.18f);
+            t.setPadding(dp(14), dp(10), dp(14), dp(10));
+            float r = dp(18), q = dp(6);
+            GradientDrawable d;
+            if (meu) {
+                int[] cg = Gota.cores(g.cor);
+                d = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{GotaViewMistura.escurecer(cg[0]), cg[1]});
+                d.setCornerRadii(new float[]{r, r, q, q, r, r, r, r});
+            } else {
+                d = new GradientDrawable();
+                d.setColor(BOLHA_ELE);
+                d.setCornerRadii(new float[]{q, q, r, r, r, r, r, r});
+            }
+            t.setBackground(d);
+            t.setMaxWidth((int) (dp(400) * 0.82));
+            t.setOnLongClickListener(v -> {
+                getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText(g.nome, t.getText()));
+                Toast.makeText(FloatService.this, "Copiado", Toast.LENGTH_SHORT).show();
+                return true;
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.gravity = meu ? Gravity.END : Gravity.START;
+            lp.topMargin = dp(8);
+            mensagens.addView(t, lp);
+            for (JSONObject a : acoes) mensagens.addView(botaoAcao(a));
+            if (gravarHist) registrar(s, meu);
+            t.setAlpha(0f);
+            t.setTranslationY(dp(8));
+            t.animate().alpha(1f).translationY(0).setDuration(200).start();
+            rolarFim();
+            return t;
+        }
+
+        /** Botão de uma ação preparada pela IA: o toque é a confirmação (abre o app certo já preenchido). */
+        View botaoAcao(JSONObject a) {
+            LinearLayout b = new LinearLayout(tela);
+            b.setOrientation(LinearLayout.VERTICAL);
+            int[] cg = Gota.cores(g.cor);
+            GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{GotaViewMistura.escurecer(cg[0]), cg[1]});
+            d.setCornerRadius(dp(16));
+            b.setBackground(d);
+            b.setPadding(dp(14), dp(9), dp(14), dp(9));
+            TextView r = new TextView(tela);
+            r.setText(Acoes.rotulo(a));
+            r.setTextColor(Color.WHITE);
+            r.setTextSize(15);
+            r.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            b.addView(r);
+            String det = Acoes.detalhe(a);
+            if (det != null && !det.trim().isEmpty()) {
+                TextView dt = new TextView(tela);
+                dt.setText(det.trim());
+                dt.setTextColor(Color.argb(210, 255, 255, 255));
+                dt.setTextSize(12);
+                dt.setMaxLines(2);
+                b.addView(dt);
+            }
+            b.setOnClickListener(v -> {
+                if (a.optString("acao").equals("copiar")) {
+                    getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText(g.nome, a.optString("texto")));
+                    Toast.makeText(FloatService.this, "Copiado", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                try {
+                    Intent i = Acoes.intent(FloatService.this, a).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    fecharPainel(true);
+                    startActivity(i, android.app.ActivityOptions.makeBasic().setLaunchDisplayId(telaAtual).toBundle());
+                } catch (android.content.ActivityNotFoundException e) {
+                    Toast.makeText(FloatService.this, "Não achei um app para isso neste aparelho", Toast.LENGTH_LONG).show();
+                } catch (Exception e) {
+                    Toast.makeText(FloatService.this, "Não consegui: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                }
+            });
+            b.setMinimumWidth(dp(200));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.gravity = Gravity.START;
+            lp.topMargin = dp(6);
+            b.setAlpha(0f);
+            b.animate().alpha(1f).setDuration(250).setStartDelay(120).start();
+            return wrap(b, lp);
+        }
+
+        private View wrap(View v, LinearLayout.LayoutParams lp) { v.setLayoutParams(lp); return v; }
+
+        View bolhaDigitando() {
+            FrameLayout f = new FrameLayout(tela);
+            GradientDrawable d = new GradientDrawable();
+            d.setColor(BOLHA_ELE);
+            float r = dp(18), q = dp(6);
+            d.setCornerRadii(new float[]{q, q, r, r, r, r, r, r});
+            f.setBackground(d);
+            f.addView(new Digitando(tela), new FrameLayout.LayoutParams(dp(56), dp(38)));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.gravity = Gravity.START;
+            lp.topMargin = dp(8);
+            mensagens.addView(f, lp);
+            rolarFim();
+            return f;
+        }
+
+        void rolarFim() { if (rolagem != null) rolagem.post(() -> rolagem.fullScroll(View.FOCUS_DOWN)); }
+
+        void enviar() {
+            String texto = campo.getText().toString().trim();
+            if ((texto.isEmpty() && anexos.isEmpty()) || ocupado) return;
+            campo.setText("");
+            enviarTexto(texto, texto);
+        }
+
+        void enviarTexto(String mostrar, String texto) {
+            if ((texto.isEmpty() && anexos.isEmpty()) || ocupado) return;
+            ocupado = true;
+            JSONArray ax = new JSONArray();
+            StringBuilder nomesAx = new StringBuilder();
+            for (String[] a : anexos) { ax.put(a[0]); nomesAx.append("\n📎 ").append(a[1]); }
+            anexos.clear();
+            montarAnexos();
+            bolha((mostrar + nomesAx).trim(), true);
+            View digitando = bolhaDigitando();
+            estado(GotaView.PENSANDO);
+            definirStatus("pensando…");
+            final String gid = g.id;
+            rede.submit(() -> {
+                String r;
+                Apps.sincronizar(FloatService.this);
+                MaosPonte.paradoAte = 0;   // nova mensagem: a pessoa voltou a falar com a gota
+                try {
+                    r = Cerebro.chamar(FloatService.this, "/chat", new JSONObject().put("gota", gid).put("texto", texto).put("anexos", ax),
+                            30 * 60 * 1000, s -> h.post(() -> definirStatus(s))).optString("resposta", "(sem resposta)");
+                } catch (Exception e) {
+                    r = "Ops, não consegui responder: " + e.getMessage();
+                }
+                final String fim = r;
+                h.post(() -> {
+                    ocupado = false;
+                    h.removeCallbacks(fimTrabalho);
+                    tirarEtiqueta();
+                    mensagens.removeView(digitando);
+                    bolha(fim, false);
+                    if (!painelAberto) { Sons.tocar(FloatService.this, R.raw.gota_msg); etiqueta("💬 Respondi! Toque para ver", 6000); }
+                    definirStatus(null);
+                    estado(GotaView.FALANDO);
+                    if (!painelAberto) gota.setNovidade(true);
+                    if (falar) dizer(Acoes.semAcoes(fim));
+                    h.postDelayed(() -> { if (gota.getEstado() == GotaView.FALANDO) estado(GotaView.FELIZ); },
+                            Math.min(Math.max(fim.length() * 50L, 1400L), 6000L));
+                });
+            });
+        }
+
+        void abrir() { if (!painelAberto) { h.removeCallbacks(toqueSimples); if (encaixada) mover(false, this::abrirPainel); else abrirPainel(); } }
+
+        // ----- etiqueta: o balãozinho ao lado da gota com o que ela está fazendo -----
+
+        void etiqueta(String s, long ms) {
+            if (painelAberto) {
+                definirStatus(s);
+                h.removeCallbacks(voltarStatus);
+                if (ms > 0) h.postDelayed(voltarStatus, ms);
+                return;
+            }
+            if (etiqueta == null) {
+                etiqueta = new TextView(tela);
+                GradientDrawable d = fundo(0xF2181B29, 16);
+                d.setStroke(dp(1), Color.argb(40, 255, 255, 255));
+                etiqueta.setBackground(d);
+                etiqueta.setTextColor(Color.WHITE);
+                etiqueta.setTextSize(13);
+                etiqueta.setMaxLines(2);
+                etiqueta.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                etiqueta.setMaxWidth(dp(270));
+                etiqueta.setPadding(dp(12), dp(8), dp(12), dp(8));
+                lpEtiqueta = new WindowManager.LayoutParams(-2, -2, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT);
+                lpEtiqueta.gravity = Gravity.TOP | Gravity.START;
+            }
+            etiqueta.setText(s);
+            etiqueta.measure(View.MeasureSpec.makeMeasureSpec(dp(270), View.MeasureSpec.AT_MOST), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            int w = etiqueta.getMeasuredWidth(), hh = etiqueta.getMeasuredHeight();
+            lpEtiqueta.x = lado > 0 ? lpGota.x - w - dp(2) : lpGota.x + lpGota.width + dp(2);
+            lpEtiqueta.y = lpGota.y + lpGota.height / 2 - hh / 2;
+            try {
+                if (etiqueta.getParent() == null) {
+                    wm.addView(etiqueta, lpEtiqueta);
+                    etiqueta.setAlpha(0f);
+                    etiqueta.setTranslationX(lado * dp(10));
+                    etiqueta.animate().alpha(1f).translationX(0).setDuration(200).start();
+                } else wm.updateViewLayout(etiqueta, lpEtiqueta);
+            } catch (Exception ignored) {}
+            h.removeCallbacks(tirarEtiquetaR);
+            if (ms > 0) h.postDelayed(tirarEtiquetaR, ms);
+        }
+
+        void tirarEtiqueta() {
+            h.removeCallbacks(tirarEtiquetaR);
+            if (etiqueta != null && etiqueta.getParent() != null) { try { wm.removeView(etiqueta); } catch (Exception ignored) {} }
+        }
+
+        void trabalhando(String txt, String origem) {
+            if (origem.equals("gota") && !ocupado) return;   // resto de uma conversa que já respondeu
+            if (gota.getEstado() != GotaView.PRECISA) estado(GotaView.PENSANDO);
+            if (aprovacoes.isEmpty()) etiqueta((origem.equals("terminal") ? "🖥️ " : "") + txt, 0);
+            h.removeCallbacks(fimTrabalho);
+            h.postDelayed(fimTrabalho, 120000);
+            if (origem.equals("terminal")) widget("⏳ " + txt, false);
+        }
+
+        void pronto(String txt, String origem) {
+            h.removeCallbacks(fimTrabalho);
+            if (origem.equals("terminal")) {
+                if (!ocupado && aprovacoes.isEmpty()) estado(GotaView.FELIZ);
+                etiqueta("✓ " + (txt.isEmpty() ? "Terminei" : txt), 9000);
+                Sons.tocar(FloatService.this, R.raw.gota_pronto);
+                widget("✓ " + (txt.isEmpty() ? "Terminei" : txt), true);
+            } else if (origem.equals("gota")) {
+                if (!ocupado) tirarEtiqueta();
+            } else {
+                tirarEtiqueta();
+                if (!ocupado && gota.getEstado() == GotaView.PENSANDO) estado(GotaView.PARADO);
+            }
+        }
+
+        // ----- aprovações do Claude do terminal -----
+
+        void pedirAprovacao(JSONObject e) {
+            for (JSONObject x : aprovacoes) if (x.optString("id").equals(e.optString("id"))) return;
+            aprovacoes.add(e);
+            estado(GotaView.PRECISA);
+            tirarEtiqueta();
+            Sons.tocar(FloatService.this, R.raw.gota_alerta);
+            mostrarCartao();
+            widget("✋ O Claude precisa da sua permissão", true);
+        }
+
+        void aprovacaoResolvida(String id) {
+            boolean mudou = aprovacoes.removeIf(x -> x.optString("id").equals(id));
+            if (!mudou) return;
+            mostrarCartao();
+            if (aprovacoes.isEmpty() && gota.getEstado() == GotaView.PRECISA) estado(GotaView.PENSANDO);
+        }
+
+        void removerCartao() {
+            if (cartao != null) { try { wm.removeView(cartao); } catch (Exception ignored) {} cartao = null; }
+        }
+
+        TextView botaoTexto(String s, int cor, Runnable acao) {
+            TextView b = new TextView(tela);
+            b.setText(s);
+            b.setTextColor(Color.WHITE);
+            b.setTextSize(14);
+            b.setGravity(Gravity.CENTER);
+            b.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            b.setBackground(fundo(cor, 18));
+            b.setPadding(dp(8), dp(10), dp(8), dp(10));
+            b.setOnClickListener(v -> acao.run());
+            return b;
+        }
+
+        void mostrarCartao() {
+            removerCartao();
+            if (aprovacoes.isEmpty()) return;
+            JSONObject e = aprovacoes.get(0);
+            String id = e.optString("id");
+            LinearLayout c = new LinearLayout(tela);
+            c.setOrientation(LinearLayout.VERTICAL);
+            GradientDrawable fc = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{FUNDO_1, FUNDO_2});
+            fc.setCornerRadius(dp(22));
+            fc.setStroke(dp(2), 0xFFF97316);
+            c.setBackground(fc);
+            c.setPadding(dp(16), dp(14), dp(16), dp(14));
+            TextView t1 = new TextView(tela);
+            t1.setText("✋ A Gota pede sua permissão" + (aprovacoes.size() > 1 ? " (" + aprovacoes.size() + ")" : ""));
+            t1.setTextColor(0xFFFDBA74);
+            t1.setTextSize(13);
+            c.addView(t1);
+            TextView t2 = new TextView(tela);
+            t2.setText(Acoes.semAcoes(e.optString("texto")));
+            t2.setTextColor(Color.WHITE);
+            t2.setTextSize(15);
+            t2.setPadding(0, dp(6), 0, dp(6));
+            c.addView(t2);
+            String det = e.optString("detalhe");
+            if (!det.isEmpty()) {
+                TextView t3 = new TextView(tela);
+                t3.setText(det);
+                t3.setTextColor(0xFFCBD5E1);
+                t3.setTextSize(12);
+                t3.setTypeface(android.graphics.Typeface.MONOSPACE);
+                t3.setMaxLines(5);
+                t3.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                t3.setBackground(fundo(CAMPO, 10));
+                t3.setPadding(dp(10), dp(8), dp(10), dp(8));
+                c.addView(t3);
+            }
+            LinearLayout bt = new LinearLayout(tela);
+            bt.setPadding(0, dp(12), 0, 0);
+            LinearLayout.LayoutParams lb = new LinearLayout.LayoutParams(0, -2, 1);
+            lb.setMargins(dp(3), 0, dp(3), 0);
+            bt.addView(botaoTexto("Negar", 0xFF374151, () -> responderAprovacao(id, "negar")), lb);
+            bt.addView(botaoTexto("Permitir", 0xFFEA580C, () -> responderAprovacao(id, "permitir")), lb);
+            c.addView(bt);
+            Rect b = limites();
+            int w = Math.min(dp(340), b.width() - dp(24));
+            lpCartao = new WindowManager.LayoutParams(w, -2, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT);
+            lpCartao.gravity = Gravity.TOP | Gravity.START;
+            lpCartao.x = Math.max(dp(8), Math.min(b.width() - w - dp(8), lado > 0 ? lpGota.x - w - dp(2) : lpGota.x + lpGota.width + dp(2)));
+            lpCartao.y = Math.max(dp(24), Math.min(lpGota.y - dp(30), b.height() - dp(320)));
+            cartao = c;
+            try { wm.addView(c, lpCartao); } catch (Exception ex) { cartao = null; return; }
+            c.setAlpha(0f);
+            c.setScaleX(0.9f);
+            c.setScaleY(0.9f);
+            c.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).setInterpolator(new DecelerateInterpolator(2f)).start();
+        }
+
+        void responderAprovacao(String id, String resposta) {
+            aprovacoes.removeIf(x -> x.optString("id").equals(id));
+            mostrarCartao();
+            if (aprovacoes.isEmpty()) estado(GotaView.PENSANDO);
+            etiqueta(resposta.equals("permitir") ? "👍 Permitido" : resposta.equals("negar") ? "✋ Negado" : "Ok, responda no terminal", 3000);
+            rede.submit(() -> { try { Cerebro.chamar(FloatService.this, "/aprovacao", new JSONObject().put("id", id).put("resposta", resposta), 15000, null); } catch (Exception ignored) {} });
+        }
+
+        // ----- mensagens que chegam sozinhas (reunião transcrita, resumo da semana…) -----
+
+        void mensagemAutomatica(JSONObject e) {
+            if (painel == null) construirPainel();
+            bolha(e.optString("texto"), false);
+            String titulo = e.optString("titulo");
+            if (!painelAberto) {
+                gota.setNovidade(true);
+                etiqueta("💬 " + (titulo.isEmpty() ? "Mensagem nova" : titulo), 9000);
+                notificar(titulo, Acoes.semAcoes(e.optString("texto")), e.optString("id"));
+            }
+            Sons.tocar(FloatService.this, R.raw.gota_msg);
+            widget("💬 " + (titulo.isEmpty() ? "Mensagem nova" : titulo), true);
+            String mid = e.optString("id");
+            rede.submit(() -> { try { Cerebro.chamar(FloatService.this, "/caixa/lida", new JSONObject().put("id", mid), 15000, null); } catch (Exception ignored) {} });
+        }
+
+        void notificar(String titulo, String texto, String mid) {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            nm.createNotificationChannel(new NotificationChannel("gota_msgs", "Mensagens das gotas", NotificationManager.IMPORTANCE_DEFAULT));
+            PendingIntent pi = PendingIntent.getService(FloatService.this, g.id.hashCode(),
+                    new Intent(FloatService.this, FloatService.class).setAction("ABRIR").putExtra("gota", g.id),
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            Notification n = new Notification.Builder(FloatService.this, "gota_msgs")
+                    .setSmallIcon(android.R.drawable.ic_dialog_email)
+                    .setContentTitle(g.nome + (titulo.isEmpty() ? "" : " · " + titulo))
+                    .setContentText(texto.length() > 120 ? texto.substring(0, 117) + "…" : texto)
+                    .setStyle(new Notification.BigTextStyle().bigText(texto))
+                    .setContentIntent(pi)
+                    .setAutoCancel(true)
+                    .build();
+            nm.notify(100 + Math.abs(mid.hashCode() % 1000), n);
+        }
+
+        // ----- pílulas (atalhos no topo do chat) -----
+
+        void montarPilulas() {
+            if (pilulasView == null) return;
+            pilulasView.removeAllViews();
+            JSONArray a;
+            try { a = new JSONArray(prefs.getString("pilulas", "[]")); } catch (Exception e) { a = new JSONArray(); }
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.optJSONObject(i);
+                if (o == null) continue;
+                boolean grava = o.optString("acao").equals("reuniao") && GravadorService.gravando;
+                TextView t = new TextView(tela);
+                t.setText(grava ? "⏹️ Parar reunião" : o.optString("rotulo"));
+                t.setTextColor(Color.WHITE);
+                t.setTextSize(13);
+                t.setSingleLine(true);
+                GradientDrawable d = fundo(grava ? 0xFFB91C1C : Color.argb(24, 255, 255, 255), 16);
+                if (!grava) d.setStroke(dp(1), Color.argb(26, 255, 255, 255));
+                t.setBackground(d);
+                t.setPadding(dp(12), dp(7), dp(12), dp(7));
+                t.setOnClickListener(v -> pilula(o));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                lp.rightMargin = dp(6);
+                pilulasView.addView(t, lp);
+            }
+            pilulasView.setVisibility(a.length() == 0 ? View.GONE : View.VISIBLE);
+        }
+
+        void pilula(JSONObject o) {
+            String acao = o.optString("acao");
+            if (acao.equals("uso")) {
+                gravarHist = false;
+                TextView t = bolha("📊 Vendo o uso dos planos…", false);
+                gravarHist = true;
+                rede.submit(() -> {
+                    String s;
+                    try { s = Cerebro.chamar(FloatService.this, "/uso", new JSONObject(), 90000, null).optString("texto"); }
+                    catch (Exception e) { s = "Não consegui ver o uso: " + e.getMessage(); }
+                    final String fim = s;
+                    h.post(() -> { t.setText(fim); registrar(fim, false); rolarFim(); });
+                });
+            } else if (acao.equals("print")) tirarPrint();
+            else if (acao.equals("reuniao")) alternarReuniao();
+            else if (!ocupado) enviarTexto(o.optString("rotulo"), o.optString("texto"));
+        }
+
+        void alternarReuniao() {
+            if (GravadorService.gravando) {
+                startService(new Intent(FloatService.this, GravadorService.class).setAction("PARAR"));
+                return;
+            }
+            Intent i = new Intent(FloatService.this, GravadorActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+            try { startActivity(i, android.app.ActivityOptions.makeBasic().setLaunchDisplayId(telaAtual).toBundle()); }
+            catch (Exception e) { Toast.makeText(FloatService.this, "Não consegui ligar o gravador", Toast.LENGTH_LONG).show(); }
+        }
+
+        // ----- anexos e print -----
+
+        void adicionarAnexo(String caminho, String nome) {
+            if (painel == null) construirPainel();
+            anexos.add(new String[]{caminho, nome});
+            montarAnexos();
+        }
+
+        void montarAnexos() {
+            if (anexosView == null) return;
+            anexosView.removeAllViews();
+            for (String[] a : new ArrayList<>(anexos)) {
+                TextView t = new TextView(tela);
+                t.setText("📎 " + a[1] + "   ✕");
+                t.setTextColor(Color.WHITE);
+                t.setTextSize(13);
+                t.setSingleLine(true);
+                t.setBackground(fundo(BOLHA_ELE, 14));
+                t.setPadding(dp(12), dp(7), dp(12), dp(7));
+                t.setOnClickListener(v -> { anexos.remove(a); montarAnexos(); });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                lp.rightMargin = dp(6);
+                lp.topMargin = dp(8);
+                anexosView.addView(t, lp);
+            }
+            anexosRolagem.setVisibility(anexos.isEmpty() ? View.GONE : View.VISIBLE);
+            if (botaoEnviar != null) botaoEnviar.setAlpha(anexos.isEmpty() && campo.getText().toString().trim().isEmpty() ? 0.45f : 1f);
+        }
+
+        void escolherArquivo() {
+            fecharPainel(false);
+            Intent i = new Intent(FloatService.this, AnexoActivity.class).setAction("ESCOLHER").putExtra("gota", g.id)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try { startActivity(i, android.app.ActivityOptions.makeBasic().setLaunchDisplayId(telaAtual).toBundle()); }
+            catch (Exception e) { Toast.makeText(FloatService.this, "Não consegui abrir os arquivos", Toast.LENGTH_LONG).show(); }
+        }
+
+        void tirarPrint() {
+            fecharPainel(false);
+            for (Bolha o : bolhas.values()) { o.gota.setVisibility(View.INVISIBLE); o.tirarEtiqueta(); o.removerCartao(); }
+            // o Android pergunta "Começar agora?"; a gota e o chat ficam escondidos para não aparecerem no print
+            h.postDelayed(() -> Captura.pedir(FloatService.this, telaAtual, (f, erro) -> rede.submit(() -> {
+                String cam = null, err = erro;
+                if (f != null) try {
+                    byte[] dados = java.nio.file.Files.readAllBytes(f.toPath());
+                    f.delete();
+                    cam = Cerebro.chamar(FloatService.this, "/arquivo", new JSONObject().put("nome", "print.png")
+                            .put("dados", android.util.Base64.encodeToString(dados, android.util.Base64.NO_WRAP)), 120000, null).getString("caminho");
+                } catch (Exception e) { err = e.getMessage(); }
+                final String c = cam, er = err;
+                h.post(() -> {
+                    for (Bolha o : bolhas.values()) { o.gota.setVisibility(View.VISIBLE); o.mostrarCartao(); }
+                    if (c != null) adicionarAnexo(c, "print da tela");
+                    else if (!"cancelado".equals(er)) Toast.makeText(FloatService.this, "Print: " + er, Toast.LENGTH_LONG).show();
+                    abrirPainel();
+                });
+            })), 300);
+        }
+
+        // ----- reações e ditado -----
+
+        void carinho() {
+            gota.carinho();
+            Sons.tocar(FloatService.this, R.raw.gota_risada);
+            String[] f = {"hihi 💙", "Que carinho bom!", "😊", "Eba!", "Tô aqui!"};
+            etiqueta(f[(int) (Math.random() * f.length)], 1800);
+        }
+
+        /** Segurar a gota: dita em qualquer app. O texto vai para o campo onde você está escrevendo. */
+        void ditar() {
+            if (painelAberto) fecharPainel(true);
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                etiqueta("Permita o microfone no app Gota", 4000);
+                return;
+            }
+            if (!SpeechRecognizer.isRecognitionAvailable(FloatService.this)) {
+                etiqueta("O reconhecimento de voz não está disponível", 4000);
+                return;
+            }
+            gota.splat();
+            Sons.tocar(FloatService.this, R.raw.gota_pop);
+            if (ouvido == null) ouvido = SpeechRecognizer.createSpeechRecognizer(FloatService.this);
+            ouvido.setRecognitionListener(new RecognitionListener() {
+                @Override public void onReadyForSpeech(Bundle b) { estado(GotaView.OUVINDO); etiqueta("🎙️ Pode falar… vou escrever onde você está digitando", 0); }
+                @Override public void onBeginningOfSpeech() {}
+                @Override public void onRmsChanged(float v) {}
+                @Override public void onBufferReceived(byte[] b) {}
+                @Override public void onEndOfSpeech() { estado(GotaView.PENSANDO); }
+                @Override public void onError(int e) {
+                    estado(GotaView.PARADO);
+                    etiqueta(e == SpeechRecognizer.ERROR_CLIENT ? "Ditado cancelado" : "Não entendi, segure e tente de novo", 2500);
+                }
+                @Override public void onResults(Bundle b) {
+                    ArrayList<String> l = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (l == null || l.isEmpty()) { estado(GotaView.PARADO); tirarEtiqueta(); return; }
+                    String texto = l.get(0);
+                    estado(GotaView.FELIZ);
+                    getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Ditado da Gota", texto));
+                    etiqueta("✍️ " + texto, 3500);
+                    // fica copiado: a pessoa segura o campo e toca em Colar
+                    h.postDelayed(() -> etiqueta("Copiei o texto: segure o campo e toque em Colar", 5000), 250);
+                }
+                @Override public void onPartialResults(Bundle b) {
+                    ArrayList<String> l = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (l != null && !l.isEmpty() && !l.get(0).isEmpty()) etiqueta("🎙️ " + l.get(0), 0);
+                }
+                @Override public void onEvent(int t, Bundle b) {}
+            });
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
+            i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+            ouvido.startListening(i);
+        }
+
+        /** Abre o app de configuração na mesma tela em que a gota está. */
+        void abrirConfiguracoes() {
+            fecharPainel(true);
+            Intent i = new Intent(FloatService.this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            android.app.ActivityOptions o = android.app.ActivityOptions.makeBasic().setLaunchDisplayId(telaAtual);
+            try { startActivity(i, o.toBundle()); }
+            catch (Exception e) { Toast.makeText(FloatService.this, "Abra o app Gota para configurar", Toast.LENGTH_LONG).show(); }
+        }
+
+        void novaConversa() {
+            mensagens.removeAllViews();
+            bolha("Começamos do zero. Em que posso ajudar?", false);
+            final String gid = g.id;
+            rede.submit(() -> { try { Cerebro.chamar(FloatService.this, "/nova", new JSONObject().put("gota", gid), 10000, null); } catch (Exception ignored) {} });
+        }
+
+        void ouvir() {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                Toast.makeText(FloatService.this, "Permita o microfone no app Gota", Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (!SpeechRecognizer.isRecognitionAvailable(FloatService.this)) {
+                Toast.makeText(FloatService.this, "O reconhecimento de voz não está disponível", Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (ouvido == null) ouvido = SpeechRecognizer.createSpeechRecognizer(FloatService.this);
+            ouvido.setRecognitionListener(new RecognitionListener() {
+                @Override public void onReadyForSpeech(Bundle b) { estado(GotaView.OUVINDO); definirStatus("ouvindo…"); }
+                @Override public void onBeginningOfSpeech() {}
+                @Override public void onRmsChanged(float v) {}
+                @Override public void onBufferReceived(byte[] b) {}
+                @Override public void onEndOfSpeech() { estado(GotaView.PARADO); definirStatus(null); }
+                @Override public void onError(int e) {
+                    estado(GotaView.PARADO);
+                    definirStatus(null);
+                    if (e != SpeechRecognizer.ERROR_CLIENT) Toast.makeText(FloatService.this, "Não entendi, tente de novo", Toast.LENGTH_SHORT).show();
+                }
+                @Override public void onResults(Bundle b) {
+                    ArrayList<String> l = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (l != null && !l.isEmpty()) { campo.setText(l.get(0)); enviar(); }
+                }
+                @Override public void onPartialResults(Bundle b) {}
+                @Override public void onEvent(int t, Bundle b) {}
+            });
+            Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
+            ouvido.startListening(i);
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        instancia = null;
+        for (Bolha b : bolhas.values()) b.remover();
+        bolhas.clear();
+        rodando = false;
+        if (ouvinteTelas != null) getSystemService(DisplayManager.class).unregisterDisplayListener(ouvinteTelas);
+        if (bateria != null) { try { unregisterReceiver(bateria); } catch (Exception ignored) {} }
+        h.removeCallbacks(relogio);
+        if (redeCallback != null) { try { getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(redeCallback); } catch (Exception ignored) {} }
+        if (tts != null) tts.shutdown();
+        if (ouvido != null) ouvido.destroy();
+        rede.shutdownNow();
+        new Thread(() -> Linux.desligarCerebro(getApplicationContext())).start();
+        super.onDestroy();
+    }
+}
