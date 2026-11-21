@@ -1076,6 +1076,10 @@ public class FloatService extends Service {
             return t;
         }
 
+        String chaveLembrete(JSONObject a) { return g.id + ":" + Integer.toHexString(a.toString().hashCode()); }
+
+        boolean lembreteFeito(JSONObject a) { return prefs.getStringSet("lembretes_feitos", java.util.Collections.emptySet()).contains(chaveLembrete(a)); }
+
         void criarLembrete(JSONObject a, View botao, TextView rot) {
             if (!botao.isEnabled()) return;
             botao.setEnabled(false);
@@ -1086,6 +1090,10 @@ public class FloatService extends Service {
                     JSONObject l = res.optJSONObject("lembrete");
                     h.post(() -> {
                         if (l != null) {
+                            java.util.Set<String> f = new java.util.HashSet<>(prefs.getStringSet("lembretes_feitos", java.util.Collections.emptySet()));
+                            if (f.size() > 300) f.clear();
+                            f.add(chaveLembrete(a));
+                            prefs.edit().putStringSet("lembretes_feitos", f).apply();
                             rot.setText("✓ " + (a.optString("tarefa").isEmpty() ? "Lembrete criado" : "Rotina criada"));
                             botao.setAlpha(0.75f);
                             Toast.makeText(FloatService.this, "⏰ " + l.optString("descricao"), Toast.LENGTH_LONG).show();
@@ -1141,6 +1149,11 @@ public class FloatService extends Service {
                 dt.setTextSize(12);
                 dt.setMaxLines(2);
                 b.addView(dt);
+            }
+            if (a.optString("acao").equals("lembrete") && lembreteFeito(a)) {   // já criado antes (a conversa foi recarregada)
+                r.setText("✓ " + (a.optString("tarefa").isEmpty() ? "Lembrete criado" : "Rotina criada"));
+                b.setAlpha(0.75f);
+                b.setEnabled(false);
             }
             b.setOnClickListener(v -> {
                 if (a.optString("acao").equals("lembrete")) { criarLembrete(a, b, r); return; }
