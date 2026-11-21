@@ -68,6 +68,12 @@ public class FalarActivity extends Activity {
         bts.addView(botaoChat);
         bts.addView(botao("Fechar", this::finish));
         col.addView(bts);
+        // não deixa os botões ficarem embaixo da barra de navegação / do relógio
+        col.setOnApplyWindowInsetsListener((v, ins) -> {
+            android.graphics.Insets bs = ins.getInsets(android.view.WindowInsets.Type.systemBars());
+            v.setPadding(dp(24) + bs.left, dp(48) + bs.top, dp(24) + bs.right, dp(24) + bs.bottom);
+            return android.view.WindowInsets.CONSUMED;
+        });
         setContentView(col);
         h.postDelayed(this::ouvir, 350);
     }

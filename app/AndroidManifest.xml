@@ -187,7 +187,7 @@
         <service
             android:name=".GotaTile"
             android:label="Falar com a Gota"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@drawable/ic_gota_tile"
             android:exported="true"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
@@ -198,7 +198,7 @@
         <service
             android:name=".MaosTile"
             android:label="Mãos da Gota"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@drawable/ic_maos_tile"
             android:exported="true"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>

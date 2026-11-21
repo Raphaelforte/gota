@@ -338,7 +338,7 @@ public class MainActivity extends Activity {
                 lista.addView(linhaAcao("⚡ Botão rápido das Mãos (ligar/desligar puxando a barra de cima)", "adicionar", false, () ->
                         getSystemService(android.app.StatusBarManager.class).requestAddTileService(
                                 new android.content.ComponentName(this, MaosTile.class), "Mãos da Gota",
-                                android.graphics.drawable.Icon.createWithResource(this, R.mipmap.ic_launcher), getMainExecutor(), r -> {})));
+                                android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_maos_tile), getMainExecutor(), r -> {})));
         }
         boolean teclado = tecladoLigado();
         lista.addView(linhaAcao("⌨️ Teclado da Gota (ditar e escrever em qualquer app)", teclado ? "trocar" : "ligar", teclado, this::ligarTeclado));
@@ -364,7 +364,10 @@ public class MainActivity extends Activity {
             Pulso.convite(this, v);
             if (v) new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("⌚ Gota no relógio")
                     .setMessage("No relógio, abra as notificações e toque em \"💧 Falar com a Gota\" › Responder. Fale ou escreva: a resposta chega ali mesmo e você pode continuar a conversa.\n\n"
-                            + "Se não aparecer no relógio: no app Galaxy Wearable, toque em Notificações e ligue a Gota.")
+                            + "Se não aparecer no relógio, no app Galaxy Wearable › Configurações do relógio › Notificações:\n"
+                            + "1) ligue a Gota nas notificações de apps;\n"
+                            + "2) ligue \"mostrar mesmo com o celular em uso\" (senão só chega com a tela do celular apagada).\n\n"
+                            + "Dica: depois de mudar, desligue e ligue esta chave de novo.")
                     .setPositiveButton("Entendi", null).show();
         }));
         lista.addView(linhaAcao("🔒 Falar com a Gota com o celular bloqueado", "como", false, this::guiaBloqueado));
@@ -1238,7 +1241,7 @@ public class MainActivity extends Activity {
         if (android.os.Build.VERSION.SDK_INT >= 33)
             b.setNeutralButton("Adicionar", (d, w) -> getSystemService(android.app.StatusBarManager.class).requestAddTileService(
                     new android.content.ComponentName(this, GotaTile.class), "Falar com a Gota",
-                    android.graphics.drawable.Icon.createWithResource(this, R.mipmap.ic_launcher), getMainExecutor(), r -> {}));
+                    android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_gota_tile), getMainExecutor(), r -> {}));
         b.show();
     }
 
