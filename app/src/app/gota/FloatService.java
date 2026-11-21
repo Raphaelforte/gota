@@ -886,7 +886,7 @@ public class FloatService extends Service {
                 JSONObject m = hist.optJSONObject(i);
                 if (m != null) bolha(m.optString("t"), m.optBoolean("eu"));
             }
-            if (hist.length() == 0) bolha(saudacao(), false);
+            if (hist.length() == 0) { boasVindas = bolha(saudacao(), false); boasVindasSemConta = !g.pronta; }
             gravarHist = true;
         }
 
@@ -1003,7 +1003,12 @@ public class FloatService extends Service {
             lpPainel.y = Math.max(dp(16), Math.min(cyGota - hh / 3, b.height() - hh - dp(56)));
         }
 
+        TextView boasVindas;
+        boolean boasVindasSemConta;
+
         void abrirPainel() {
+            // a saudação foi feita antes de conectar a conta: troca pelo convite normal
+            if (boasVindas != null && boasVindasSemConta && g.pronta) { boasVindas.setText(saudacao()); boasVindasSemConta = false; }
             if (painel == null) construirPainel();
             posicionarPainel();
             tirarEtiqueta();
