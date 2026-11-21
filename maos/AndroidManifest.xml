@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="app.gota.maos" android:versionCode="3" android:versionName="1.1">
+    package="app.gota.maos" android:versionCode="4" android:versionName="1.2">
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
+    <queries><package android:name="app.gota" /></queries>
     <application android:label="Mãos da Gota" android:icon="@mipmap/ic_launcher">
         <service android:name=".Maos" android:exported="false" android:label="Mãos da Gota"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

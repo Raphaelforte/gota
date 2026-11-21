@@ -65,7 +65,12 @@ uma linha exatamente assim, com o JSON numa linha só:
 Ações e campos: whatsapp (texto; numero opcional com DDI e DDD só com dígitos; sem número a pessoa escolhe o contato no WhatsApp),
 sms (numero, texto), email (para, assunto, texto), ligar (numero), agenda (titulo, inicio "AAAA-MM-DDTHH:MM", fim opcional,
 local, descricao), alarme (hora, minuto, rotulo), timer (segundos, rotulo), mapa (destino; navegar true para abrir a rota),
-link (url), compartilhar (texto), copiar (texto), app (pacote, nome; link opcional para abrir já no lugar certo).
+link (url), compartilhar (texto), copiar (texto), app (pacote, nome; link opcional para abrir já no lugar certo),
+lembrete (texto; quando "AAAA-MM-DDTHH:MM"; repetir "nao", "diario", "dias_uteis", "semanal" ou "mensal"; tarefa opcional:
+um pedido que você mesma vai executar na hora marcada, ex.: "resumir meus e-mails não lidos"), arquivo (caminho de um arquivo
+em /sdcard que você criou ou achou; o botão abre ou compartilha o arquivo).
+Lembretes e rotinas ("me lembra", "todo dia às 8", "toda sexta me manda…") viram sempre o botão lembrete; quando a pessoa
+perguntar quais lembretes tem ou pedir para apagar um, diga que estão no app da Gota em Lembretes e rotinas.
 Use sempre que a pessoa pedir para mandar mensagem, e-mail ou SMS, ligar, marcar compromisso, criar alarme ou timer, ir a um
 lugar ou abrir um site. Nesses casos NÃO peça "sim": o toque no botão já é a confirmação. Antes da linha de ação, diga numa
 frase curta o que preparou. Pode haver mais de uma linha de ação. Nunca invente número de telefone ou e-mail: se não souber,
@@ -161,9 +166,46 @@ Se o comando disser que as Mãos estão desligadas ou não instaladas, explique 
 Recursos extras › Mãos da Gota. No fim, conte em poucas palavras o que fez."""
 
 
+SEMPRE = """
+Proteção contra golpes: sempre que uma mensagem, tela, print, link, boleto ou pedido parecer golpe (urgência, prêmio,
+"falso parente", pedido de Pix ou código, link estranho, cobrança inesperada, oferta boa demais), comece a resposta com
+"⚠️ Cuidado: isso parece golpe" e explique em 1 ou 2 frases por quê e o que fazer (não clicar, não pagar, ligar para a
+pessoa ou o banco pelo número oficial). Nunca peça nem repita códigos de verificação, senhas ou dados de cartão.
+Quando receberem um print ou foto pedindo "o que é isso?", explique em palavras simples o que aparece e o que a pessoa
+pode fazer a seguir."""
+
+FERRAMENTAS = """
+Aparelho: o comando de terminal `gota` dá acesso a coisas do celular (rode `gota ajuda`): `gota agenda [dias]` lista os
+compromissos da agenda do aparelho (inclui a do Google), `gota contatos NOME` acha telefone e e-mail de um contato (use antes
+de montar botões de WhatsApp, SMS, ligação ou e-mail quando a pessoa citar um nome), `gota lembretes` lista os lembretes e
+rotinas. Só use quando a tarefa precisar.
+Arquivos: planilhas, PDFs e documentos que você criar para a pessoa vão em /sdcard/Documents/Gota (crie a pasta se
+precisar; para .xlsx use python3 com openpyxl e para PDF use reportlab: se faltar, instale com
+`apt-get install -y python3-openpyxl python3-reportlab`). No fim, ofereça o botão arquivo com o caminho.
+Resumo de conversas ("o que eu perdi?", "resume o grupo X"): use `maos notificacoes` para ver o que chegou e, se precisar
+de mais, `maos abrir` no app (ex.: com.whatsapp), abra a conversa e `maos ler`/`maos rolar`. Resuma por pessoa ou grupo,
+destaque perguntas e pedidos para a pessoa e não exponha detalhes sensíveis sem necessidade. Só leia o que ela pediu.
+Responder mensagens: escreva no jeito da pessoa (veja abaixo, se houver) e use `maos responder` (ela confirma na tela)."""
+
+SIMPLES = """
+MODO SIMPLES (a pessoa pediu): fale como para alguém com pouca experiência com celular: frases curtas, palavras simples,
+um passo por vez, nada técnico. Quando ela pedir ajuda para fazer algo no celular, ensine o passo a passo dizendo onde
+tocar ("toque no botão verde lá embaixo") e, só se ela pedir, faça por ela. Seja paciente e carinhosa."""
+
+
+def config_extra():
+    c = ler_json(CONFIG, {})
+    t = SIMPLES if c.get('simples') else ''
+    est = (c.get('estilo') or '').strip()
+    if est:
+        t += '\nJeito de escrever da pessoa (imite ao escrever mensagens em nome dela): ' + est[:600]
+    return t
+
+
 def persona_de(g):
     extra = ('\nPersonalidade e foco definidos pela pessoa para você: ' + g['persona']) if g.get('persona') else ''
-    extra = ACOES.format(apps=apps_texto()) + (MAOS if g['provedor'] in ('claude', 'codex') else '') + extra
+    ferr = g['provedor'] in ('claude', 'codex')
+    extra = ACOES.format(apps=apps_texto()) + SEMPRE + (MAOS + FERRAMENTAS if ferr else '') + config_extra() + extra
     if g['provedor'] == 'claude':
         return PERSONA_CLAUDE.format(nome=g['nome'], usuario=usuario()) + extra
     if g['provedor'] == 'codex':
@@ -826,12 +868,13 @@ sys.exit(0 if r.get('ok') else 1)
 
 
 def instalar_cli_maos():
-    cam = f'{CASA}/.local/bin/maos'
-    novo = MAOS_CLI.replace('PASTA_GOTA', PASTA).replace('PORTA_GOTA', str(PORTA))
-    os.makedirs(os.path.dirname(cam), exist_ok=True)
-    if not os.path.exists(cam) or open(cam).read() != novo:
-        open(cam, 'w').write(novo)
-        os.chmod(cam, 0o755)
+    for nome, fonte in (('maos', MAOS_CLI), ('gota', GOTA_CLI)):
+        cam = f'{CASA}/.local/bin/{nome}'
+        novo = fonte.replace('PASTA_GOTA', PASTA).replace('PORTA_GOTA', str(PORTA))
+        os.makedirs(os.path.dirname(cam), exist_ok=True)
+        if not os.path.exists(cam) or open(cam).read() != novo:
+            open(cam, 'w').write(novo)
+            os.chmod(cam, 0o755)
 
 
 def _maos_uma_vez(c, espera=40):
@@ -1014,12 +1057,29 @@ PILULAS_PADRAO = [
     {'id': 'semana', 'rotulo': '🗓️ Semana', 'texto': PROMPT_SEMANA},
 ]
 
+# atalhos que chegaram depois: entram uma vez na lista de quem já tinha a Gota (na frente)
+PILULAS_NOVAS = [
+    {'id': 'explicar', 'rotulo': '🔎 O que é isso?', 'acao': 'explicar'},
+    {'id': 'perdi', 'rotulo': '📬 O que perdi?', 'texto': 'O que eu perdi? Veja minhas notificações (e, se precisar, abra as '
+     'conversas com as Mãos) e me faça um resumo curto por pessoa ou grupo, destacando o que precisa da minha resposta.'},
+    {'id': 'responder', 'rotulo': '✍️ Responder', 'texto': 'Veja nas notificações as mensagens que estão esperando minha '
+     'resposta e sugira uma resposta curta para cada uma, no meu jeito de escrever. Mostre as sugestões numeradas e só envie '
+     '(com maos responder) as que eu aprovar.'},
+]
+
 
 def pilulas():
     l = ler_json(PILULAS, None)
     if l is None:
-        l = PILULAS_PADRAO
+        l = PILULAS_NOVAS + PILULAS_PADRAO
         gravar_json(PILULAS, l)
+    cfg = ler_json(AGENDA, {})
+    if not cfg.get('pilulas_v2'):
+        ids = {x.get('id') for x in l}
+        l = [x for x in PILULAS_NOVAS if x['id'] not in ids] + l
+        gravar_json(PILULAS, l)
+        cfg['pilulas_v2'] = True
+        gravar_json(AGENDA, cfg)
     return l
 
 
@@ -1030,7 +1090,7 @@ def salvar_pilulas(l):
         if not rot:
             continue
         item = {'id': re.sub(r'[^a-z0-9-]', '', str(p.get('id') or '')) or uuid.uuid4().hex[:6], 'rotulo': rot}
-        if p.get('acao') in ('uso', 'print', 'reuniao'):
+        if p.get('acao') in ('uso', 'print', 'reuniao', 'explicar'):
             item['acao'] = p['acao']
         else:
             item['texto'] = str(p.get('texto') or '').strip()[:2000]
@@ -1139,9 +1199,178 @@ def resumo_semanal():
         publicar('pronto', gota=gid, origem='semana', texto='')
 
 
+LEMBRETES = f'{PASTA}/lembretes.json'
+REPETIR = ('nao', 'diario', 'dias_uteis', 'semanal', 'mensal')
+
+
+def _proximo(ts, rep, dia=None):
+    import calendar
+    from datetime import datetime, timedelta
+    d = datetime.fromtimestamp(ts)
+    dia = dia or d.day
+    while d.timestamp() <= time.time():
+        if rep == 'diario':
+            d += timedelta(days=1)
+        elif rep == 'dias_uteis':
+            d += timedelta(days=1)
+            while d.weekday() >= 5:
+                d += timedelta(days=1)
+        elif rep == 'semanal':
+            d += timedelta(days=7)
+        elif rep == 'mensal':
+            m = d.month % 12 + 1
+            a = d.year + (1 if m == 1 else 0)
+            d = d.replace(year=a, month=m, day=min(dia, calendar.monthrange(a, m)[1]))
+        else:
+            return None
+    return d.timestamp()
+
+
+def lembretes():
+    return sorted(ler_json(LEMBRETES, []), key=lambda x: x.get('quando', 0))
+
+
+def descrever_lembrete(l):
+    from datetime import datetime
+    d = datetime.fromtimestamp(l['quando'])
+    rep = {'nao': '', 'diario': ' · todo dia', 'dias_uteis': ' · dias úteis', 'semanal': ' · toda semana',
+           'mensal': ' · todo mês'}[l.get('repetir', 'nao')]
+    return f"{DIAS[d.weekday()]} {d.strftime('%d/%m %H:%M')}{rep}"
+
+
+def criar_lembrete(d):
+    from datetime import datetime
+    texto = str(d.get('texto') or '').strip()[:300]
+    tarefa = str(d.get('tarefa') or '').strip()[:600]
+    rep = d.get('repetir') if d.get('repetir') in REPETIR else 'nao'
+    if not texto and not tarefa:
+        raise RuntimeError('Lembrete sem texto.')
+    try:
+        ts = datetime.fromisoformat(str(d.get('quando') or '').strip()).timestamp()
+    except Exception:
+        raise RuntimeError('Não entendi a data do lembrete.')
+    dia = datetime.fromtimestamp(ts).day
+    if ts <= time.time():
+        ts = _proximo(ts, rep, dia)
+        if ts is None:
+            raise RuntimeError('Esse horário já passou.')
+    l = {'id': uuid.uuid4().hex[:8], 'texto': texto or tarefa, 'tarefa': tarefa, 'repetir': rep, 'quando': ts, 'dia': dia,
+         'gota': str(d.get('gota') or 'gota')[:30], 'criado': time.time()}
+    with _trava_global:
+        ls = ler_json(LEMBRETES, [])
+        ls.append(l)
+        gravar_json(LEMBRETES, ls[-200:])
+    log(f'lembrete criado {l["id"]} {rep}')
+    return dict(l, descricao=descrever_lembrete(l))
+
+
+def apagar_lembrete(lid):
+    with _trava_global:
+        ls = ler_json(LEMBRETES, [])
+        novo = [x for x in ls if x.get('id') != lid]
+        gravar_json(LEMBRETES, novo)
+    return len(novo) != len(ls)
+
+
+def rodar_tarefa(l):
+    gid = l.get('gota') or 'gota'
+    try:
+        g = gota(gid)
+        if not gota_pronta(g):
+            publicar_mensagem(gid, f'⏰ {l["texto"]}\n\n(Não consegui fazer a rotina: conecte uma conta de IA.)', 'Rotina')
+            return
+        g = efetivo(g)
+        publicar('trabalho', gota=gid, origem='rotina', texto='Fazendo a rotina: ' + l['texto'][:60])
+        pedido = (f'[Agora: {agora_texto()}]\n[Rotina agendada pela pessoa; ela não está olhando agora. Faça e responda '
+                  f'curto, pronto para ler como notificação. Não peça confirmação; se a tarefa exigir enviar, pagar ou '
+                  f'apagar algo, não faça: só prepare e conte o que falta.]\n{l["tarefa"]}')
+        with trava(g['id']):
+            resp = (responder_claude(g, pedido) if g['provedor'] == 'claude'
+                    else responder_codex(g, pedido) if g['provedor'] == 'codex' else responder_api(g, pedido))
+        publicar_mensagem(gid, f'⏰ {l["texto"]}\n\n{resp}', 'Rotina')
+    except Exception as ex:
+        log(f'rotina erro: {ex}')
+        publicar_mensagem(gid, f'⏰ {l["texto"]}\n\n(A rotina falhou: {erro_amigavel(str(ex))})', 'Rotina')
+    finally:
+        publicar('pronto', gota=gid, origem='rotina', texto='')
+
+
+def verificar_lembretes():
+    agora = time.time()
+    vencidos = []
+    with _trava_global:
+        ls = ler_json(LEMBRETES, [])
+        mudou = False
+        for l in list(ls):
+            if l.get('quando', 0) <= agora:
+                vencidos.append(dict(l))
+                prox = _proximo(l['quando'], l.get('repetir', 'nao'), l.get('dia'))
+                if prox is None:
+                    ls.remove(l)
+                else:
+                    l['quando'] = prox
+                mudou = True
+        if mudou:
+            gravar_json(LEMBRETES, ls)
+    for l in vencidos:
+        if agora - l['quando'] > 6 * 3600:      # aparelho ficou desligado: não dispara coisa muito velha
+            continue
+        if l.get('tarefa'):
+            threading.Thread(target=rodar_tarefa, args=(l,), daemon=True).start()
+        else:
+            publicar_mensagem(l.get('gota') or 'gota', '⏰ ' + l['texto'], 'Lembrete')
+
+
+GOTA_CLI = r'''#!/usr/bin/env python3
+"""gota: acesso a coisas do aparelho (agenda, contatos, lembretes)."""
+import json, sys, urllib.request
+AJUDA = """Comandos do aparelho:
+  gota agenda [DIAS]        compromissos da agenda do aparelho (padrão: 7 dias)
+  gota contatos NOME        telefone e e-mail dos contatos com esse nome
+  gota lembretes            lembretes e rotinas marcados
+Para CRIAR lembrete ou rotina use o botão de ação lembrete (a pessoa toca para confirmar)."""
+a = sys.argv[1:]
+if not a or a[0] not in ('agenda', 'contatos', 'lembretes'):
+    print(AJUDA); sys.exit(0 if not a or a[0] in ('ajuda', 'help') else 2)
+c = {'acao': a[0]}
+if a[0] == 'agenda':
+    c['dias'] = int(a[1]) if len(a) > 1 and a[1].isdigit() else 7
+if a[0] == 'contatos':
+    if len(a) < 2:
+        print('Diga o nome: gota contatos Maria'); sys.exit(2)
+    c['texto'] = ' '.join(a[1:])
+tok = open('PASTA_GOTA/token-hook').read().strip()
+req = urllib.request.Request('http://127.0.0.1:PORTA_GOTA/aparelho', data=json.dumps(c).encode(),
+                             headers={'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json'})
+r = json.loads(urllib.request.urlopen(req, timeout=90).read())
+print(r.get('ok') or r.get('erro') or r)
+sys.exit(0 if r.get('ok') else 1)
+'''
+
+
+def aparelho(c):
+    if c.get('acao') == 'lembretes':
+        ls = lembretes()
+        if not ls:
+            return {'ok': 'Nenhum lembrete marcado.'}
+        return {'ok': '\n'.join(f"- {descrever_lembrete(l)}: {l['texto']}" + (' (rotina)' if l.get('tarefa') else '') for l in ls)}
+    if time.time() - _ultimo_poll[0] > 75:
+        return {'erro': 'A gota precisa estar ligada na tela para isso. Peça para a pessoa abrir o app da Gota.'}
+    res = _maos_uma_vez(c)
+    return res or {'erro': 'O aparelho não respondeu (a gota está ligada?).'}
+
+
 def agendador():
+    n = 0
     while True:
-        time.sleep(300)
+        time.sleep(20)
+        try:
+            verificar_lembretes()
+        except Exception as ex:
+            log(f'lembretes: {ex}')
+        n += 1
+        if n % 15:
+            continue
         try:
             lt = time.localtime()
             semana = time.strftime('%G-%V')
@@ -1180,6 +1409,15 @@ class H(BaseHTTPRequestHandler):
         return len(tok) >= 24 and hmac.compare_digest(self.headers.get('Authorization') or '', f'Bearer {tok}')
 
     def do_POST(self):
+        if self.path == '/aparelho' and self._ok_hook():
+            n = int(self.headers.get('Content-Length') or 0)
+            try:
+                c = json.loads(self.rfile.read(n) or b'{}')
+                c = {k: c[k] for k in ('acao', 'dias', 'texto') if k in c}
+                return self._json(200, aparelho(c))
+            except Exception as ex:
+                log(f'erro /aparelho: {ex}')
+                return self._json(200, {'erro': str(ex)[:200]})
         if self.path == '/maos' and self._ok_hook():
             n = int(self.headers.get('Content-Length') or 0)
             try:
@@ -1298,16 +1536,31 @@ class H(BaseHTTPRequestHandler):
             return self._json(200, {'pilulas': salvar_pilulas(d.get('pilulas'))})
         if p == '/uso':
             return self._json(200, uso())
+        if p == '/lembretes':
+            return self._json(200, {'lembretes': [dict(l, descricao=descrever_lembrete(l)) for l in lembretes()]})
+        if p == '/lembretes/criar':
+            try:
+                return self._json(200, {'lembrete': criar_lembrete(d)})
+            except Exception as ex:
+                return self._json(200, {'erro': str(ex)[:200]})
+        if p == '/lembretes/apagar':
+            return self._json(200, {'ok': apagar_lembrete(str(d.get('id') or ''))})
         if p == '/config':
             cfg = ler_json(AGENDA, {})
             if 'semanal' in d:
                 cfg['semanal'] = bool(d['semanal'])
                 gravar_json(AGENDA, cfg)
+            c2 = ler_json(CONFIG, {})
             if 'nome' in d:
-                c2 = ler_json(CONFIG, {})
                 c2['nome'] = str(d['nome']).strip()[:40]
+            if 'simples' in d:
+                c2['simples'] = bool(d['simples'])
+            if 'estilo' in d:
+                c2['estilo'] = str(d['estilo']).strip()[:600]
+            if any(k in d for k in ('nome', 'simples', 'estilo')):
                 gravar_json(CONFIG, c2)
-            return self._json(200, {'semanal': cfg.get('semanal', True), 'nome': ler_json(CONFIG, {}).get('nome', '')})
+            return self._json(200, {'semanal': cfg.get('semanal', True), 'nome': c2.get('nome', ''),
+                                    'simples': bool(c2.get('simples')), 'estilo': c2.get('estilo', '')})
         if p == '/semana/agora':
             threading.Thread(target=resumo_semanal, daemon=True).start()
             return self._json(200, {'ok': True})
@@ -1394,6 +1647,13 @@ class H(BaseHTTPRequestHandler):
                     gravar_json(f'{EST}/{g["id"]}.json', e)
                     texto = ('[Contexto: desde a última conversa você (a gota) mostrou sozinha estas mensagens à pessoa:\n'
                              + '\n---\n'.join(pend) + ']\n\n' + texto)
+                if d.get('relogio'):
+                    texto = ('[Mensagem enviada pelo relógio: responda em no máximo 2 frases curtas, sem listas e sem '
+                             'botões de ação, porque aparece numa tela pequena]\n' + texto)
+                if d.get('bloqueado'):
+                    texto = ('[O celular está BLOQUEADO e qualquer pessoa pode estar falando: responda só perguntas gerais e '
+                             'ajude com alarme, timer e lembrete. Não use as Mãos, não leia mensagens, agenda, contatos nem '
+                             'arquivos, e não fale de dados pessoais; para isso peça para desbloquear]\n' + texto)
                 texto = f'[Agora: {agora_texto()}]\n' + texto
                 t0 = time.time()
                 resp = (responder_claude(g, texto_com_anexos(texto, anexos)) if g['provedor'] == 'claude'

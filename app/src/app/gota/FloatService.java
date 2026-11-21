@@ -83,7 +83,44 @@ public class FloatService extends Service {
     private boolean carregando = false, avisouBateria = false;
     private long ultimoWidget = 0;
     private BroadcastReceiver bateria;
-    private final Runnable relogio = new Runnable() { @Override public void run() { aplicarHumor(); cuidarDoCerebro(); h.postDelayed(this, 60000); } };
+    private final Runnable relogio = new Runnable() { @Override public void run() { aplicarHumor(); cuidarDoCerebro(); avisarCompromissos(); h.postDelayed(this, 60000); } };
+
+    static final String EXPLICAR = "O que é isso na tela? Explique em palavras simples o que aparece e o que eu posso fazer. "
+            + "Se tiver qualquer sinal de golpe, me avise primeiro.";
+
+    private final java.util.Set<String> avisados = new java.util.HashSet<>();
+
+    /** Gota proativa: avisa ~15 min antes dos compromissos da agenda (só com a chave ligada e a permissão da agenda). */
+    private void avisarCompromissos() {
+        if (!prefs.getBoolean("proativa", false) || !Aparelho.pode(this, Manifest.permission.READ_CALENDAR)) return;
+        rede.submit(() -> {
+            for (String[] ev : Aparelho.proximos(this, 16)) {
+                if (!avisados.add(ev[0])) continue;
+                h.post(() -> {
+                    Bolha t = bolhaTerminal();
+                    String msg = "📅 " + ev[1] + " " + ev[2] + (ev[3].isEmpty() ? "" : " · " + ev[3]);
+                    if (t != null) t.etiqueta(msg, 12000);
+                    Pulso.aviso(this, 300 + Math.abs(ev[0].hashCode() % 500), "Daqui a pouco", msg, null);
+                });
+            }
+            if (avisados.size() > 300) avisados.clear();
+        });
+    }
+
+    /** Chamado pela tela "Falar com a Gota" (inclusive com o celular bloqueado). */
+    static boolean falarDeFora(String texto, boolean bloqueado, java.util.function.Consumer<String> depois) {
+        FloatService s = instancia;
+        if (s == null) return false;
+        s.h.post(() -> {
+            Bolha b = s.bolhaTerminal();
+            if (b == null) { depois.accept("A gota está desligada. Abra o app da Gota."); return; }
+            if (b.painel == null) b.construirPainel();
+            JSONObject x = new JSONObject();
+            try { if (bloqueado) x.put("bloqueado", true); } catch (Exception ignored) {}
+            b.enviarTexto("🎙️ " + texto, texto, x, depois);
+        });
+        return true;
+    }
     private android.net.ConnectivityManager.NetworkCallback redeCallback;
 
     private long ultimaChecagem = 0;
@@ -142,7 +179,7 @@ public class FloatService extends Service {
             cuidarDoCerebro();
             new Thread(this::ouvirEventos, "eventos").start();
         }
-        if (("ANEXO".equals(acao) || "ABRIR".equals(acao) || "REUNIAO".equals(acao)) && intent != null) {
+        if (("ANEXO".equals(acao) || "ABRIR".equals(acao) || "REUNIAO".equals(acao) || "PULSO".equals(acao) || "CODIGO".equals(acao)) && intent != null) {
             if (wm == null) mostrarNaTela(intent.getIntExtra("tela", prefs.getInt("tela", 0)));
             final Intent it = intent;
             h.postDelayed(() -> tratar(it), 120);
@@ -159,6 +196,13 @@ public class FloatService extends Service {
     }
 
     static volatile FloatService instancia;
+
+    /** Liga/desliga a gota falar as respostas em voz alta (o modo simples liga). */
+    static void definirFala(android.content.Context c, boolean v) {
+        Cerebro.prefs(c).edit().putBoolean("falar", v).apply();
+        FloatService s = instancia;
+        if (s != null) s.falar = v;
+    }
 
     /** Rede de segurança: se a gota estava ligada mas o serviço não está rodando (ex.: o Android não avisou da
      *  atualização do app), liga de novo. Chamado ao abrir o app e o teclado. */
@@ -197,6 +241,7 @@ public class FloatService extends Service {
                 .build();
         aviso = n;
         startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        if (prefs.getBoolean("relogio", false)) Pulso.convite(this, true);
     }
 
     private void mostrarNaTela(int id) {
@@ -260,6 +305,26 @@ public class FloatService extends Service {
         Bolha b = bolhas.get(it.getStringExtra("gota"));
         if (b == null) b = bolhaTerminal();
         if (b == null) return;
+        if ("PULSO".equals(acao)) {   // resposta escrita ou falada no relógio (ou na notificação)
+            String tx = it.getStringExtra("texto");
+            if (tx == null || tx.trim().isEmpty()) return;
+            final Bolha bb = b;
+            Pulso.mostrarConversa(this, bb.g, tx.trim(), null);
+            if (bb.painel == null) bb.construirPainel();
+            JSONObject x = new JSONObject();
+            try { x.put("relogio", true); } catch (Exception ignored) {}
+            bb.enviarTexto("⌚ " + tx.trim(), tx.trim(), x, resp -> Pulso.mostrarConversa(this, bb.g, null, Acoes.semAcoes(resp)));
+            return;
+        }
+        if ("CODIGO".equals(acao)) {
+            String cod = it.getStringExtra("codigo");
+            if (cod != null) {
+                b.etiqueta("🔑 Chegou o código " + cod + " (copie na notificação)", 10000);
+                Pulso.aviso(this, 299, "Código de verificação: " + cod, "Toque em Copiar para colar onde precisar. A Gota não envia esse código para a IA.",
+                        new String[]{"📋 Copiar", cod});
+            }
+            return;
+        }
         if ("ANEXO".equals(acao)) {
             ArrayList<String> cs = it.getStringArrayListExtra("caminhos"), ns = it.getStringArrayListExtra("nomes");
             if (cs != null) for (int i = 0; i < cs.size(); i++) b.adicionarAnexo(cs.get(i), ns != null && i < ns.size() ? ns.get(i) : "arquivo");
@@ -619,9 +684,12 @@ public class FloatService extends Service {
             JSONObject cmd = e.optJSONObject("comando");
             if (cmd == null) return;
             String acao = cmd.optString("acao");
-            if (!acao.equals("notificacoes") && painelAberto) fecharPainel(true);
-            maosAte = SystemClock.uptimeMillis() + 15000;
-            etiqueta("🖐️ Usando o celular… (toque na gota para parar)", 15000);
+            boolean consulta = acao.equals("agenda") || acao.equals("contatos");   // só leitura do Android: o chat fica aberto
+            if (!consulta) {
+                if (!acao.equals("notificacoes") && painelAberto) fecharPainel(true);
+                maosAte = SystemClock.uptimeMillis() + 15000;
+                etiqueta("🖐️ Usando o celular… (toque na gota para parar)", 15000);
+            } else definirStatus(acao.equals("agenda") ? "olhando a agenda…" : "procurando o contato…");
             estado(GotaView.PENSANDO);
             rede.submit(() -> {
                 try { Thread.sleep(350); } catch (InterruptedException ignored) {}
@@ -787,6 +855,7 @@ public class FloatService extends Service {
             });
             baixo.addView(campo, new LinearLayout.LayoutParams(0, -2, 1));
             baixo.addView(botaoIcone(Icone.CLIPE, 38, circulo(Color.argb(22, 255, 255, 255)), this::escolherArquivo));
+            baixo.addView(botaoIcone(Icone.CAMERA, 38, circulo(Color.argb(22, 255, 255, 255)), this::tirarFoto));
             baixo.addView(botaoIcone(Icone.MIC, 38, circulo(Color.argb(22, 255, 255, 255)), this::ouvir));
             int[] cg = Gota.cores(g.cor);
             GradientDrawable ge = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{cg[0], cg[1]});
@@ -968,7 +1037,7 @@ public class FloatService extends Service {
             java.util.List<JSONObject> acoes = meu ? new java.util.ArrayList<>() : Acoes.extrair(s);
             t.setText(meu ? s : Acoes.semAcoes(s));
             t.setTextColor(Color.WHITE);
-            t.setTextSize(15);
+            t.setTextSize(prefs.getBoolean("simples", false) ? 19 : 15);
             t.setLineSpacing(0, 1.18f);
             t.setPadding(dp(14), dp(10), dp(14), dp(10));
             float r = dp(18), q = dp(6);
@@ -1002,6 +1071,48 @@ public class FloatService extends Service {
             return t;
         }
 
+        void criarLembrete(JSONObject a, View botao, TextView rot) {
+            if (!botao.isEnabled()) return;
+            botao.setEnabled(false);
+            rede.submit(() -> {
+                try {
+                    JSONObject q = new JSONObject(a.toString()).put("gota", g.id);
+                    JSONObject res = Cerebro.chamar(FloatService.this, "/lembretes/criar", q, 20000, null);
+                    JSONObject l = res.optJSONObject("lembrete");
+                    h.post(() -> {
+                        if (l != null) {
+                            rot.setText("✓ " + (a.optString("tarefa").isEmpty() ? "Lembrete criado" : "Rotina criada"));
+                            botao.setAlpha(0.75f);
+                            Toast.makeText(FloatService.this, "⏰ " + l.optString("descricao"), Toast.LENGTH_LONG).show();
+                        } else {
+                            botao.setEnabled(true);
+                            Toast.makeText(FloatService.this, res.optString("erro", "Não consegui criar"), Toast.LENGTH_LONG).show();
+                        }
+                    });
+                } catch (Exception e) {
+                    h.post(() -> { botao.setEnabled(true); Toast.makeText(FloatService.this, "Não consegui: " + e.getMessage(), Toast.LENGTH_LONG).show(); });
+                }
+            });
+        }
+
+        /** Arquivo criado pela IA (planilha, PDF…): pergunta ao Android o endereço dele e abre a lista "abrir com / compartilhar". */
+        void abrirArquivo(JSONObject a) {
+            java.io.File f;
+            try { f = Acoes.arquivo(a); }
+            catch (Exception e) { Toast.makeText(FloatService.this, "Não consegui: " + e.getMessage(), Toast.LENGTH_LONG).show(); return; }
+            String tipo = Acoes.tipo(f);
+            android.media.MediaScannerConnection.scanFile(FloatService.this, new String[]{f.getPath()}, new String[]{tipo}, (cam, uri) -> h.post(() -> {
+                if (uri == null) { Toast.makeText(FloatService.this, "O Android não achou o arquivo", Toast.LENGTH_LONG).show(); return; }
+                Intent ver = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, tipo).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                Intent env = new Intent(Intent.ACTION_SEND).setType(tipo).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                Intent esc = Intent.createChooser(ver, f.getName()).putExtra(Intent.EXTRA_INITIAL_INTENTS, new android.os.Parcelable[]{
+                        Intent.createChooser(env, "Compartilhar")}).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                fecharPainel(true);
+                try { startActivity(esc); }
+                catch (Exception e) { Toast.makeText(FloatService.this, "Não achei um app para abrir esse arquivo", Toast.LENGTH_LONG).show(); }
+            }));
+        }
+
         /** Botão de uma ação preparada pela IA: o toque é a confirmação (abre o app certo já preenchido). */
         View botaoAcao(JSONObject a) {
             LinearLayout b = new LinearLayout(tela);
@@ -1027,6 +1138,8 @@ public class FloatService extends Service {
                 b.addView(dt);
             }
             b.setOnClickListener(v -> {
+                if (a.optString("acao").equals("lembrete")) { criarLembrete(a, b, r); return; }
+                if (a.optString("acao").equals("arquivo")) { abrirArquivo(a); return; }
                 if (a.optString("acao").equals("copiar")) {
                     getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText(g.nome, a.optString("texto")));
                     Toast.makeText(FloatService.this, "Copiado", Toast.LENGTH_SHORT).show();
@@ -1078,8 +1191,14 @@ public class FloatService extends Service {
             enviarTexto(texto, texto);
         }
 
-        void enviarTexto(String mostrar, String texto) {
-            if ((texto.isEmpty() && anexos.isEmpty()) || ocupado) return;
+        void enviarTexto(String mostrar, String texto) { enviarTexto(mostrar, texto, null, null); }
+
+        /** extra: campos a mais para o /chat (relogio, bloqueado); depois: recebe a resposta (relógio, tela de falar). */
+        void enviarTexto(String mostrar, String texto, JSONObject extra, java.util.function.Consumer<String> depois) {
+            if ((texto.isEmpty() && anexos.isEmpty()) || ocupado) {
+                if (depois != null) depois.accept(ocupado ? "Estou terminando outra resposta. Tente de novo em instantes." : "");
+                return;
+            }
             ocupado = true;
             JSONArray ax = new JSONArray();
             StringBuilder nomesAx = new StringBuilder();
@@ -1096,8 +1215,9 @@ public class FloatService extends Service {
                 Apps.sincronizar(FloatService.this);
                 MaosPonte.paradoAte = 0;   // nova mensagem: a pessoa voltou a falar com a gota
                 try {
-                    r = Cerebro.chamar(FloatService.this, "/chat", new JSONObject().put("gota", gid).put("texto", texto).put("anexos", ax),
-                            30 * 60 * 1000, s -> h.post(() -> definirStatus(s))).optString("resposta", "(sem resposta)");
+                    JSONObject q = new JSONObject().put("gota", gid).put("texto", texto).put("anexos", ax);
+                    if (extra != null) for (java.util.Iterator<String> k = extra.keys(); k.hasNext(); ) { String n = k.next(); q.put(n, extra.get(n)); }
+                    r = Cerebro.chamar(FloatService.this, "/chat", q, 30 * 60 * 1000, s -> h.post(() -> definirStatus(s))).optString("resposta", "(sem resposta)");
                 } catch (Exception e) {
                     r = "Ops, não consegui responder: " + e.getMessage();
                 }
@@ -1108,11 +1228,12 @@ public class FloatService extends Service {
                     tirarEtiqueta();
                     mensagens.removeView(digitando);
                     bolha(fim, false);
-                    if (!painelAberto) { Sons.tocar(FloatService.this, R.raw.gota_msg); etiqueta("💬 Respondi! Toque para ver", 6000); }
+                    if (depois != null) depois.accept(fim);
+                    if (!painelAberto && depois == null) { Sons.tocar(FloatService.this, R.raw.gota_msg); etiqueta("💬 Respondi! Toque para ver", 6000); }
                     definirStatus(null);
                     estado(GotaView.FALANDO);
                     if (!painelAberto) gota.setNovidade(true);
-                    if (falar) dizer(Acoes.semAcoes(fim));
+                    if (falar && depois == null) dizer(Acoes.semAcoes(fim));
                     h.postDelayed(() -> { if (gota.getEstado() == GotaView.FALANDO) estado(GotaView.FELIZ); },
                             Math.min(Math.max(fim.length() * 50L, 1400L), 6000L));
                 });
@@ -1324,6 +1445,7 @@ public class FloatService extends Service {
                     .setStyle(new Notification.BigTextStyle().bigText(texto))
                     .setContentIntent(pi)
                     .setAutoCancel(true)
+                    .addAction(Pulso.acaoResponder(FloatService.this, g.id))
                     .build();
             nm.notify(100 + Math.abs(mid.hashCode() % 1000), n);
         }
@@ -1370,6 +1492,7 @@ public class FloatService extends Service {
                     h.post(() -> { t.setText(fim); registrar(fim, false); rolarFim(); });
                 });
             } else if (acao.equals("print")) tirarPrint();
+            else if (acao.equals("explicar")) tirarPrint(o.optString("rotulo"), EXPLICAR);
             else if (acao.equals("reuniao")) alternarReuniao();
             else if (!ocupado) enviarTexto(o.optString("rotulo"), o.optString("texto"));
         }
@@ -1421,7 +1544,18 @@ public class FloatService extends Service {
             catch (Exception e) { Toast.makeText(FloatService.this, "Não consegui abrir os arquivos", Toast.LENGTH_LONG).show(); }
         }
 
-        void tirarPrint() {
+        void tirarFoto() {
+            fecharPainel(false);
+            Intent i = new Intent(FloatService.this, AnexoActivity.class).setAction("CAMERA").putExtra("gota", g.id)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try { startActivity(i, android.app.ActivityOptions.makeBasic().setLaunchDisplayId(telaAtual).toBundle()); }
+            catch (Exception e) { Toast.makeText(FloatService.this, "Não consegui abrir a câmera", Toast.LENGTH_LONG).show(); }
+        }
+
+        void tirarPrint() { tirarPrint(null, null); }
+
+        /** Print; com texto, já manda a pergunta junto (ex.: "O que é isso?"). */
+        void tirarPrint(String mostrar, String pergunta) {
             fecharPainel(false);
             for (Bolha o : bolhas.values()) { o.gota.setVisibility(View.INVISIBLE); o.tirarEtiqueta(); o.removerCartao(); }
             // o Android pergunta "Começar agora?"; a gota e o chat ficam escondidos para não aparecerem no print
@@ -1439,6 +1573,7 @@ public class FloatService extends Service {
                     if (c != null) adicionarAnexo(c, "print da tela");
                     else if (!"cancelado".equals(er)) Toast.makeText(FloatService.this, "Print: " + er, Toast.LENGTH_LONG).show();
                     abrirPainel();
+                    if (c != null && pergunta != null) enviarTexto(mostrar, pergunta);
                 });
             })), 300);
         }

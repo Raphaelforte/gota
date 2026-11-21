@@ -9,7 +9,7 @@ import org.json.JSONObject;
 /** Fala com o complemento "Mãos da Gota" (app separado, mesma assinatura) pela porta dele. */
 final class MaosPonte {
     static final String PACOTE = "app.gota.maos";
-    static final int VERSAO = 3;
+    static final int VERSAO = 4;
     private static final Uri PORTA = Uri.parse("content://app.gota.maos.ponte");
 
     /** Pedido parado pela pessoa (tocou na gota enquanto ela usava o celular). */
@@ -49,6 +49,7 @@ final class MaosPonte {
                 Thread.sleep(1800);
                 return r.put("ok", "Abri o app. Rode maos ler para ver a tela.");
             }
+            if (acao.equals("agenda") || acao.equals("contatos")) return Aparelho.executar(c, cmd);
             if (!instalado(c))
                 return r.put("erro", "As Mãos da Gota não estão instaladas. A pessoa pode instalar no app da Gota, em Recursos extras › Mãos da Gota.");
             Bundle x = new Bundle();

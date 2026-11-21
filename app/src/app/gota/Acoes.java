@@ -49,6 +49,8 @@ final class Acoes {
             case "compartilhar": return "📤 Compartilhar";
             case "copiar": return "📋 Copiar";
             case "app": return a.optString("pacote").isEmpty() ? null : "📱 Abrir " + (a.optString("nome").isEmpty() ? "app" : a.optString("nome"));
+            case "lembrete": return a.optString("tarefa").isEmpty() ? "⏰ Criar lembrete" : "🔁 Criar rotina";
+            case "arquivo": return a.optString("caminho").isEmpty() ? null : "📄 Abrir " + curto(new java.io.File(a.optString("caminho")).getName(), 32);
             default: return null;
         }
     }
@@ -69,6 +71,8 @@ final class Acoes {
             case "mapa": return curto(a.optString("destino"), 60);
             case "link": return curto(a.optString("url"), 60);
             case "app": return a.optString("link").isEmpty() ? "" : "Já no lugar certo";
+            case "lembrete": return quando(a.optString("quando")) + repetir(a.optString("repetir")) + " · " + curto(a.optString("texto"), 40);
+            case "arquivo": return "Abrir ou compartilhar";
             default: return curto(a.optString("texto"), 60);
         }
     }
@@ -136,6 +140,32 @@ final class Acoes {
 
     private static String quando(String s) {
         try { return new SimpleDateFormat("dd/MM 'às' HH:mm", new Locale("pt", "BR")).format(data(s)); } catch (Exception e) { return s; }
+    }
+
+    private static String repetir(String r) {
+        switch (r) {
+            case "diario": return " · todo dia";
+            case "dias_uteis": return " · dias úteis";
+            case "semanal": return " · toda semana";
+            case "mensal": return " · todo mês";
+            default: return "";
+        }
+    }
+
+    /** Caminho do Linux (/sdcard/...) para o caminho real do Android. Só arquivos do armazenamento compartilhado. */
+    static java.io.File arquivo(JSONObject a) throws Exception {
+        String c = a.optString("caminho").trim();
+        if (c.startsWith("/sdcard/")) c = "/storage/emulated/0/" + c.substring(8);
+        java.io.File f = new java.io.File(c).getCanonicalFile();
+        if (!f.getPath().startsWith("/storage/emulated/0/")) throw new Exception("só consigo abrir arquivos da memória do aparelho");
+        if (!f.isFile()) throw new Exception("o arquivo não existe mais");
+        return f;
+    }
+
+    static String tipo(java.io.File f) {
+        String ext = android.webkit.MimeTypeMap.getFileExtensionFromUrl(Uri.fromFile(f).toString()).toLowerCase(Locale.ROOT);
+        String t = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
+        return t == null ? "*/*" : t;
     }
 
     private static String curto(String s, int n) { return s == null ? "" : s.length() > n ? s.substring(0, n - 1) + "…" : s; }

@@ -324,6 +324,32 @@ public class MainActivity extends Activity {
         lista.addView(linhaAcao("🖐️ Mãos da Gota (usar os apps por você)", maosEstado(), maosProntas(), this::guiaMaos));
         boolean teclado = tecladoLigado();
         lista.addView(linhaAcao("⌨️ Teclado da Gota (ditar e escrever em qualquer app)", teclado ? "trocar" : "ligar", teclado, this::ligarTeclado));
+        boolean agCt = Aparelho.pode(this, Manifest.permission.READ_CALENDAR) && Aparelho.pode(this, Manifest.permission.READ_CONTACTS);
+        lista.addView(linhaAcao("📅 Agenda e contatos (para a Gota consultar quando você pedir)", agCt ? "✓ permitido" : "permitir", agCt,
+                () -> requestPermissions(new String[]{Manifest.permission.READ_CALENDAR, Manifest.permission.READ_CONTACTS}, 31)));
+        lista.addView(linhaAcao("⏰ Lembretes e rotinas", "ver", false, this::verLembretes));
+        lista.addView(linhaAcao("✍️ Como eu escrevo (a Gota imita nas mensagens)", "contar", false, this::editarEstilo));
+        View simples = chave("🧓 Modo simples: letra grande, voz e passo a passo", Cerebro.prefs(this).getBoolean("simples", false), v -> {
+            Cerebro.prefs(this).edit().putBoolean("simples", v).apply();
+            FloatService.definirFala(this, v);
+            rede.submit(() -> { try { Cerebro.chamar(this, "/config", new JSONObject().put("simples", v), 15000, null); } catch (Exception ignored) {} });
+            startService(new Intent(this, FloatService.class).setAction("RECARREGAR"));
+        });
+        lista.addView(simples);
+        lista.addView(chave("✨ Gota proativa: avisa antes dos compromissos e oferece copiar códigos que chegam", Cerebro.prefs(this).getBoolean("proativa", false), v -> {
+            Cerebro.prefs(this).edit().putBoolean("proativa", v).apply();
+            if (v && !Aparelho.pode(this, Manifest.permission.READ_CALENDAR)) requestPermissions(new String[]{Manifest.permission.READ_CALENDAR}, 32);
+            if (v) Toast.makeText(this, "Para os códigos, as Mãos da Gota precisam estar com \"Ler notificações\" ligado.", Toast.LENGTH_LONG).show();
+        }));
+        lista.addView(chave("⌚ Conversar pelo relógio (Galaxy Watch e outros)", Cerebro.prefs(this).getBoolean("relogio", false), v -> {
+            Cerebro.prefs(this).edit().putBoolean("relogio", v).apply();
+            Pulso.convite(this, v);
+            if (v) new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("⌚ Gota no relógio")
+                    .setMessage("No relógio, abra as notificações e toque em \"💧 Falar com a Gota\" › Responder. Fale ou escreva: a resposta chega ali mesmo e você pode continuar a conversa.\n\n"
+                            + "Se não aparecer no relógio: no app Galaxy Wearable, toque em Notificações e ligue a Gota.")
+                    .setPositiveButton("Entendi", null).show();
+        }));
+        lista.addView(linhaAcao("🔒 Falar com a Gota com o celular bloqueado", "como", false, this::guiaBloqueado));
 
         lista.addView(titulo("Backup"));
         lista.addView(texto("Guarda gotas, atalhos, conversas e memória num arquivo seu (Drive, e-mail, pendrive…). "
@@ -405,7 +431,7 @@ public class MainActivity extends Activity {
         l.setPadding(dp(14), dp(10), dp(14), dp(10));
         l.addView(texto(o.optString("rotulo"), 15, true, Color.WHITE));
         String acao = o.optString("acao");
-        String sub = acao.equals("uso") ? "Mostra o uso dos planos" : acao.equals("print") ? "Tira um print da tela e anexa"
+        String sub = acao.equals("uso") ? "Mostra o uso dos planos" : acao.equals("explicar") ? "Print da tela + explicação e alerta de golpe" : acao.equals("print") ? "Tira um print da tela e anexa"
                 : acao.equals("reuniao") ? "Grava, transcreve e resume uma reunião" : o.optString("texto");
         TextView t = texto(sub, 13, false, TEXTO_2);
         t.setMaxLines(2);
@@ -1098,6 +1124,77 @@ public class MainActivity extends Activity {
         lp.topMargin = dp(6);
         c.setLayoutParams(lp);
         return c;
+    }
+
+    // ---------- lembretes, estilo, tela bloqueada ----------
+
+    private void verLembretes() {
+        rede.submit(() -> {
+            try {
+                JSONArray l = Cerebro.chamar(this, "/lembretes", new JSONObject(), 15000, null).optJSONArray("lembretes");
+                runOnUiThread(() -> {
+                    if (l == null || l.length() == 0) {
+                        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("⏰ Lembretes e rotinas")
+                                .setMessage("Nenhum por enquanto. Peça no chat, por exemplo:\n• \"me lembra de tomar o remédio todo dia às 8\"\n• \"toda sexta às 18h me manda um resumo dos e-mails\"")
+                                .setPositiveButton("Ok", null).show();
+                        return;
+                    }
+                    String[] itens = new String[l.length()];
+                    for (int i = 0; i < l.length(); i++) {
+                        JSONObject o = l.optJSONObject(i);
+                        itens[i] = (o.optString("tarefa").isEmpty() ? "⏰ " : "🔁 ") + o.optString("texto") + "\n    " + o.optString("descricao");
+                    }
+                    new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Toque para apagar")
+                            .setItems(itens, (d, w) -> {
+                                JSONObject o = l.optJSONObject(w);
+                                new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setMessage("Apagar \"" + o.optString("texto") + "\"?")
+                                        .setPositiveButton("Apagar", (d2, w2) -> rede.submit(() -> {
+                                            try { Cerebro.chamar(this, "/lembretes/apagar", new JSONObject().put("id", o.optString("id")), 15000, null); } catch (Exception ignored) {}
+                                            runOnUiThread(this::verLembretes);
+                                        }))
+                                        .setNegativeButton("Cancelar", null).show();
+                            })
+                            .setPositiveButton("Fechar", null).show();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this, "Não consegui ver: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        });
+    }
+
+    private void editarEstilo() {
+        rede.submit(() -> {
+            String atual = "";
+            try { atual = Cerebro.chamar(this, "/config", new JSONObject(), 15000, null).optString("estilo"); } catch (Exception ignored) {}
+            final String a = atual;
+            runOnUiThread(() -> {
+                EditText e = campo("Ex.: escrevo curto, sem ponto final, uso \"kkk\" e 😅, chamo amigos de \"mano\"", a, true);
+                LinearLayout f = new LinearLayout(this);
+                f.setPadding(dp(20), dp(8), dp(20), 0);
+                f.addView(e, new LinearLayout.LayoutParams(-1, -2));
+                new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("✍️ Como você escreve?")
+                        .setMessage("A Gota usa isso quando escreve mensagens por você. Pode colar 2 ou 3 mensagens suas como exemplo.")
+                        .setView(f)
+                        .setPositiveButton("Salvar", (d, w) -> rede.submit(() -> {
+                            try { Cerebro.chamar(this, "/config", new JSONObject().put("estilo", e.getText().toString()), 15000, null); } catch (Exception ignored) {}
+                        }))
+                        .setNegativeButton("Cancelar", null).show();
+            });
+        });
+    }
+
+    private void guiaBloqueado() {
+        AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("🔒 Falar com o celular bloqueado")
+                .setMessage("Com o celular bloqueado a Gota fica no modo seguro: responde perguntas e ajuda com alarme, timer e lembrete, mas não lê mensagens, agenda nem usa as Mãos.\n\n"
+                        + "1️⃣ Botão rápido: puxe a barra de cima e adicione \"Falar com a Gota\" (toque em Adicionar abaixo).\n\n"
+                        + "2️⃣ Botão lateral (Samsung): Configurações › Recursos avançados › Botão lateral › Pressionar duas vezes › Abrir app › \"Falar com a Gota\".\n\n"
+                        + "3️⃣ Ícone: \"Falar com a Gota\" também aparece na sua lista de apps.")
+                .setPositiveButton("Fechar", null);
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            b.setNeutralButton("Adicionar", (d, w) -> getSystemService(android.app.StatusBarManager.class).requestAddTileService(
+                    new android.content.ComponentName(this, GotaTile.class), "Falar com a Gota",
+                    android.graphics.drawable.Icon.createWithResource(this, R.mipmap.ic_launcher), getMainExecutor(), r -> {}));
+        b.show();
     }
 
     private void mostrarPrivacidade() {

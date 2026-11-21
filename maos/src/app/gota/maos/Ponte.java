@@ -27,7 +27,7 @@ public class Ponte extends ContentProvider {
         if (metodo.equals("status")) {
             b.putBoolean("acessibilidade", m != null);
             b.putBoolean("notificacoes", av != null);
-            b.putInt("versao", 3);
+            b.putInt("versao", 4);
             return b;
         }
         if (metodo.equals("notificacoes") || metodo.equals("responder")) {

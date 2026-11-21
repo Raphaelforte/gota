@@ -13,6 +13,32 @@ public class Avisos extends NotificationListenerService {
     static volatile Avisos instancia;
 
     @Override public void onListenerConnected() { instancia = this; }
+
+    // código de verificação: palavra-chave + 4 a 8 dígitos (aceita "123-456" e "123 456")
+    private static final java.util.regex.Pattern PALAVRA = java.util.regex.Pattern.compile(
+            "(?i)(c[óo]digo|code|senha|token|verifica|otp|\\bpin\\b|autentica)");
+    private static final java.util.regex.Pattern CODIGO = java.util.regex.Pattern.compile("(?<!\\d)(?<!\\d[,.])(\\d{3}[- ]\\d{3}|\\d{4,8})(?!\\d)(?![,.]\\d)(?!\\s*(?:pontos|reais|%|min|km|vezes|x\\b))");
+    private String ultimoCodigo = "";
+
+    /** Só repassa o código para a Gota (mesma assinatura), que decide se mostra "Copiar" (Gota proativa ligada). */
+    @Override public void onNotificationPosted(StatusBarNotification sb) {
+        try {
+            if (sb.getPackageName().startsWith("app.gota") || sb.isOngoing()) return;
+            Bundle x = sb.getNotification().extras;
+            CharSequence t = x.getCharSequence(Notification.EXTRA_TITLE), c = x.getCharSequence(Notification.EXTRA_BIG_TEXT);
+            if (c == null) c = x.getCharSequence(Notification.EXTRA_TEXT);
+            String tudo = (t == null ? "" : t) + " " + (c == null ? "" : c);
+            if (tudo.length() > 600 || !PALAVRA.matcher(tudo).find()) return;
+            java.util.regex.Matcher m = CODIGO.matcher(tudo);
+            if (!m.find()) return;
+            String cod = m.group(1).replaceAll("[- ]", "");
+            if (cod.equals(ultimoCodigo)) return;
+            ultimoCodigo = cod;
+            Bundle b = new Bundle();
+            b.putString("codigo", cod);
+            getContentResolver().call(android.net.Uri.parse("content://app.gota.ponte"), "codigo", null, b);
+        } catch (Exception ignored) {}
+    }
     @Override public void onListenerDisconnected() { instancia = null; }
 
     private StatusBarNotification[] lista() {

@@ -22,6 +22,16 @@ Não é preciso Termux, root nem nenhum comando.
 - **Mãos da Gota (opcional):** um complemento que deixa a Gota usar os apps por você (ler a tela, tocar, escrever, rolar,
   ler e responder notificações). Antes de enviar, pagar, comprar, apagar ou mudar uma configuração aparece um cartão
   pedindo a sua permissão, e tocar na gota para tudo na hora. A trava fica no próprio complemento, não na IA.
+- **Lembretes e rotinas:** "me lembra do remédio todo dia às 8", "toda sexta me manda um resumo dos e-mails".
+- **🔎 O que é isso?** Um toque e a Gota explica a tela (boleto, contrato, mensagem estranha) e avisa quando parece **golpe**.
+- **📬 O que perdi?** e **✍️ Responder:** resumo das conversas e respostas sugeridas no seu jeito de escrever (você aprova cada uma).
+- **📷 Câmera:** aponte para uma bula, conta, placa ou documento e pergunte.
+- **Planilhas e PDFs** feitos pela Gota, com botão para abrir ou compartilhar.
+- **Agenda e contatos** do próprio celular (inclui a agenda do Google), sem login extra.
+- **Modo simples:** letra grande, respostas em voz e passo a passo, para quem tem pouca familiaridade com celular.
+- **Gota proativa (opcional):** avisa antes dos compromissos e oferece "Copiar" quando chega um código de verificação.
+- **Celular bloqueado e botão lateral:** "Falar com a Gota" pelo botão rápido, pelo botão lateral da Samsung ou pelo ícone, no modo seguro.
+- **⌚ Relógio (Galaxy Watch e outros):** converse pelas notificações do relógio, falando ou escrevendo.
 - 📸 Print da tela (o Android pede sua confirmação a cada print) e ditado.
 - Várias gotas com personalidades diferentes, roupinhas, sons e widget.
 - Backup num arquivo seu (Drive, e-mail, pendrive), com senha opcional.

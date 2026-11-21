@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="app.gota"
-    android:versionCode="30"
-    android:versionName="0.1.3">
+    android:versionCode="31"
+    android:versionName="0.2.0">
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
 
@@ -22,6 +22,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <queries>
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
@@ -42,6 +44,9 @@
         </intent>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
         </intent>
     </queries>
 
@@ -157,6 +162,47 @@
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
         <receiver android:name=".Complemento" android:exported="false" />
+
+        <!-- "Falar com a Gota": abre até com a tela bloqueada (ícone próprio para o botão lateral da Samsung) -->
+        <activity
+            android:name=".FalarActivity"
+            android:exported="false"
+            android:label="Falar com a Gota"
+            android:taskAffinity="app.gota.falar"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true" />
+        <activity-alias
+            android:name=".Falar"
+            android:targetActivity=".FalarActivity"
+            android:label="Falar com a Gota"
+            android:icon="@mipmap/ic_launcher"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <service
+            android:name=".GotaTile"
+            android:label="Falar com a Gota"
+            android:icon="@mipmap/ic_launcher"
+            android:exported="true"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- respostas pelo relógio/notificação e botão Copiar -->
+        <receiver android:name=".Pulso$Receptor" android:exported="false" />
+
+        <!-- as Mãos da Gota avisam códigos de verificação (só com a mesma assinatura) -->
+        <provider
+            android:name=".PonteGota"
+            android:authorities="app.gota.ponte"
+            android:exported="true" />
 
         <!-- testes por adb: só age em versão de desenvolvimento (debuggable) -->
         <receiver

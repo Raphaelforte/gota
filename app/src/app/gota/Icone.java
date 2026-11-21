@@ -10,7 +10,7 @@ import android.view.View;
 
 /** Ícones simples desenhados em código (nítidos em qualquer tela). */
 public class Icone extends View {
-    static final int MAIS = 0, FECHAR = 1, SOM = 2, MUDO = 3, MIC = 4, ENVIAR = 5, CONFIG = 6, CLIPE = 7, TECLADO = 8;
+    static final int MAIS = 0, FECHAR = 1, SOM = 2, MUDO = 3, MIC = 4, ENVIAR = 5, CONFIG = 6, CLIPE = 7, TECLADO = 8, CAMERA = 9;
     private int tipo;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
@@ -112,6 +112,18 @@ public class Icone extends View {
                 }
                 p.setStyle(Paint.Style.STROKE);
                 c.drawLine(cx - s * 0.45f, cy + s * 0.42f, cx + s * 0.45f, cy + s * 0.42f, p);
+                break;
+            }
+            case CAMERA: {
+                r.set(cx - s * 1.1f, cy - s * 0.55f, cx + s * 1.1f, cy + s * 0.85f);
+                c.drawRoundRect(r, s * 0.25f, s * 0.25f, p);
+                path.reset();
+                path.moveTo(cx - s * 0.45f, cy - s * 0.55f);
+                path.lineTo(cx - s * 0.3f, cy - s * 0.85f);
+                path.lineTo(cx + s * 0.3f, cy - s * 0.85f);
+                path.lineTo(cx + s * 0.45f, cy - s * 0.55f);
+                c.drawPath(path, p);
+                c.drawCircle(cx, cy + s * 0.15f, s * 0.38f, p);
                 break;
             }
             case ENVIAR:
