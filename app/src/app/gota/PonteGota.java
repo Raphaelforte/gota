@@ -11,8 +11,9 @@ import android.os.Bundle;
 
 /**
  * Porta de entrada das Mãos da Gota para a Gota (só aceita quem tem a MESMA assinatura).
- * Hoje: "codigo" = chegou um código de verificação numa notificação (só com a Gota proativa ligada).
- * O código fica no aparelho: vira um botão "Copiar", nunca vai para a IA.
+ * "codigo" = chegou um código de verificação numa notificação (só com a Gota proativa ligada). O código fica no
+ * aparelho: vira um botão "Copiar", nunca vai para a IA.
+ * "email" = chegou uma notificação de app de e-mail (vai para o histórico local do cérebro, se a pessoa deixou ligado).
  */
 public class PonteGota extends ContentProvider {
     @Override public boolean onCreate() { return true; }
@@ -34,6 +35,11 @@ public class PonteGota extends ContentProvider {
             try { Pulso.maosDesligadas(getContext(), extras.getString("motivo", ""), extras.getString("app", "")); }
             finally { Binder.restoreCallingIdentity(id); }
             MaosTile.atualizar(getContext());
+            r.putBoolean("ok", true);
+            return r;
+        }
+        if ("email".equals(metodo) && extras != null) {
+            EmailApp.receber(getContext(), extras);
             r.putBoolean("ok", true);
             return r;
         }

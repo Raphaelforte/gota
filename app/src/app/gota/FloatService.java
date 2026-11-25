@@ -466,6 +466,45 @@ public class FloatService extends Service {
     // ---------- uma gota na tela ----------
 
     private final class Bolha {
+        // botão do microfone: fica vermelho e pulsa com a voz enquanto está ouvindo
+        Icone botaoMic;
+        boolean micOuvindo;
+        android.animation.ValueAnimator micPulso;
+        final Runnable micSeguranca = () -> micVisual(false);
+
+        void micVisual(boolean on) {
+            micOuvindo = on;
+            if (botaoMic == null) return;
+            if (micPulso != null) { micPulso.cancel(); micPulso = null; }
+            h.removeCallbacks(micSeguranca);
+            if (on) {
+                GradientDrawable d = new GradientDrawable();
+                d.setShape(GradientDrawable.OVAL);
+                d.setColor(0xFFE5484D);
+                botaoMic.setBackground(d);
+                micPulso = android.animation.ValueAnimator.ofFloat(1f, 0.55f);
+                micPulso.setDuration(650);
+                micPulso.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+                micPulso.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+                micPulso.addUpdateListener(a -> { if (botaoMic != null) botaoMic.setAlpha((float) a.getAnimatedValue()); });
+                micPulso.start();
+                botaoMic.setContentDescription("Ouvindo… toque para parar");
+                h.postDelayed(micSeguranca, 30000);
+            } else {
+                botaoMic.setBackground(circulo(Color.argb(22, 255, 255, 255)));
+                botaoMic.setAlpha(1f);
+                botaoMic.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+                botaoMic.setContentDescription("Falar");
+            }
+        }
+
+        void micNivel(float rms) {
+            if (!micOuvindo || botaoMic == null) return;
+            float n = Math.max(0f, Math.min(1f, (rms + 2f) / 12f));   // rms vem de ~-2 a ~10 dB
+            float esc = 1f + n * 0.3f;
+            botaoMic.animate().scaleX(esc).scaleY(esc).setDuration(90).start();
+        }
+
         Gota g;
         GotaView gota, avatar;
         WindowManager.LayoutParams lpGota, lpPainel;
@@ -684,12 +723,12 @@ public class FloatService extends Service {
             JSONObject cmd = e.optJSONObject("comando");
             if (cmd == null) return;
             String acao = cmd.optString("acao");
-            boolean consulta = acao.equals("agenda") || acao.equals("contatos");   // só leitura do Android: o chat fica aberto
+            boolean consulta = acao.startsWith("agenda") || acao.equals("contatos");   // agenda e contatos do Android: o chat fica aberto
             if (!consulta) {
                 if (!acao.equals("notificacoes") && painelAberto) fecharPainel(true);
                 maosAte = SystemClock.uptimeMillis() + 15000;
                 etiqueta("🖐️ Usando o celular… (toque na gota para parar)", 15000);
-            } else definirStatus(acao.equals("agenda") ? "olhando a agenda…" : "procurando o contato…");
+            } else definirStatus(acao.equals("contatos") ? "procurando o contato…" : acao.matches("agenda_(criar|alterar|apagar)") ? "mexendo na agenda…" : "olhando a agenda…");
             estado(GotaView.PENSANDO);
             rede.submit(() -> {
                 try { Thread.sleep(350); } catch (InterruptedException ignored) {}
@@ -856,7 +895,9 @@ public class FloatService extends Service {
             baixo.addView(campo, new LinearLayout.LayoutParams(0, -2, 1));
             baixo.addView(botaoIcone(Icone.CLIPE, 38, circulo(Color.argb(22, 255, 255, 255)), this::escolherArquivo));
             baixo.addView(botaoIcone(Icone.CAMERA, 38, circulo(Color.argb(22, 255, 255, 255)), this::tirarFoto));
-            baixo.addView(botaoIcone(Icone.MIC, 38, circulo(Color.argb(22, 255, 255, 255)), this::ouvir));
+            botaoMic = (Icone) botaoIcone(Icone.MIC, 38, circulo(Color.argb(22, 255, 255, 255)), this::ouvir);
+            botaoMic.setContentDescription("Falar");
+            baixo.addView(botaoMic);
             int[] cg = Gota.cores(g.cor);
             GradientDrawable ge = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{cg[0], cg[1]});
             ge.setShape(GradientDrawable.OVAL);
@@ -1068,6 +1109,8 @@ public class FloatService extends Service {
             lp.topMargin = dp(8);
             mensagens.addView(t, lp);
             for (JSONObject a : acoes) mensagens.addView(botaoAcao(a));
+            java.util.List<String> ops = meu ? new java.util.ArrayList<>() : Acoes.opcoes(s);
+            if (!ops.isEmpty()) mensagens.addView(linhaOpcoes(ops));
             if (gravarHist) registrar(s, meu);
             t.setAlpha(0f);
             t.setTranslationY(dp(8));
@@ -1127,6 +1170,19 @@ public class FloatService extends Service {
         }
 
         /** Botão de uma ação preparada pela IA: o toque é a confirmação (abre o app certo já preenchido). */
+        /** Abre o app certo já preenchido (botão de ação ou pedido do cérebro logo depois de um toque da pessoa). */
+        void executarAcao(JSONObject a) {
+            try {
+                Intent i = Acoes.intent(FloatService.this, a).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                fecharPainel(true);
+                startActivity(i, android.app.ActivityOptions.makeBasic().setLaunchDisplayId(telaAtual).toBundle());
+            } catch (android.content.ActivityNotFoundException e) {
+                Toast.makeText(FloatService.this, "Não achei um app para isso neste aparelho", Toast.LENGTH_LONG).show();
+            } catch (Exception e) {
+                Toast.makeText(FloatService.this, "Não consegui: " + e.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        }
+
         View botaoAcao(JSONObject a) {
             LinearLayout b = new LinearLayout(tela);
             b.setOrientation(LinearLayout.VERTICAL);
@@ -1163,15 +1219,7 @@ public class FloatService extends Service {
                     Toast.makeText(FloatService.this, "Copiado", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                try {
-                    Intent i = Acoes.intent(FloatService.this, a).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    fecharPainel(true);
-                    startActivity(i, android.app.ActivityOptions.makeBasic().setLaunchDisplayId(telaAtual).toBundle());
-                } catch (android.content.ActivityNotFoundException e) {
-                    Toast.makeText(FloatService.this, "Não achei um app para isso neste aparelho", Toast.LENGTH_LONG).show();
-                } catch (Exception e) {
-                    Toast.makeText(FloatService.this, "Não consegui: " + e.getMessage(), Toast.LENGTH_LONG).show();
-                }
+                executarAcao(a);
             });
             b.setMinimumWidth(dp(200));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
@@ -1184,6 +1232,40 @@ public class FloatService extends Service {
 
         private View wrap(View v, LinearLayout.LayoutParams lp) { v.setLayoutParams(lp); return v; }
 
+        /** Escolhas da IA ([[opções: …]]): o toque manda o texto da escolha como mensagem. Confirmações de e-mail e agenda
+         *  ("Enviar e-mail 1a2b", "Salvar na agenda 1a2b"…) são executadas pelo cérebro só nesse toque. */
+        View linhaOpcoes(java.util.List<String> ops) {
+            LinearLayout col = new LinearLayout(tela);
+            col.setOrientation(LinearLayout.VERTICAL);
+            int[] cg = Gota.cores(g.cor);
+            for (int i = 0; i < ops.size(); i++) {
+                final String o = ops.get(i);
+                String vis = o.replaceAll("\\s+[0-9a-f]{4}$", "");   // o código do pedido vai na mensagem, não precisa aparecer no botão
+                TextView b = botaoTexto(vis, 0xFF2E3550, () -> {});
+                if (i == 0) {
+                    GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{GotaViewMistura.escurecer(cg[0]), cg[1]});
+                    d.setCornerRadius(dp(18));
+                    b.setBackground(d);
+                }
+                b.setPadding(dp(16), dp(9), dp(16), dp(9));
+                b.setOnClickListener(v -> {
+                    if (ocupado) { Toast.makeText(FloatService.this, "Espere eu terminar a resposta", Toast.LENGTH_SHORT).show(); return; }
+                    for (int k = 0; k < col.getChildCount(); k++) { col.getChildAt(k).setEnabled(false); col.getChildAt(k).setAlpha(0.45f); }
+                    v.setAlpha(1f);
+                    enviarTexto(vis.equals(o) ? o : vis + " (" + o.substring(o.length() - 4) + ")", o);
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                lp.topMargin = dp(6);
+                col.addView(b, lp);
+            }
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.gravity = Gravity.START;
+            col.setLayoutParams(lp);
+            col.setAlpha(0f);
+            col.animate().alpha(1f).setDuration(250).setStartDelay(120).start();
+            return col;
+        }
+
         View bolhaDigitando() {
             FrameLayout f = new FrameLayout(tela);
             GradientDrawable d = new GradientDrawable();
@@ -1195,15 +1277,135 @@ public class FloatService extends Service {
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.gravity = Gravity.START;
             lp.topMargin = dp(8);
-            mensagens.addView(f, lp);
+            if (!podeParar()) {
+                mensagens.addView(f, lp);
+                rolarFim();
+                return f;
+            }
+            // gotas do Claude/ChatGPT: botão "⏹ Parar" ao lado do pensando
+            LinearLayout linha = new LinearLayout(tela);
+            linha.setOrientation(LinearLayout.HORIZONTAL);
+            linha.setGravity(Gravity.CENTER_VERTICAL);
+            linha.addView(f, new LinearLayout.LayoutParams(-2, -2));
+            TextView parar = botaoTexto("⏹  Parar", 0xFF2E3550, null);
+            parar.setTextSize(13);
+            parar.setPadding(dp(14), dp(7), dp(14), dp(7));
+            parar.setOnClickListener(v -> { v.setEnabled(false); v.setAlpha(0.5f); parar(); });
+            LinearLayout.LayoutParams lb = new LinearLayout.LayoutParams(-2, -2);
+            lb.leftMargin = dp(8);
+            linha.addView(parar, lb);
+            mensagens.addView(linha, lp);
             rolarFim();
-            return f;
+            return linha;
+        }
+
+        // ----- parar / corrigir a gota no meio da resposta (rotas /parar e /corrigir do cérebro) -----
+
+        /** Só as gotas que rodam o Claude Code ou o Codex podem ser paradas (a Automática usa um dos dois). */
+        boolean podeParar() { return g.provedor.equals("claude") || g.provedor.equals("codex") || g.provedor.equals("auto"); }
+
+        /** Conta os envios: um /chat substituído por um /corrigir não mexe mais na tela quando volta. */
+        int geracao = 0;
+        View linhaCorrigir, digitandoAtual;
+
+        void parar() {
+            definirStatus("⏹️ parando…");
+            final String gid = g.id;
+            rede.submit(() -> {
+                try { Cerebro.chamar(FloatService.this, "/parar", new JSONObject().put("gota", gid), 15000, null); }
+                catch (Exception ignored) {}
+            });
+        }
+
+        void tirarCorrigir() {
+            if (linhaCorrigir != null) { mensagens.removeView(linhaCorrigir); linhaCorrigir = null; }
+        }
+
+        /** Mensagem nova com a gota ocupada: "Corrigir agora" para a resposta e manda a correção na mesma conversa;
+         *  "Pôr na fila" mostra a mensagem marcada "na fila" e manda junto com as outras quando ela terminar. */
+        void oferecerCorrigir(String texto) {
+            tirarCorrigir();
+            LinearLayout l = new LinearLayout(tela);
+            l.setOrientation(LinearLayout.HORIZONTAL);
+            int[] cg = Gota.cores(g.cor);
+            TextView agora = botaoTexto("✎  Corrigir agora", cg[1], () -> {
+                tirarCorrigir();
+                if (!ocupado) { enviar(); return; }   // a resposta já chegou: vira mensagem normal
+                String t = campo.getText().toString().trim();
+                if (t.isEmpty()) return;
+                campo.setText("");
+                definirStatus("✎ corrigindo o rumo…");
+                enviarAgora(t, t, null, null, "/corrigir");
+            });
+            TextView esperar = botaoTexto("Pôr na fila", 0xFF2E3550, () -> {
+                tirarCorrigir();
+                String t = campo.getText().toString().trim();
+                if (t.isEmpty()) return;
+                campo.setText("");
+                if (!ocupado) { enviarTexto(t, t); return; }   // a resposta já chegou: vira mensagem normal
+                porNaFila(t);
+            });
+            for (TextView b : new TextView[]{agora, esperar}) { b.setTextSize(13); b.setPadding(dp(14), dp(7), dp(14), dp(7)); }
+            l.addView(agora, new LinearLayout.LayoutParams(-2, -2));
+            LinearLayout.LayoutParams lb = new LinearLayout.LayoutParams(-2, -2);
+            lb.leftMargin = dp(8);
+            l.addView(esperar, lb);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.gravity = Gravity.END;
+            lp.topMargin = dp(6);
+            mensagens.addView(l, lp);
+            linhaCorrigir = l;
+            l.setAlpha(0f);
+            l.animate().alpha(1f).setDuration(200).start();
+            rolarFim();
+        }
+
+        // ----- fila: mensagens escritas enquanto a gota responde vão todas juntas quando ela terminar -----
+
+        /** Textos na fila e as marquinhas "🕓 na fila" das bolhas (tiradas quando a fila é enviada). */
+        final List<String> fila = new ArrayList<>();
+        final List<View> marcasFila = new ArrayList<>();
+
+        void porNaFila(String t) {
+            boolean antes = gravarHist;
+            gravarHist = false;   // vai para o histórico só quando for enviada de verdade
+            bolha(t, true);
+            gravarHist = antes;
+            TextView marca = new TextView(tela);
+            marca.setText("🕓 na fila");
+            marca.setTextSize(11);
+            marca.setTextColor(0xFFC4B5FD);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.gravity = Gravity.END;
+            lp.topMargin = dp(2);
+            lp.rightMargin = dp(6);
+            mensagens.addView(marca, lp);
+            fila.add(t);
+            marcasFila.add(marca);
+            definirStatus("🕓 " + fila.size() + (fila.size() == 1 ? " mensagem" : " mensagens") + " na fila: mando assim que eu terminar");
+            rolarFim();
+        }
+
+        /** Resposta chegou (ou foi parada): manda a fila inteira numa mensagem só. */
+        void mandarFila() {
+            if (fila.isEmpty() || ocupado) return;
+            for (View m : marcasFila) mensagens.removeView(m);
+            marcasFila.clear();
+            for (String t : fila) registrar(t, true);
+            String junto = "[Mandei estas mensagens enquanto você respondia:]\n- " + String.join("\n- ", fila);
+            fila.clear();
+            enviarAgora(null, junto, null, null, "/chat");
         }
 
         void rolarFim() { if (rolagem != null) rolagem.post(() -> rolagem.fullScroll(View.FOCUS_DOWN)); }
 
         void enviar() {
             String texto = campo.getText().toString().trim();
+            if (ocupado && !texto.isEmpty() && anexos.isEmpty()) {
+                if (podeParar()) oferecerCorrigir(texto);
+                else { campo.setText(""); porNaFila(texto); }   // gotas de API não param: vai direto para a fila
+                return;
+            }
             if ((texto.isEmpty() && anexos.isEmpty()) || ocupado) return;
             campo.setText("");
             enviarTexto(texto, texto);
@@ -1217,35 +1419,56 @@ public class FloatService extends Service {
                 if (depois != null) depois.accept(ocupado ? "Estou terminando outra resposta. Tente de novo em instantes." : "");
                 return;
             }
+            enviarAgora(mostrar, texto, extra, depois, "/chat");
+        }
+
+        /** rota "/chat" ou "/corrigir" (este só com a gota ocupada: substitui a espera atual). */
+        void enviarAgora(String mostrar, String texto, JSONObject extra, java.util.function.Consumer<String> depois, String rota) {
             ocupado = true;
+            final int minha = ++geracao;
+            if (digitandoAtual != null) { mensagens.removeView(digitandoAtual); digitandoAtual = null; }
             JSONArray ax = new JSONArray();
             StringBuilder nomesAx = new StringBuilder();
             for (String[] a : anexos) { ax.put(a[0]); nomesAx.append("\n📎 ").append(a[1]); }
             anexos.clear();
             montarAnexos();
-            bolha((mostrar + nomesAx).trim(), true);
+            if (mostrar != null) bolha((mostrar + nomesAx).trim(), true);
+            else if (nomesAx.length() > 0) bolha(nomesAx.toString().trim(), true);   // null: o texto já está na conversa (fila)
             View digitando = bolhaDigitando();
+            digitandoAtual = digitando;
             estado(GotaView.PENSANDO);
-            definirStatus("pensando…");
+            if (rota.equals("/chat")) definirStatus("pensando…");
             final String gid = g.id;
             rede.submit(() -> {
                 String r;
+                JSONObject abrir = null;   // ação que o cérebro manda executar já (ex.: "Abrir no app de e-mail" tocado)
                 Apps.sincronizar(FloatService.this);
+                EmailApp.enviar(FloatService.this, true);   // e-mails que chegaram com o cérebro desligado
                 MaosPonte.paradoAte = 0;   // nova mensagem: a pessoa voltou a falar com a gota
                 try {
                     JSONObject q = new JSONObject().put("gota", gid).put("texto", texto).put("anexos", ax);
                     if (extra != null) for (java.util.Iterator<String> k = extra.keys(); k.hasNext(); ) { String n = k.next(); q.put(n, extra.get(n)); }
-                    r = Cerebro.chamar(FloatService.this, "/chat", q, 30 * 60 * 1000, s -> h.post(() -> definirStatus(s))).optString("resposta", "(sem resposta)");
+                    JSONObject res = Cerebro.chamar(FloatService.this, rota, q, 30 * 60 * 1000, s -> h.post(() -> definirStatus(s)));
+                    r = res.optString("resposta", "(sem resposta)");
+                    abrir = res.optJSONObject("abrir");
                 } catch (Exception e) {
                     r = "Ops, não consegui responder: " + e.getMessage();
                 }
                 final String fim = r;
+                final JSONObject abrirJa = abrir;
                 h.post(() -> {
+                    mensagens.removeView(digitando);
+                    if (minha != geracao) {   // foi substituída por uma correção: a nova resposta é que vale
+                        if (depois != null) depois.accept(fim);
+                        return;
+                    }
+                    digitandoAtual = null;
+                    tirarCorrigir();
                     ocupado = false;
                     h.removeCallbacks(fimTrabalho);
                     tirarEtiqueta();
-                    mensagens.removeView(digitando);
                     bolha(fim, false);
+                    if (abrirJa != null && Acoes.rotulo(abrirJa) != null) executarAcao(abrirJa);   // o toque no botão foi agora
                     if (depois != null) depois.accept(fim);
                     if (!painelAberto && depois == null) { Sons.tocar(FloatService.this, R.raw.gota_msg); etiqueta("💬 Respondi! Toque para ver", 6000); }
                     definirStatus(null);
@@ -1254,6 +1477,7 @@ public class FloatService extends Service {
                     if (falar && depois == null) dizer(Acoes.semAcoes(fim));
                     h.postDelayed(() -> { if (gota.getEstado() == GotaView.FALANDO) estado(GotaView.FELIZ); },
                             Math.min(Math.max(fim.length() * 50L, 1400L), 6000L));
+                    if (!fila.isEmpty()) h.postDelayed(this::mandarFila, 700);
                 });
             });
         }
@@ -1669,6 +1893,11 @@ public class FloatService extends Service {
         }
 
         void ouvir() {
+            if (micOuvindo) {   // tocar de novo enquanto ouve = parar
+                if (ouvido != null) ouvido.stopListening();
+                micVisual(false);
+                return;
+            }
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                 Toast.makeText(FloatService.this, "Permita o microfone no app Gota", Toast.LENGTH_LONG).show();
                 return;
@@ -1679,26 +1908,33 @@ public class FloatService extends Service {
             }
             if (ouvido == null) ouvido = SpeechRecognizer.createSpeechRecognizer(FloatService.this);
             ouvido.setRecognitionListener(new RecognitionListener() {
-                @Override public void onReadyForSpeech(Bundle b) { estado(GotaView.OUVINDO); definirStatus("ouvindo…"); }
+                @Override public void onReadyForSpeech(Bundle b) { estado(GotaView.OUVINDO); definirStatus("ouvindo…"); micVisual(true); }
                 @Override public void onBeginningOfSpeech() {}
-                @Override public void onRmsChanged(float v) {}
+                @Override public void onRmsChanged(float v) { micNivel(v); }
                 @Override public void onBufferReceived(byte[] b) {}
-                @Override public void onEndOfSpeech() { estado(GotaView.PARADO); definirStatus(null); }
+                @Override public void onEndOfSpeech() { estado(GotaView.PARADO); definirStatus(null); micVisual(false); }
                 @Override public void onError(int e) {
                     estado(GotaView.PARADO);
                     definirStatus(null);
+                    micVisual(false);
                     if (e != SpeechRecognizer.ERROR_CLIENT) Toast.makeText(FloatService.this, "Não entendi, tente de novo", Toast.LENGTH_SHORT).show();
                 }
                 @Override public void onResults(Bundle b) {
                     ArrayList<String> l = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    micVisual(false);
                     if (l != null && !l.isEmpty()) { campo.setText(l.get(0)); enviar(); }
                 }
-                @Override public void onPartialResults(Bundle b) {}
+                @Override public void onPartialResults(Bundle b) {   // mostra no campo o que está entendendo
+                    ArrayList<String> l = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (l != null && !l.isEmpty() && !l.get(0).isEmpty()) { campo.setText(l.get(0)); campo.setSelection(campo.getText().length()); }
+                }
                 @Override public void onEvent(int t, Bundle b) {}
             });
             Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
+            i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+            micVisual(true);   // reage na hora do toque, antes do reconhecedor ficar pronto
             ouvido.startListening(i);
         }
     }

@@ -1,5 +1,70 @@
 # Novidades
 
+## 0.4.7 (25/11/2026)
+- **🎙️ Microfone com animação:** ao tocar no microfone do chat, o botão fica vermelho e pulsa no ritmo da sua voz, e o
+  texto aparece no campo enquanto você fala. Tocar de novo para de ouvir.
+- **Integrações:**
+  - só servidores **oficiais** no catálogo (sem pontes de terceiros), com dezenas de destaques novos (Mercado Pago,
+    Mailchimp, Pipedrive, ClickUp, Miro, Dropbox, WordPress.com, Todoist e outros) e logotipos;
+  - a janela de conectar não mostra mais campo de "chave" quando o serviço entra por login;
+  - **GitHub** pede um token pessoal (com o link para criar), porque não libera login para apps como a Gota;
+  - uma tentativa que não terminou é substituída ao tentar de novo, e as gotas só recebem integrações já conectadas;
+  - corrigidos o botão **Conectar** cortado e a tela que "pulava" ao tocar (os avisos agora aparecem flutuando).
+- Configurações em abas e painel de Integrações dentro da própria aba (da 0.4.3), E-mail pelo app do celular (0.4.2),
+  Parar/corrigir e fila de mensagens (0.4.x) — tudo nesta mesma atualização para quem vem da 0.2.2.
+
+## 0.4.3
+- **Configurações em abas:** a tela longa virou 5 abas no topo (**Gotas**, **Conexões**, **Integrações**, **Automações** e
+  **Preferências**), em pílulas lado a lado; no celular estreito elas rolam para o lado. A aba escolhida continua a mesma
+  ao voltar de outra tela.
+  - **Gotas:** mostrar/esconder as gotas, suas gotas e Nova gota.
+  - **Conexões:** contas do Claude/ChatGPT, provedores, uso dos planos, E-mail e Agenda e contatos.
+  - **Integrações:** o painel de integrações agora fica dentro da própria aba (busca, conectadas e destaques), sem abrir
+    outra tela.
+  - **Automações:** lembretes e rotinas, atalhos do chat e Gota proativa.
+  - **Preferências:** nome, sons, resumo semanal, modo simples, como eu escrevo, relógio, celular bloqueado, recursos
+    extras (tela apagada, arquivos, Mãos da Gota, teclado), backup e ajuda.
+- Em tablets e telas largas, os cartões ficam em 2 colunas.
+- A primeira configuração (boas-vindas e passos 1, 2 e 3) continua igual, sem abas.
+
+## 0.4.2
+- **✉️ E-mail pelo app do seu celular, sem senha (agora é o padrão):** com as Mãos da Gota 1.5 lendo notificações, a Gota
+  guarda no aparelho os e-mails que chegam no Gmail, Outlook, Samsung Email e outros (remetente, assunto e o começo do
+  texto; até 500 e-mails por 30 dias, fora do backup). As gotas listam e procuram nesse histórico (`email recebidos`,
+  `email buscar`). Para responder ou escrever, o botão **Abrir no app de e-mail** abre o seu app já preenchido
+  (destinatário, "Re: assunto" e texto) e você só toca em Enviar. Limitação: só o que apareceu na notificação, desde que
+  a Gota foi ligada.
+- Tela de E-mail reorganizada: no topo **Usar o app de e-mail do celular (recomendado)**, com o estado da leitura de
+  notificações, os apps de e-mail encontrados e o histórico; embaixo **Acesso completo (opcional): senha de app**. Com uma
+  conta em "Ler e preparar envios", continua dando para **Enviar pela Gota**.
+- Saiu o "Entrar com Microsoft" (nunca chegou a ser ligado). No Outlook/Hotmail, use o app de e-mail do celular ou a
+  senha de app, se a sua conta aceitar.
+- Agenda: textos deixam claro que a Gota usa a agenda do próprio celular (a do seu app de Agenda).
+
+## 0.4.1
+- **🕓 Fila de mensagens:** mandou mensagem com a gota ainda respondendo? Além de **✎ Corrigir agora**, agora tem
+  **Pôr na fila**: a mensagem aparece na conversa marcada "na fila" e, quando a resposta chega (ou é parada), todas as
+  da fila vão juntas numa só. Dá para enfileirar várias. Nas gotas de chave de API, a mensagem vai direto para a fila.
+
+## 0.4.0
+- **✉️ E-mail de qualquer provedor** (Gmail, Outlook/Hotmail, Yahoo, iCloud ou outro) por IMAP/SMTP com **senha de app**,
+  sem depender de aprovação do Google: passo a passo com os links de cada provedor, teste do login antes de salvar e
+  escolha por conta entre **Só ler** e **Ler e preparar envios**. As gotas leem, buscam e resumem; responder, escrever,
+  mover e apagar viram botões (**Enviar e-mail / Editar / Descartar**) e só acontecem com o seu toque. A senha fica só
+  no aparelho e nunca vai no backup.
+- **📅 Agenda do aparelho com escrita:** a Gota marca, muda e apaga compromissos direto na agenda do celular (inclui a do
+  Google), sempre depois do seu toque em **Salvar na agenda / Alterar / Apagar**. Pede a permissão de escrever na agenda.
+- Botões de escolha no chat para as confirmações.
+
+## 0.3.1
+- **⏹ Parar e corrigir no meio da resposta:** botão Parar enquanto a gota pensa; mensagem nova com ela ocupada oferece
+  **✎ Corrigir agora** (para e segue a mesma conversa com a correção) ou **Esperar**. Vale para as gotas do Claude, do ChatGPT e a Automática.
+
+## 0.3.0
+- **🔌 Integrações:** conecte a Gota a Notion, Canva, Stripe, Airtable e milhares de outros serviços (MCP), com login
+  feito no navegador e guardado só no aparelho, selo "verificado" × "de terceiro" e permissão por gota
+  (Não usa / Só lê / Lê e age).
+
 ## 0.2.2 (21/11/2026)
 - **Mãos da Gota 1.4, seguras para apps de banco:** desligadas por padrão, chave fácil e botão rápido para ligar/desligar,
   aviso fixo com "Desligar agora", desligam sozinhas após 5 minutos sem uso, tentam se desligar ao abrir um app de banco

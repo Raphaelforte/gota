@@ -16,3 +16,8 @@ Respondemos assim que possível e avisamos quando a correção for publicada.
 - As Mãos ficam desligadas por padrão e se desligam sozinhas após 5 minutos sem uso, para não deixar a Acessibilidade ligada à toa (e não atrapalhar apps de banco).
 - Com o celular bloqueado, a Gota não lê mensagens, agenda, contatos nem usa as Mãos.
 - Logins e chaves de API ficam só no aparelho e nunca entram no backup nem no relatório de problemas.
+- Integrações: os logins dos serviços ficam só no aparelho (arquivo com permissão 600) e as gotas não falam direto com o serviço:
+  passam pelo cérebro da Gota, que põe o login e aplica a permissão de cada gota (Não usa / Só lê / Lê e age). No modo
+  "Só lê", ferramentas que alteram dados nem aparecem para a IA e as chamadas a elas são recusadas. Integrações "de terceiro"
+  são sinalizadas no app porque não são publicadas pela empresa do serviço.
+- ⏹ Parar encerra o processo da IA e todos os filhos dele (o grupo de processos inteiro), não só a resposta na tela.

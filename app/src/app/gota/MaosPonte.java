@@ -9,7 +9,7 @@ import org.json.JSONObject;
 /** Fala com o complemento "Mãos da Gota" (app separado, mesma assinatura) pela porta dele. */
 final class MaosPonte {
     static final String PACOTE = "app.gota.maos";
-    static final int VERSAO = 6;
+    static final int VERSAO = 7;   // 1.5: repassa as notificações dos apps de e-mail
     private static final Uri PORTA = Uri.parse("content://app.gota.maos.ponte");
 
     /** Pedido parado pela pessoa (tocou na gota enquanto ela usava o celular). */
@@ -21,12 +21,14 @@ final class MaosPonte {
         try { return c.getPackageManager().getPackageInfo(PACOTE, 0).getLongVersionCode(); } catch (Exception e) { return 0; }
     }
 
-    /** Passa para as Mãos as escolhas de proteção (desligar com banco aberto e depois de X minutos sem uso). */
+    /** Passa para as Mãos as escolhas de proteção (desligar com banco aberto e depois de X minutos sem uso) e do e-mail. */
     static void configurar(Context c) {
         try {
             Bundle x = new Bundle();
             x.putBoolean("bancos", Cerebro.prefs(c).getBoolean("maos_bancos", true));
             x.putInt("minutos", Cerebro.prefs(c).getInt("maos_minutos", 5));
+            x.putBoolean("email", EmailApp.ligado(c));
+            x.putStringArrayList("email_apps", EmailApp.pacotes(c));
             c.getContentResolver().call(PORTA, "config", null, x);
         } catch (Exception ignored) {}
     }
@@ -50,6 +52,18 @@ final class MaosPonte {
 
     static void desligar(Context c) {
         try { c.getContentResolver().call(PORTA, "desligar", null, null); } catch (Exception ignored) {}
+    }
+
+    /** A tela do Android com a chave de acesso a notificações das Mãos (direto nela quando o aparelho deixa). */
+    static void abrirTelaNotificacoes(Context c) {
+        try {
+            c.startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                            new android.content.ComponentName(PACOTE, PACOTE + ".Avisos").flattenToString())
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Exception e) {
+            c.startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        }
     }
 
     /** {acessibilidade, notificacoes} ou null se não instalado / sem resposta. */
@@ -80,7 +94,7 @@ final class MaosPonte {
                 Thread.sleep(1800);
                 return r.put("ok", "Abri o app. Rode maos ler para ver a tela.");
             }
-            if (acao.equals("agenda") || acao.equals("contatos")) return Aparelho.executar(c, cmd);
+            if (acao.startsWith("agenda") || acao.equals("contatos")) return Aparelho.executar(c, cmd);
             if (!instalado(c))
                 return r.put("erro", "As Mãos da Gota não estão instaladas. A pessoa pode instalar no app da Gota, em Recursos extras › Mãos da Gota.");
             Bundle x = new Bundle();

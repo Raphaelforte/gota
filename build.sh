@@ -10,7 +10,7 @@ J=${ANDROID_JAR:?defina ANDROID_JAR com o caminho do android.jar (API 34)}
 K=${GOTA_CHAVE:?defina GOTA_CHAVE com a pasta que tem gota.keystore e senha-keystore}
 RUN=${RUN:-}   # no Termux, prefixo para rodar as ferramentas nativas (opcional)
 rm -rf $B && mkdir -p $B/classes $B/gen $B/assets/cerebro
-cp $A/cerebro/servidor.py $A/cerebro/VERSAO $B/assets/cerebro/
+cp $A/cerebro/servidor.py $A/cerebro/integracoes.py $A/cerebro/email_contas.py $A/cerebro/email_recebidos.py $A/cerebro/mcp-filtro.py $A/cerebro/VERSAO $B/assets/cerebro/
 
 # --- complemento "Mãos da Gota" (app separado, mesma assinatura), que vai dentro do APK da Gota ---
 BM=$B/maos; mkdir -p $BM/classes

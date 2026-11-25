@@ -30,16 +30,31 @@ final class Acoes {
         return l;
     }
 
-    /** O texto sem as linhas de ação (para mostrar, copiar e falar). */
+    /** Linha de escolhas "[[opções: Enviar e-mail 1a2b | Descartar 1a2b]]": cada uma vira um botão que manda o texto como mensagem. */
+    private static final Pattern OPCOES = Pattern.compile("\\[\\[op[çc][õo]es:\\s*(.+?)\\]\\]", Pattern.DOTALL | Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
+    static List<String> opcoes(String s) {
+        List<String> l = new ArrayList<>();
+        if (s == null) return l;
+        Matcher m = OPCOES.matcher(s);
+        while (m.find())
+            for (String o : m.group(1).split("\\|")) {
+                String t = o.trim();
+                if (!t.isEmpty() && t.length() <= 60 && l.size() < 6 && !l.contains(t)) l.add(t);
+            }
+        return l;
+    }
+
+    /** O texto sem as linhas de ação e de escolhas (para mostrar, copiar e falar). */
     static String semAcoes(String s) {
-        return s == null ? "" : MARCA.matcher(s).replaceAll("").replaceAll("\\n{3,}", "\n\n").trim();
+        return s == null ? "" : OPCOES.matcher(MARCA.matcher(s).replaceAll("")).replaceAll("").replaceAll("\\n{3,}", "\n\n").trim();
     }
 
     static String rotulo(JSONObject a) {
         switch (a.optString("acao")) {
             case "whatsapp": return "💬 Enviar no WhatsApp";
             case "sms": return "💬 Enviar SMS";
-            case "email": return "✉️ Escrever e-mail";
+            case "email": return "✉️ Abrir no app de e-mail";
             case "ligar": return "📞 Ligar";
             case "agenda": return "📅 Pôr na agenda";
             case "alarme": return "⏰ Criar alarme";
@@ -90,10 +105,19 @@ final class Acoes {
             }
             case "sms":
                 return new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + a.optString("numero").replaceAll("[^\\d+]", ""))).putExtra("sms_body", t);
-            case "email": {
-                Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:"));
-                if (!a.optString("para").isEmpty()) i.putExtra(Intent.EXTRA_EMAIL, a.optString("para").split("[,; ]+"));
-                return i.putExtra(Intent.EXTRA_SUBJECT, a.optString("assunto")).putExtra(Intent.EXTRA_TEXT, t);
+            case "email": {   // abre o app de e-mail da pessoa já preenchido; quem toca em Enviar é ela
+                String para = a.optString("para").trim(), cc = a.optString("cc").trim();
+                // destinatário, assunto e texto vão no próprio mailto: (todos os apps leem) e nos extras (o Gmail prefere)
+                StringBuilder u = new StringBuilder("mailto:").append(Uri.encode(para.replaceAll("\\s*[,;]\\s*|\\s+", ","), "@,+"))
+                        .append("?subject=").append(Uri.encode(a.optString("assunto"))).append("&body=").append(Uri.encode(t));
+                if (!cc.isEmpty()) u.append("&cc=").append(Uri.encode(cc.replaceAll("\\s*[,;]\\s*|\\s+", ","), "@,+"));
+                Intent i = new Intent(Intent.ACTION_SENDTO, Uri.parse(u.toString()));
+                if (!para.isEmpty()) i.putExtra(Intent.EXTRA_EMAIL, para.split("[,;\\s]+"));
+                if (!cc.isEmpty()) i.putExtra(Intent.EXTRA_CC, cc.split("[,;\\s]+"));
+                i.putExtra(Intent.EXTRA_SUBJECT, a.optString("assunto")).putExtra(Intent.EXTRA_TEXT, t);
+                String p = a.optString("pacote");   // de preferência o mesmo app em que o e-mail chegou
+                if (!p.isEmpty() && c.getPackageManager().resolveActivity(new Intent(i).setPackage(p), 0) != null) i.setPackage(p);
+                return i;
             }
             case "ligar":
                 return new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + a.optString("numero").replaceAll("[^\\d+*#]", "")));

@@ -100,7 +100,9 @@ final class Backup {
                 else continue;
                 String can = destino.getCanonicalPath();
                 if (!can.startsWith(cRoot) && !can.startsWith(cApp)) continue;   // nada fora das pastas da Gota
-                if (can.contains("/contas") || can.endsWith("token") || can.endsWith("provedores.json") || can.contains(".credentials")) continue;
+                if (can.contains("/contas") || can.endsWith("token") || can.endsWith("provedores.json") || can.contains(".credentials")
+                        || can.endsWith("integracoes.json") || can.contains("/gota/mcp/")   // chaves das integrações também nunca
+                        || can.contains("/gota/email-") || can.endsWith("agenda-pendentes.json")) continue;   // nem senhas de e-mail e pedidos pendentes
                 destino.getParentFile().mkdirs();
                 try (FileOutputStream o = new FileOutputStream(destino)) { o.write(b); }
             }

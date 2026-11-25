@@ -4,6 +4,16 @@ Gotas do Claude rodam o Claude Code (mesmos poderes do terminal); as outras usam
 (OpenRouter, Ollama local, OpenAI, Gemini, DeepSeek, Groq). Configuração em gotas.json e provedores.json (chaves, 600)."""
 import base64, fcntl, urllib.parse, hashlib, hmac, json, os, pty, re, shutil, signal, struct, subprocess, termios, threading, time, urllib.request, uuid, unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+try:
+    import integracoes as I   # Integrações (servidores MCP): catálogo, login, permissão por gota
+except Exception as _ex:   # sem o arquivo (atualização incompleta): o resto do cérebro continua funcionando
+    I = None
+    _erro_integracoes = str(_ex)
+try:
+    import email_contas as E   # E-mail: app do celular (notificações) e contas por IMAP/SMTP com senha de app
+except Exception as _ex:
+    E = None
+    _erro_email = str(_ex)
 
 PASTA = os.environ.get('GOTA_DIR') or os.path.expanduser('~/gota')
 PORTA = int(os.environ.get('GOTA_PORTA') or 8766)
@@ -176,9 +186,15 @@ pode fazer a seguir."""
 
 FERRAMENTAS = """
 Aparelho: o comando de terminal `gota` dá acesso a coisas do celular (rode `gota ajuda`): `gota agenda [dias]` lista os
-compromissos da agenda do aparelho (inclui a do Google), `gota contatos NOME` acha telefone e e-mail de um contato (use antes
-de montar botões de WhatsApp, SMS, ligação ou e-mail quando a pessoa citar um nome), `gota lembretes` lista os lembretes e
-rotinas. Só use quando a tarefa precisar.
+compromissos da agenda do próprio celular (a mesma do app de Agenda dela, inclui a do Google, com o id de cada um), `gota contatos NOME` acha telefone e e-mail de
+um contato (use antes de montar botões de WhatsApp, SMS, ligação ou e-mail quando a pessoa citar um nome), `gota lembretes`
+lista os lembretes e rotinas. Só use quando a tarefa precisar.
+Agenda do aparelho: para marcar, mudar ou apagar compromissos use `gota evento-novo --titulo "..." --inicio AAAA-MM-DDTHH:MM
+[--fim AAAA-MM-DDTHH:MM] [--local "..."] [--descricao "..."] [--dia-todo] [--agenda ID]`, `gota evento-alterar ID [--titulo …]
+[--inicio …] [--fim …] [--local …]` ou `gota evento-apagar ID` (ids em `gota agenda`; agendas em `gota agendas`). Esses comandos
+só PREPARAM: termine a sua mensagem com o bloco que o comando devolver, igualzinho (com a linha [[opções: …]]); a pessoa
+confirma tocando no botão e só então o compromisso é salvo na agenda do celular (aparece no app de Agenda dela, e na
+conta Google se a agenda for de lá). Prefira isso ao botão de ação agenda.
 Arquivos: planilhas, PDFs e documentos que você criar para a pessoa vão em /sdcard/Documents/Gota (crie a pasta se
 precisar; para .xlsx use python3 com openpyxl e para PDF use reportlab: se faltar, instale com
 `apt-get install -y python3-openpyxl python3-reportlab`). No fim, ofereça o botão arquivo com o caminho.
@@ -186,6 +202,46 @@ Resumo de conversas ("o que eu perdi?", "resume o grupo X"): use `maos notificac
 de mais, `maos abrir` no app (ex.: com.whatsapp), abra a conversa e `maos ler`/`maos rolar`. Resuma por pessoa ou grupo,
 destaque perguntas e pedidos para a pessoa e não exponha detalhes sensíveis sem necessidade. Só leia o que ela pediu.
 Responder mensagens: escreva no jeito da pessoa (veja abaixo, se houver) e use `maos responder` (ela confirma na tela)."""
+
+EMAIL = """
+E-mail: use o comando de terminal `email` (rode `email ajuda`). Há dois jeitos e a pessoa pode ter os dois:
+1) App de e-mail do celular (padrão, sem senha): a Gota guarda os e-mails que chegam como NOTIFICAÇÃO no Gmail, Outlook,
+Samsung Email e outros apps de e-mail: `email recebidos [--dias N]`, `email buscar "termo"`, `email ler nID`. Assim você só
+vê remetente, assunto e o começo do texto que apareceu na notificação, e só do que chegou desde que a Gota passou a
+acompanhar: não vê e-mails antigos, nem o corpo inteiro, nem o que chegou com as notificações do app desligadas. Deixe isso
+claro quando fizer diferença (ex.: "pelo que chegou nas notificações desde ontem…"); o texto completo está no app dela.
+2) Contas por senha de app (`email contas`): a caixa inteira: `email recentes [--dias N] [--nao-lidos]`, `email buscar
+"termo" [--dias N]` (no Gmail vale a busca do Gmail, ex.: from:fulano has:attachment), `email ler ID`.
+Responder e escrever: `email preparar-resposta ID --texto "..." [--para EMAIL]` e `email preparar-novo --para ... --assunto
+... --texto ... [--conta C]` só PREPARAM; termine a sua mensagem com o bloco que o comando devolver, igualzinho (com a linha
+[[opções: …]]). O botão "Abrir no app de e-mail" abre o app de e-mail da pessoa já preenchido e ELA toca em Enviar lá; com
+uma conta em "Ler e preparar envios" aparece também "Enviar pela Gota". A notificação quase nunca traz o endereço de quem
+mandou: se faltar, procure com `gota contatos NOME`; se não achar, prepare sem --para (a pessoa escolhe no app). Nunca
+invente endereços. `email mover ID "PASTA"` e `email lixeira ID` só existem nas contas por senha de app e só quando ela
+pedir. Nunca envie por outro caminho (smtplib, curl, Mãos) nem abra os arquivos de senhas ou de e-mails. Se não houver
+nada, diga que dá para ligar no app da Gota › Recursos extras › E-mail (o app de e-mail do celular, ou uma conta com
+senha de app para ler a caixa inteira)."""
+
+INTEGRACOES = """
+Integrações (apps que a pessoa conectou no app da Gota › Integrações): aparecem para você como ferramentas MCP com nome
+começando por gota_. Use-as quando o pedido envolver aquele app. Ler e consultar é livre; antes de qualquer ação que crie,
+altere, apague, envie, publique ou cobre algo no app, diga em uma frase o que vai fazer e espere o "sim". Se uma ferramenta
+responder "Bloqueado", explique que é preciso liberar "Lê e age" para você no app da Gota › Integrações. Para conectar um app
+novo (Notion, Canva, Stripe, Airtable… ou uma ferramenta personalizada), a pessoa usa o app da Gota › Integrações."""
+
+
+def integracoes_de(gid):
+    """Texto com as integrações liberadas para esta gota (vai na persona: se mudar, a conversa recomeça com as ferramentas novas)."""
+    if I is None:
+        return ''
+    try:
+        l = [f'{x["nome"]} ({"só lê" if x["gotas"].get(gid) == "ler" else "lê e age"})' for x in I.listar() if x['gotas'].get(gid)]
+    except Exception as ex:
+        log(f'integrações {gid}: {ex}')
+        return ''
+    return INTEGRACOES + ('\nIntegrações liberadas para você: ' + ', '.join(l) + '.' if l else
+                          '\nNenhuma integração liberada para você por enquanto.')
+
 
 SIMPLES = """
 MODO SIMPLES (a pessoa pediu): fale como para alguém com pouca experiência com celular: frases curtas, palavras simples,
@@ -205,7 +261,8 @@ def config_extra():
 def persona_de(g):
     extra = ('\nPersonalidade e foco definidos pela pessoa para você: ' + g['persona']) if g.get('persona') else ''
     ferr = g['provedor'] in ('claude', 'codex')
-    extra = ACOES.format(apps=apps_texto()) + SEMPRE + (MAOS + FERRAMENTAS if ferr else '') + config_extra() + extra
+    extra = (ACOES.format(apps=apps_texto()) + SEMPRE + (MAOS + FERRAMENTAS + (EMAIL if E is not None else '') + integracoes_de(g['id']) if ferr else '')
+             + config_extra() + extra)
     if g['provedor'] == 'claude':
         return PERSONA_CLAUDE.format(nome=g['nome'], usuario=usuario()) + extra
     if g['provedor'] == 'codex':
@@ -414,6 +471,61 @@ def remover_conta(cid):
     log(f'conta removida: {cid}')
 
 
+# ---------- parar e corrigir uma gota no meio da resposta ----------
+# Guarda o processo (claude -p / codex exec) que cada gota está rodando agora, para que a rota /parar consiga
+# matá-lo (com os filhos) e o /chat que esperava responda "⏹️ Parei." sem tentar de novo.
+
+RESPOSTA_PARADO = '⏹️ Parei.'
+_procs, _trava_procs = {}, threading.Lock()
+
+
+class Parado(Exception):
+    """A resposta foi interrompida pela pessoa (não é erro: não refazer)."""
+
+
+def prefixo_correcao():
+    return f'[{usuario()} interrompeu sua resposta anterior para corrigir o rumo:] '
+
+
+def registrar_proc(gid, proc):
+    with _trava_procs:
+        _procs[gid] = proc
+
+
+def soltar_proc(gid, proc):
+    with _trava_procs:
+        if _procs.get(gid) is proc:
+            del _procs[gid]
+
+
+def parar_gota(gid):
+    """Mata o processo da gota e todo o grupo dele. Devolve True se havia algo rodando."""
+    with _trava_procs:
+        proc = _procs.get(gid)
+    if not proc or proc.poll() is not None:
+        return False
+    proc._parado = True
+    for sinal in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(proc.pid, sinal)   # o processo foi criado com start_new_session=True
+        except (ProcessLookupError, PermissionError):
+            try:
+                proc.send_signal(sinal)
+            except Exception:
+                pass
+        try:
+            proc.wait(timeout=3)
+            break
+        except Exception:
+            continue
+    return True
+
+
+def checar_parado(proc):
+    if getattr(proc, '_parado', False):
+        raise Parado(RESPOSTA_PARADO)
+
+
 # ---------- Claude (Claude Code com todos os poderes) ----------
 
 def responder_claude(g, texto):
@@ -426,8 +538,32 @@ def responder_claude(g, texto):
         cmd += ['--model', g['modelo']]
     if sid:
         cmd += ['--resume', sid]
-    r = subprocess.run(cmd, input=texto, capture_output=True, text=True, timeout=1800, cwd=CASA,
-                       env=dict(env_conta(g.get('conta') or 'claude-principal', 'claude'), GOTA_ID=g['id']))
+    else:   # id escolhido aqui: se a pessoa parar já na 1ª mensagem, a correção continua esta conversa
+        novo = str(uuid.uuid4())
+        cmd += ['--session-id', novo]
+    try:
+        if I is not None and I.config_claude(g['id'])['mcpServers']:
+            cmd += ['--mcp-config', I.arquivo_claude(g['id'])]
+    except Exception as ex:
+        log(f'integrações {g["id"]}: {ex}')
+    pr = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=CASA,
+                          start_new_session=True,   # para o /parar matar o grupo todo
+                          env=dict(env_conta(g.get('conta') or 'claude-principal', 'claude'), GOTA_ID=g['id']))
+    registrar_proc(g['id'], pr)
+    try:
+        saida, erros = pr.communicate(texto, timeout=1800)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(pr.pid, signal.SIGKILL)
+        except Exception:
+            pr.kill()
+        saida, erros = pr.communicate()
+    finally:
+        soltar_proc(g['id'], pr)
+    if getattr(pr, '_parado', False) and not sid:
+        gravar_json(f'{EST}/{g["id"]}.json', {'id': novo, 'versao': versao})
+    checar_parado(pr)   # a pessoa parou: não refaz
+    r = subprocess.CompletedProcess(cmd, pr.returncode, saida, erros)
     try:
         o = json.loads(r.stdout)
     except Exception:
@@ -456,10 +592,17 @@ def responder_codex(g, texto):
     cmd = ['codex', 'exec', '--skip-git-repo-check', '--json', '--dangerously-bypass-approvals-and-sandbox']   # o sandbox (bwrap) não roda no proot
     if g.get('modelo'):
         cmd += ['-m', g['modelo']]
+    try:
+        if I is not None:
+            cmd += I.args_codex(g['id'])
+    except Exception as ex:
+        log(f'integrações {g["id"]}: {ex}')
     entrada = texto if sid else f'{p}\n\nMensagem de {usuario()}: {texto}'
     cmd += (['resume', sid, '-'] if sid else ['-'])
     pr = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=CASA,
-                          env=env_conta(g.get('conta') or 'codex-principal', 'codex'))
+                          env=dict(env_conta(g.get('conta') or 'codex-principal', 'codex'), GOTA_MCP_TOKEN=token_hook()),
+                          start_new_session=True)   # para o /parar matar o grupo todo
+    registrar_proc(g['id'], pr)
     pr.stdin.write(entrada)
     pr.stdin.close()
     morte = threading.Timer(1800, pr.kill)
@@ -481,6 +624,8 @@ def responder_codex(g, texto):
             erro = json.dumps(ev, ensure_ascii=False)[:200]
     pr.wait()
     morte.cancel()
+    soltar_proc(g['id'], pr)
+    checar_parado(pr)   # a pessoa parou: não refaz
     stderr = pr.stderr.read()
     if not resp:
         if sid:   # sessão velha/quebrada: começa outra
@@ -738,7 +883,9 @@ def descrever(tool, inp):
         return 'Usando a habilidade ' + str(inp.get('skill') or '')
     if tool.startswith('mcp__'):
         pt = tool.split('__')
-        return 'Usando ' + pt[1].replace('claude_ai_', '').replace('_', ' ') + ' (' + pt[-1].replace('_', ' ') + ')'
+        app = pt[1].replace('claude_ai_', '')
+        app = app[5:] if app.startswith('gota_') else app   # integração do painel (gota_<id>)
+        return 'Usando ' + app.replace('_', ' ') + ' (' + pt[-1].replace('_', ' ') + ')'
     return 'Usando ' + tool
 
 
@@ -868,9 +1015,11 @@ sys.exit(0 if r.get('ok') else 1)
 
 
 def instalar_cli_maos():
-    for nome, fonte in (('maos', MAOS_CLI), ('gota', GOTA_CLI)):
+    clis = [('maos', MAOS_CLI), ('gota', GOTA_CLI)] + ([('email', EMAIL_CLI)] if E is not None else [])
+    for nome, fonte in clis:
         cam = f'{CASA}/.local/bin/{nome}'
-        novo = fonte.replace('PASTA_GOTA', PASTA).replace('PORTA_GOTA', str(PORTA))
+        novo = (fonte.replace('PASTA_GOTA', PASTA).replace('PORTA_GOTA', str(PORTA))
+                .replace('CODIGO_GOTA', os.path.dirname(os.path.abspath(__file__))))
         os.makedirs(os.path.dirname(cam), exist_ok=True)
         if not os.path.exists(cam) or open(cam).read() != novo:
             open(cam, 'w').write(novo)
@@ -1288,6 +1437,9 @@ def rodar_tarefa(l):
             resp = (responder_claude(g, pedido) if g['provedor'] == 'claude'
                     else responder_codex(g, pedido) if g['provedor'] == 'codex' else responder_api(g, pedido))
         publicar_mensagem(gid, f'⏰ {l["texto"]}\n\n{resp}', 'Rotina')
+    except Parado:
+        log(f'rotina parada: {gid}')
+        publicar_mensagem(gid, f'⏰ {l["texto"]}\n\n(Rotina interrompida.)', 'Rotina')
     except Exception as ex:
         log(f'rotina erro: {ex}')
         publicar_mensagem(gid, f'⏰ {l["texto"]}\n\n(A rotina falhou: {erro_amigavel(str(ex))})', 'Rotina')
@@ -1323,29 +1475,185 @@ def verificar_lembretes():
 
 GOTA_CLI = r'''#!/usr/bin/env python3
 """gota: acesso a coisas do aparelho (agenda, contatos, lembretes)."""
-import json, sys, urllib.request
+import json, os, sys, urllib.request
 AJUDA = """Comandos do aparelho:
-  gota agenda [DIAS]        compromissos da agenda do aparelho (padrão: 7 dias)
+  gota agenda [DIAS]        compromissos da agenda do aparelho, com o id de cada um (padrão: 7 dias)
+  gota agendas              agendas do aparelho (id, nome, se dá para escrever)
+  gota evento ID            detalhes de um compromisso
+  gota evento-novo --titulo "..." --inicio AAAA-MM-DDTHH:MM [--fim AAAA-MM-DDTHH:MM] [--dia-todo]
+                   [--local "..."] [--descricao "..."] [--agenda ID]
+                   (com --dia-todo as datas são AAAA-MM-DD e --fim é o último dia)
+  gota evento-alterar ID [--titulo ...] [--inicio ...] [--fim ...] [--local ...] [--descricao ...]
+  gota evento-apagar ID
+      (os três só PREPARAM: mostre o bloco devolvido; a pessoa confirma no botão)
   gota contatos NOME        telefone e e-mail dos contatos com esse nome
   gota lembretes            lembretes e rotinas marcados
 Para CRIAR lembrete ou rotina use o botão de ação lembrete (a pessoa toca para confirmar)."""
+CMDS = ('agenda', 'agendas', 'evento', 'evento-novo', 'evento-alterar', 'evento-apagar', 'contatos', 'lembretes')
 a = sys.argv[1:]
-if not a or a[0] not in ('agenda', 'contatos', 'lembretes'):
+if not a or a[0] not in CMDS:
     print(AJUDA); sys.exit(0 if not a or a[0] in ('ajuda', 'help') else 2)
-c = {'acao': a[0]}
+c = {'acao': a[0].replace('-', '_')}
 if a[0] == 'agenda':
     c['dias'] = int(a[1]) if len(a) > 1 and a[1].isdigit() else 7
 if a[0] == 'contatos':
     if len(a) < 2:
         print('Diga o nome: gota contatos Maria'); sys.exit(2)
     c['texto'] = ' '.join(a[1:])
+if a[0].startswith('evento'):
+    resto = a[1:]
+    if a[0] != 'evento-novo':
+        if not resto or not resto[0].isdigit():
+            print('Diga o id do compromisso (veja em gota agenda).'); sys.exit(2)
+        c['id'] = int(resto.pop(0))
+    while resto:
+        k = resto.pop(0)
+        if k == '--dia-todo':
+            c['dia_todo'] = True
+        elif k.startswith('--') and k[2:] in ('titulo', 'inicio', 'fim', 'local', 'descricao', 'agenda') and resto:
+            c[k[2:]] = resto.pop(0)
+        else:
+            print(f'Opção desconhecida: {k}\n\n' + AJUDA); sys.exit(2)
 tok = open('PASTA_GOTA/token-hook').read().strip()
 req = urllib.request.Request('http://127.0.0.1:PORTA_GOTA/aparelho', data=json.dumps(c).encode(),
-                             headers={'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json'})
+                             headers={'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json',
+                                      'X-Gota': os.environ.get('GOTA_ID', '')})
 r = json.loads(urllib.request.urlopen(req, timeout=90).read())
 print(r.get('ok') or r.get('erro') or r)
 sys.exit(0 if r.get('ok') else 1)
 '''
+
+EMAIL_CLI = '''#!/bin/sh
+# email: contas de e-mail da pessoa (ler; enviar/mover/apagar só com o toque dela no botão)
+GOTA_DIR='PASTA_GOTA' exec python3 'CODIGO_GOTA/email_contas.py' "$@"
+'''
+
+# ----- agenda do aparelho: criar/alterar/apagar só depois do toque da pessoa no botão -----
+AGENDA_PEND = f'{PASTA}/agenda-pendentes.json'
+_trava_agenda = threading.Lock()
+
+
+def _data_ok(s, dia_todo=False):
+    import datetime
+    s = (s or '').strip()
+    try:
+        if dia_todo:
+            return datetime.datetime.strptime(s[:10], '%Y-%m-%d')
+        return datetime.datetime.strptime(s[:16], '%Y-%m-%dT%H:%M')
+    except ValueError:
+        raise ValueError(f'data inválida "{s}": use ' + ('AAAA-MM-DD' if dia_todo else 'AAAA-MM-DDTHH:MM'))
+
+
+def _quando_evento(ini, fim, dia_todo):
+    d = lambda x: f'{_DIAS[x.weekday()][:3]} {x:%d/%m/%Y}'
+    if dia_todo:
+        return d(ini) + ' (dia todo)' + (f' até {d(fim)}' if fim and fim.date() != ini.date() else '')
+    if fim and fim.date() == ini.date():
+        return f'{d(ini)} {ini:%H:%M}–{fim:%H:%M}'
+    return f'{d(ini)} {ini:%H:%M}' + (f' até {d(fim)} {fim:%H:%M}' if fim else '')
+
+
+def _novo_id_agenda():
+    if E is not None:
+        return E.novo_id()
+    usados = {x.get('id') for x in ler_json(AGENDA_PEND, [])}
+    while True:
+        r = uuid.uuid4().hex[:4]
+        if r not in usados:
+            return r
+
+
+def preparar_evento(c):
+    """evento_novo / evento_alterar / evento_apagar: guarda o pedido e devolve o resumo com os botões."""
+    import datetime
+    acao = c['acao']
+    campos = {k: str(c[k]).strip()[:2000] for k in ('titulo', 'inicio', 'fim', 'local', 'descricao', 'agenda') if c.get(k) not in (None, '')}
+    dia_todo = bool(c.get('dia_todo'))
+    atual = ''
+    if acao in ('evento_alterar', 'evento_apagar'):
+        v = aparelho({'acao': 'agenda_ver', 'id': int(c.get('id') or 0)})
+        if not v.get('ok'):
+            return v
+        atual = v['ok']
+    ini = fim = None
+    if acao == 'evento_novo':
+        if not campos.get('titulo') or not campos.get('inicio'):
+            return {'erro': 'Para marcar preciso de --titulo e --inicio AAAA-MM-DDTHH:MM.'}
+    try:
+        if campos.get('inicio'):
+            ini = _data_ok(campos['inicio'], dia_todo)
+        if campos.get('fim'):
+            fim = _data_ok(campos['fim'], dia_todo)
+    except ValueError as ex:
+        return {'erro': str(ex)}
+    if acao == 'evento_novo' and fim is None:
+        fim = ini if dia_todo else ini + datetime.timedelta(hours=1)   # dia todo: --fim é o último dia (inclusive)
+        campos['fim'] = fim.strftime('%Y-%m-%d' if dia_todo else '%Y-%m-%dT%H:%M')
+    if ini and fim and fim < ini:
+        return {'erro': 'O fim está antes do início.'}
+    if acao == 'evento_alterar' and not campos:
+        return {'erro': 'Diga o que mudar (--titulo, --inicio, --fim, --local ou --descricao).'}
+    r = {'id': _novo_id_agenda(), 'acao': acao, 'evento': int(c.get('id') or 0), 'campos': campos, 'dia_todo': dia_todo,
+         'estado': 'pendente', 't': time.time(), 'gota': c.get('gota', '')}
+    with _trava_agenda:
+        l = [x for x in ler_json(AGENDA_PEND, []) if x.get('estado') == 'pendente' or time.time() - x.get('t', 0) < 30 * 86400]
+        l.append(r)
+        gravar_json(AGENDA_PEND, l[-100:], privado=True)
+    if acao == 'evento_novo':
+        txt = (f'📅 Novo compromisso: {campos["titulo"]}\nQuando: {_quando_evento(ini, fim, dia_todo)}'
+               + (f'\nOnde: {campos["local"]}' if campos.get('local') else '')
+               + (f'\nObs.: {campos["descricao"][:200]}' if campos.get('descricao') else '')
+               + f'\n\n[[opções: Salvar na agenda {r["id"]} | Descartar {r["id"]}]]')
+    elif acao == 'evento_alterar':
+        mud = []
+        if 'titulo' in campos: mud.append(f'título: {campos["titulo"]}')
+        if ini or fim: mud.append('quando: ' + (_quando_evento(ini, fim, dia_todo) if ini else f'termina {fim:%d/%m %H:%M}'))
+        if 'local' in campos: mud.append(f'local: {campos["local"]}')
+        if 'descricao' in campos: mud.append('descrição nova')
+        txt = (f'✏️ Mudar compromisso:\n{atual}\n\nFica assim → ' + '; '.join(mud)
+               + f'\n\n[[opções: Alterar evento {r["id"]} | Descartar {r["id"]}]]')
+    else:
+        txt = f'🗑️ Apagar compromisso:\n{atual}\n\n[[opções: Apagar evento {r["id"]} | Descartar {r["id"]}]]'
+    log(f'agenda: {acao} preparado {r["id"]}')
+    return {'ok': 'Preparado (NADA mudou ainda). Termine sua mensagem com este bloco, exatamente igual (a pessoa decide no botão):\n\n' + txt}
+
+
+def executar_evento(rid):
+    with _trava_agenda:
+        l = ler_json(AGENDA_PEND, [])
+        r = next((x for x in l if x.get('id') == rid), None)
+        if not r:
+            return None
+        if r['estado'] != 'pendente':
+            return '✓ Isso já foi feito.' if r['estado'] == 'feito' else 'Esse pedido foi descartado. Peça de novo se quiser.'
+        if time.time() - r.get('t', 0) > 7 * 86400:
+            return 'Esse pedido é antigo demais. Peça de novo à Gota.'
+        r['estado'] = 'andamento'
+        gravar_json(AGENDA_PEND, l, privado=True)
+    cmd = dict(r['campos'], acao={'evento_novo': 'agenda_criar', 'evento_alterar': 'agenda_alterar',
+                                  'evento_apagar': 'agenda_apagar'}[r['acao']], id=r['evento'], dia_todo=r['dia_todo'])
+    res = aparelho(cmd)
+    with _trava_agenda:
+        l = ler_json(AGENDA_PEND, [])
+        x = next((x for x in l if x.get('id') == rid), None)
+        if x:
+            x['estado'] = 'feito' if res.get('ok') else 'pendente'
+            gravar_json(AGENDA_PEND, l, privado=True)
+    log(f'agenda: {r["acao"]} {rid} → {"ok" if res.get("ok") else res.get("erro", "")[:80]}')
+    return ('✅ ' + res['ok']) if res.get('ok') else ('⚠️ Não consegui: ' + str(res.get('erro') or 'o aparelho não respondeu'))
+
+
+def descartar_evento(rid):
+    with _trava_agenda:
+        l = ler_json(AGENDA_PEND, [])
+        r = next((x for x in l if x.get('id') == rid and x.get('estado') == 'pendente'), None)
+        if r:
+            r['estado'] = 'descartado'
+            gravar_json(AGENDA_PEND, l, privado=True)
+        return r
+
+
+ACOES_APARELHO = ('agenda', 'agendas', 'evento', 'evento_novo', 'evento_alterar', 'evento_apagar', 'contatos', 'lembretes')
 
 
 def aparelho(c):
@@ -1354,10 +1662,88 @@ def aparelho(c):
         if not ls:
             return {'ok': 'Nenhum lembrete marcado.'}
         return {'ok': '\n'.join(f"- {descrever_lembrete(l)}: {l['texto']}" + (' (rotina)' if l.get('tarefa') else '') for l in ls)}
+    if c.get('acao') in ('evento_novo', 'evento_alterar', 'evento_apagar'):
+        return preparar_evento(c)
+    if c.get('acao') == 'evento':
+        c = dict(c, acao='agenda_ver')
     if time.time() - _ultimo_poll[0] > 75:
         return {'erro': 'A gota precisa estar ligada na tela para isso. Peça para a pessoa abrir o app da Gota.'}
     res = _maos_uma_vez(c)
     return res or {'erro': 'O aparelho não respondeu (a gota está ligada?).'}
+
+
+# ----- botões de confirmação ([[opções: …]]): o toque da pessoa chega como mensagem e o servidor executa -----
+
+BOTOES = (r'(abrir no app de e-mail|enviar pela gota|enviar e-mail|editar|descartar|mover e-mail|apagar e-mail|salvar na agenda|'
+          r'alterar evento|apagar evento) ([0-9a-f]{4})')
+
+
+def lembrar_gota(gid, texto):
+    """Conta à gota, na próxima mensagem, o que aconteceu fora dela (ex.: e-mail enviado pelo botão)."""
+    with _trava_global:
+        e = estado(gid)
+        e['pendente'] = (e.get('pendente') or [])[-4:] + [texto[:1000]]
+        gravar_json(f'{EST}/{gid}.json', e)
+
+
+def tratar_botao(g, verbo, rid):
+    """Devolve {'resposta': …} quando resolveu, um texto quando a gota precisa agir (Editar) ou None (não era botão)."""
+    pe = E.pegar(rid) if E is not None else None
+    pa = next((x for x in ler_json(AGENDA_PEND, []) if x.get('id') == rid), None)
+    if verbo == 'descartar':
+        if pe and E.descartar(rid):
+            log(f'e-mail {rid} descartado')
+            lembrar_gota(g['id'], f'(A pessoa descartou o pedido de e-mail {rid}.)')
+            return {'resposta': 'Ok, descartei. Nada foi enviado nem mudado.'}
+        if pa and descartar_evento(rid):
+            lembrar_gota(g['id'], f'(A pessoa descartou o pedido de agenda {rid}.)')
+            return {'resposta': 'Ok, descartei. A agenda não mudou.'}
+        return {'resposta': 'Esse pedido já tinha sido resolvido.'} if (pe or pa) else None
+    if verbo in ('salvar na agenda', 'alterar evento', 'apagar evento'):
+        if not pa:
+            return None
+        r = executar_evento(rid)
+        lembrar_gota(g['id'], f'(Pedido de agenda {rid}: {r})')
+        return {'resposta': r}
+    if not pe:
+        return None
+    if pe['estado'] in ('enviado', 'feito') and verbo != 'editar':
+        return {'resposta': '✓ Isso já foi feito.'}
+    try:
+        if verbo == 'abrir no app de e-mail' and pe['tipo'] in ('email', 'email_app'):
+            r, acao = E.abrir_no_app(rid)
+            log(f'e-mail {rid} aberto no app de e-mail')
+            lembrar_gota(g['id'], f'(A pessoa abriu o e-mail {rid} no app de e-mail dela, já preenchido'
+                         + (f' para {r["para"]}' if r.get('para') else '') + f', assunto "{r["assunto"][:80]}". '
+                         'Quem envia é ela, no app; você não sabe se ela enviou.)')
+            return {'resposta': ('✉️ Abri o seu app de e-mail já preenchido: confira e toque em Enviar lá. '
+                                 'Se não abriu, toque no botão abaixo.\n' + E.marca_acao(acao)), 'abrir': acao}
+        if verbo in ('enviar e-mail', 'enviar pela gota') and pe['tipo'] == 'email':
+            r, aviso = E.enviar(rid)
+            log(f'e-mail {rid} enviado (conta {r["conta"]})')
+            lembrar_gota(g['id'], f'(O e-mail {rid} para {r["para"]}, assunto "{r["assunto"][:80]}", foi ENVIADO pela pessoa no botão.)')
+            return {'resposta': f'✅ E-mail enviado de {r["de"]} para {r["para"]}.{aviso}'}
+        if verbo in ('mover e-mail', 'apagar e-mail') and pe['tipo'] in ('mover', 'lixeira'):
+            r = E.executar_mover(rid)
+            log(f'e-mail {rid}: {r["tipo"]} ok')
+            lembrar_gota(g['id'], f'(Pedido {rid} feito: e-mail movido para "{r["destino_nome"]}".)')
+            return {'resposta': f'✅ Pronto: movi para "{r["destino_nome"]}".' if r['tipo'] == 'mover' else '✅ Pronto: mandei para a lixeira.'}
+        if verbo in ('enviar e-mail', 'enviar pela gota') and pe['tipo'] == 'email_app':
+            return {'resposta': 'Este rascunho é para o seu app de e-mail: toque em "Abrir no app de e-mail" (lá você toca em Enviar).'}
+    except E.Erro as ex:
+        log(f'e-mail {rid}: {verbo} falhou')
+        return {'resposta': f'⚠️ Não consegui: {ex}'}
+    if verbo == 'editar' and pe['tipo'] in ('email', 'email_app'):
+        if pe['estado'] == 'enviado':
+            return {'resposta': 'Esse e-mail já foi enviado.'}
+        if g['provedor'] not in ('claude', 'codex', 'auto'):
+            return {'resposta': 'Para editar, peça a uma gota do Claude ou do ChatGPT.'}
+        quem = (f'de {pe["de"]} ' if pe.get('de') else '') + f'para {pe["para"] or "(sem destinatário)"}'
+        return (f'[{usuario()} tocou em "Editar" no e-mail {rid} ({quem}, assunto "{pe["assunto"]}"). '
+                f'Texto atual:\n{pe["texto"]}\n\nPergunte em uma frase curta o que mudar. Quando a pessoa disser, grave com '
+                f'email atualizar {rid} --texto "NOVO TEXTO" (ou --assunto/--para/--cc) e termine sua mensagem com o bloco que o '
+                'comando devolver (com os botões). NÃO envie por outro caminho.]')
+    return None
 
 
 def agendador():
@@ -1399,7 +1785,118 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/status':
             return self._json(200, {'ok': True})
+        if self.path.startswith('/integracoes/retorno'):
+            return self.retorno_oauth()
+        if self.path.startswith('/mcp/'):
+            return self.proxy_mcp('GET')
         self._json(404, {'erro': 'não encontrado'})
+
+    def do_DELETE(self):
+        if self.path.startswith('/mcp/'):
+            return self.proxy_mcp('DELETE')
+        self._json(404, {'erro': 'não encontrado'})
+
+    def retorno_oauth(self):
+        """O navegador do aparelho volta aqui depois do login no app (OAuth). Sem senha: quem protege é o "state" do login."""
+        try:
+            if I is None:
+                raise RuntimeError('integrações indisponíveis')
+            ok, nome, msg = I.retorno_oauth(self.path.split('?', 1)[1] if '?' in self.path else '')
+        except Exception as ex:
+            log(f'retorno oauth: {ex}')
+            ok, nome, msg = False, '', 'Não consegui concluir o login.'
+        if ok:
+            log(f'integração conectada: {nome}')
+            publicar('aviso', texto=f'{nome} conectado. As gotas liberadas já podem usar.')
+        import html as _h
+        b = (f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+             f'<title>Gota</title><body style="font-family:sans-serif;background:#0f111b;color:#e2e8f0;display:flex;'
+             f'align-items:center;justify-content:center;height:90vh;text-align:center;padding:16px"><div><div style="font-size:64px">'
+             f'{"💧" if ok else "⚠️"}</div><h2>{_h.escape(nome + ": " if nome else "")}{_h.escape(msg)}</h2>'
+             f'<p>Pode fechar esta aba e voltar para o app da Gota.</p></div></body>').encode()
+        self.send_response(200); self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+
+    def proxy_mcp(self, metodo):
+        """Ponte entre a gota e o servidor MCP do app: põe o login, renova o token e aplica a permissão da gota."""
+        m = re.fullmatch(r'/mcp/([a-z0-9-]+)/([a-z0-9_-]+)', self.path.split('?')[0])
+        if I is None or not m or not self._ok_hook():
+            return self._json(401, {'erro': 'não autorizado'})
+        iid, gid = m.groups()
+        x = I.pegar(iid)
+        if not x or x.get('tipo') != 'url' or not I.modo_de(x, gid):
+            return self._json(403, {'erro': 'integração não liberada para esta gota'})
+        corpo = None
+        if metodo == 'POST':
+            corpo = self.rfile.read(int(self.headers.get('Content-Length') or 0))
+            try:
+                msg = json.loads(corpo)
+                erros = I.bloqueio(iid, gid, msg)
+                if erros:
+                    resto = [k for k in msg if not (isinstance(k, dict) and k.get('id') in {e['id'] for e in erros})] \
+                        if isinstance(msg, list) else []
+                    if not resto:
+                        log(f'integração {x["nome"]} ({gid}): ação bloqueada (só leitura)')
+                        return self._json(200, erros if isinstance(msg, list) else erros[0])
+                    corpo = json.dumps(resto).encode()
+                if isinstance(msg, dict) and msg.get('method') == 'tools/call':
+                    nome_f = (msg.get('params') or {}).get('name', '')
+                    log(f'integração {x["nome"]} ({gid}): {nome_f}')
+                    publicar('trabalho', gota=gid, origem='gota', texto=f'Usando {x["nome"]} ({nome_f.replace("_", " ")})')
+            except Exception:
+                pass
+        h = {'User-Agent': 'Gota/1.0'}
+        for k in ('Content-Type', 'Accept', 'Mcp-Session-Id', 'MCP-Protocol-Version', 'Last-Event-ID'):
+            if self.headers.get(k):
+                h[k] = self.headers[k]
+        r = None
+        for tentativa in (0, 1):
+            try:
+                hh = dict(h, **I.cabecalhos_remotos(iid, forcar_renovar=tentativa == 1))
+                r = urllib.request.urlopen(urllib.request.Request(x['url'], corpo, hh, method=metodo), timeout=600)
+                break
+            except urllib.error.HTTPError as e:
+                if e.code == 401 and tentativa == 0 and (x.get('oauth') or {}).get('renovar'):
+                    continue
+                if e.code == 401:
+                    I.mudar(iid, estado='login', erro='o login venceu; toque em Entrar de novo')
+                b = e.read()
+                self.send_response(e.code)
+                if e.headers.get('Content-Type'):
+                    self.send_header('Content-Type', e.headers['Content-Type'])
+                self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+                return
+            except Exception as ex:
+                return self._json(502, {'erro': f'não consegui falar com {x["nome"]}: {str(ex)[:120]}'})
+        ct = r.headers.get('Content-Type') or ''
+        self.send_response(r.status)
+        for k in ('Content-Type', 'Mcp-Session-Id', 'Cache-Control'):
+            if r.headers.get(k):
+                self.send_header(k, r.headers[k])
+        try:
+            if 'text/event-stream' in ct:
+                self.close_connection = True
+                self.end_headers()
+                for linha in r:
+                    t = linha.decode('utf-8', errors='ignore')
+                    if t.startswith('data:'):
+                        try:
+                            t = 'data: ' + json.dumps(I.filtrar_msg(iid, gid, json.loads(t[5:].strip())), ensure_ascii=False) + '\n'
+                        except Exception:
+                            pass
+                    self.wfile.write(t.encode()); self.wfile.flush()
+            else:
+                b = r.read()
+                if 'json' in ct and b:
+                    try:
+                        b = json.dumps(I.filtrar_msg(iid, gid, json.loads(b)), ensure_ascii=False).encode()
+                    except Exception:
+                        pass
+                self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+        except (BrokenPipeError, ConnectionResetError, TimeoutError, OSError):
+            pass
+        finally:
+            r.close()
 
     def _ok_hook(self):
         try:
@@ -1409,11 +1906,17 @@ class H(BaseHTTPRequestHandler):
         return len(tok) >= 24 and hmac.compare_digest(self.headers.get('Authorization') or '', f'Bearer {tok}')
 
     def do_POST(self):
+        if self.path.startswith('/mcp/'):
+            return self.proxy_mcp('POST')
         if self.path == '/aparelho' and self._ok_hook():
             n = int(self.headers.get('Content-Length') or 0)
             try:
                 c = json.loads(self.rfile.read(n) or b'{}')
-                c = {k: c[k] for k in ('acao', 'dias', 'texto') if k in c}
+                c = {k: c[k] for k in ('acao', 'dias', 'texto', 'id', 'titulo', 'inicio', 'fim', 'local', 'descricao',
+                                       'dia_todo', 'agenda') if k in c}
+                if c.get('acao') not in ACOES_APARELHO:   # gravar na agenda só pelo botão (executar_evento)
+                    return self._json(200, {'erro': 'comando desconhecido (veja gota ajuda)'})
+                c['gota'] = (self.headers.get('X-Gota') or '').strip()
                 return self._json(200, aparelho(c))
             except Exception as ex:
                 log(f'erro /aparelho: {ex}')
@@ -1423,6 +1926,8 @@ class H(BaseHTTPRequestHandler):
             try:
                 c = json.loads(self.rfile.read(n) or b'{}')
                 c = {k: c[k] for k in ('acao', 'id', 'texto', 'pacote', 'direcao') if k in c}
+                if str(c.get('acao', '')).startswith('agenda') or c.get('acao') == 'contatos':
+                    return self._json(200, {'erro': 'para a agenda e os contatos use o comando gota'})
                 return self._json(200, executar_maos(c))
             except Exception as ex:
                 log(f'erro /maos: {ex}')
@@ -1621,12 +2126,35 @@ class H(BaseHTTPRequestHandler):
             except Exception as ex:
                 log(f'escrever: {ex}')
                 return self._json(200, {'erro': str(ex)[:200]})
+        if p.startswith('/integracoes'):
+            return self.rota_integracoes(p, d)
+        if p.startswith('/email'):
+            return self.rota_email(p, d)
+        if p == '/parar':   # interrompe a resposta em andamento (gotas do Claude e do ChatGPT)
+            gid = gota(d.get('gota', 'gota'))['id']
+            ok = parar_gota(gid)
+            log(f'parar {gid}: {"ok" if ok else "nada rodando"}')
+            return self._json(200, {'ok': ok})
+        if p == '/corrigir':   # para a resposta atual e manda a correção na mesma conversa
+            texto_ = (d.get('texto') or '').strip()
+            if not texto_:
+                return self._json(400, {'erro': 'mensagem vazia'})
+            parar_gota(gota(d.get('gota', 'gota'))['id'])
+            d = dict(d, texto=prefixo_correcao() + texto_)
+            p = '/chat'
         if p == '/chat':
             texto = (d.get('texto') or '').strip()[:4000]
             anexos = anexos_validos(d.get('anexos'))
             if not texto and not anexos:
                 return self._json(400, {'erro': 'mensagem vazia'})
             g = gota(d.get('gota', 'gota'))
+            mb = re.fullmatch(BOTOES, texto.strip().lower())
+            if mb:
+                r_ = tratar_botao(g, mb.group(1), mb.group(2))
+                if isinstance(r_, dict):
+                    return self._json(200, r_)
+                if r_:   # "Editar": vira um pedido para a gota reescrever
+                    texto = r_
             if not gota_pronta(g):
                 if g['provedor'] == 'auto':
                     msg = ('Para eu conseguir responder, conecte uma conta de IA: toque na engrenagem ⚙️ aqui em cima '
@@ -1656,11 +2184,106 @@ class H(BaseHTTPRequestHandler):
                              'arquivos, e não fale de dados pessoais; para isso peça para desbloquear]\n' + texto)
                 texto = f'[Agora: {agora_texto()}]\n' + texto
                 t0 = time.time()
-                resp = (responder_claude(g, texto_com_anexos(texto, anexos)) if g['provedor'] == 'claude'
-                        else responder_codex(g, texto_com_anexos(texto, anexos)) if g['provedor'] == 'codex'
-                        else responder_api(g, texto, anexos))
+                try:
+                    resp = (responder_claude(g, texto_com_anexos(texto, anexos)) if g['provedor'] == 'claude'
+                            else responder_codex(g, texto_com_anexos(texto, anexos)) if g['provedor'] == 'codex'
+                            else responder_api(g, texto, anexos))
+                except Parado:
+                    log(f'parado {g["id"]} {time.time()-t0:.1f}s')
+                    return self._json(200, {'resposta': RESPOSTA_PARADO, 'parado': True})
                 log(f'ok {g["id"]} {time.time()-t0:.1f}s')
                 return self._json(200, {'resposta': resp})
+        self._json(404, {'erro': 'não encontrado'})
+
+    def rota_integracoes(self, p, d):
+        """Painel de Integrações do app (servidores MCP)."""
+        if I is None:
+            return self._json(200, {'erro': 'As integrações não estão disponíveis nesta versão do cérebro.'})
+        if p == '/integracoes':
+            # só gotas que usam ferramentas (Claude, Codex ou Automática); as de API não têm acesso a ferramentas
+            gs = [{'id': x['id'], 'nome': x['nome'], 'cor': x.get('cor', 'azul')} for x in gotas()
+                  if x.get('provedor') in ('auto', 'claude', 'codex')]
+            return self._json(200, {'conectadas': I.listar(), 'destaques': I.destaques(), 'gotas': gs})
+        if p == '/integracoes/buscar':
+            try:
+                return self._json(200, {'itens': I.buscar(d.get('q', ''))})
+            except Exception as ex:
+                return self._json(200, {'itens': [], 'erro': f'catálogo indisponível: {str(ex)[:120]}'})
+        if p == '/integracoes/detalhe':
+            try:
+                return self._json(200, I.detalhe(d.get('registro', '')))
+            except Exception as ex:
+                return self._json(200, {'erro': str(ex)[:200]})
+        if p == '/integracoes/conectar':
+            try:
+                r_ = I.conectar(d.get('registro'), d.get('valores'), d.get('gotas'), d.get('custom'))
+                x_ = I.pegar(r_['id'])
+                log(f'integração adicionada: {x_["nome"] if x_ else r_["id"]}')
+                return self._json(200, r_)
+            except Exception as ex:
+                log(f'integração conectar: {ex}')
+                return self._json(200, {'erro': str(ex)[:200]})
+        if p == '/integracoes/status':
+            x_ = I.pegar(d.get('id', ''))
+            return self._json(200, {'estado': x_['estado'], 'erro': x_.get('erro', ''), 'ferramentas': x_.get('n_ferramentas', 0)}
+                              if x_ else {'estado': 'removida', 'erro': '', 'ferramentas': 0})
+        if p == '/integracoes/permissao':
+            try:
+                I.permissao(d.get('id', ''), d.get('gota', ''), d.get('modo', 'nao'))
+                return self._json(200, {'ok': True})
+            except Exception as ex:
+                return self._json(200, {'erro': str(ex)[:200]})
+        if p == '/integracoes/icone':   # logotipo do app (PNG em base64; vazio se não houver)
+            try:
+                return self._json(200, {'png_base64': I.icone_base64(d.get('registro', ''), d.get('id', ''))})
+            except Exception as ex:
+                return self._json(200, {'png_base64': '', 'erro': str(ex)[:120]})
+        if p == '/integracoes/testar':
+            return self._json(200, I.testar(d.get('id', '')))
+        if p == '/integracoes/relogar':
+            try:
+                return self._json(200, {'abrir': I.relogar(d.get('id', ''))})
+            except Exception as ex:
+                return self._json(200, {'erro': str(ex)[:200]})
+        if p == '/integracoes/remover':
+            x_ = I.pegar(d.get('id', ''))
+            I.remover(d.get('id', ''))
+            if x_:
+                log(f'integração removida: {x_["nome"]}')
+            return self._json(200, {'ok': True})
+        self._json(404, {'erro': 'não encontrado'})
+
+    def rota_email(self, p, d):
+        """Tela de E-mail do app: e-mails vindos das notificações do app do celular e contas por senha de app."""
+        if E is None:
+            return self._json(200, {'erro': 'O e-mail não está disponível nesta versão do cérebro.'})
+        try:
+            if p == '/email':
+                return self._json(200, {'contas': E.listar(), 'provedores': E.provedores_app(), 'recebidos': E.R.status()})
+            if p == '/email/notificacao':   # o app repassa as notificações dos apps de e-mail (Mãos da Gota)
+                n = E.R.guardar(d.get('itens') if isinstance(d.get('itens'), list) else [])
+                return self._json(200, {'ok': True, 'novos': n})
+            if p == '/email/recebidos/apagar':
+                E.R.apagar_tudo()
+                log('e-mail: histórico das notificações apagado')
+                return self._json(200, {'ok': True})
+            if p == '/email/adicionar':
+                r_ = E.adicionar(d)
+                log(f'e-mail conectado: conta {r_["conta"]["id"]} ({r_["conta"]["provedor"]}, {r_["conta"]["modo"]})')
+                return self._json(200, r_)
+            if p == '/email/remover':
+                E.remover(str(d.get('id', '')))
+                log(f'e-mail removido: conta {d.get("id")}')
+                return self._json(200, {'ok': True})
+            if p == '/email/modo':
+                return self._json(200, {'conta': E.mudar_modo(str(d.get('id', '')), d.get('modo', ''))})
+            if p == '/email/testar':
+                return self._json(200, {'ok': E.testar(str(d.get('id', '')))})
+        except E.Erro as ex:
+            return self._json(200, {'erro': str(ex)})
+        except Exception as ex:
+            log(f'erro {p}: {type(ex).__name__}')
+            return self._json(200, {'erro': f'Algo deu errado: {str(ex)[:160]}'})
         self._json(404, {'erro': 'não encontrado'})
 
     def log_message(self, *a):
@@ -1721,6 +2344,13 @@ def escrever_unico(pedido, campo, modo):
     return t
 
 
+def token_hook():
+    try:
+        return open(f'{PASTA}/token-hook').read().strip()
+    except Exception:
+        return ''
+
+
 def configurar_ganchos():
     """Liga o Claude Code à Gota: mostra o que ele está fazendo e pede aprovação pelo cartão laranja."""
     th = f'{PASTA}/token-hook'
@@ -1753,6 +2383,14 @@ if __name__ == '__main__':
         log(f'maos: {ex}')
     gotas()
     pilulas()
+    if I is not None:
+        try:
+            I.carregar_cache()
+            I.escrever_configs()
+        except Exception as ex:
+            log(f'integrações: {ex}')
+    else:
+        log(f'integrações indisponíveis: {_erro_integracoes}')
     threading.Thread(target=agendador, daemon=True).start()
     log('servidor iniciado')
     ThreadingHTTPServer(('127.0.0.1', PORTA), H).serve_forever()

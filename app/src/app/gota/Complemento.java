@@ -47,7 +47,11 @@ public class Complemento extends BroadcastReceiver {
         registrar(c, "status " + st + " " + msg);
         if (st == PackageInstaller.STATUS_SUCCESS) {
             android.widget.Toast.makeText(c, "Mãos da Gota instaladas! Volte à Gota para ligar.", android.widget.Toast.LENGTH_LONG).show();
-            c.startActivity(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("maos", true));
+            if (Cerebro.prefs(c).getBoolean("maos_volta_email", false)) {   // instalou pela tela de E-mail: volta para ela
+                Cerebro.prefs(c).edit().remove("maos_volta_email").apply();
+                c.startActivity(new Intent(c, EmailActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            } else
+                c.startActivity(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("maos", true));
         }
         if (st == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             Intent conf = i.getParcelableExtra(Intent.EXTRA_INTENT, Intent.class);

@@ -24,7 +24,12 @@ public class Ponte extends ContentProvider {
         if (x == null) x = new Bundle();
         Maos m = Maos.instancia;
         if (metodo.equals("config")) {
-            Protecao.prefs(getContext()).edit().putBoolean("bancos", x.getBoolean("bancos", true)).putInt("minutos", x.getInt("minutos", 5)).apply();
+            android.content.SharedPreferences.Editor e = Protecao.prefs(getContext()).edit()
+                    .putBoolean("bancos", x.getBoolean("bancos", true)).putInt("minutos", x.getInt("minutos", 5));
+            if (x.containsKey("email")) e.putBoolean("email", x.getBoolean("email", true));   // e-mails pelo app do celular
+            java.util.ArrayList<String> apps = x.getStringArrayList("email_apps");
+            if (apps != null) e.putStringSet("email_apps", new java.util.HashSet<>(apps));
+            e.apply();
             b.putString("ok", "ok");
             return b;
         }
@@ -37,7 +42,7 @@ public class Ponte extends ContentProvider {
         if (metodo.equals("status")) {
             b.putBoolean("acessibilidade", m != null);
             b.putBoolean("notificacoes", av != null);
-            b.putInt("versao", 6);
+            b.putInt("versao", 7);
             return b;
         }
         Maos.usado();   // pedido de verdade (status e config não contam como uso)

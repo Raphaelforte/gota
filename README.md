@@ -23,12 +23,19 @@ Não é preciso Termux, root nem nenhum comando.
   ler e responder notificações). Antes de enviar, pagar, comprar, apagar ou mudar uma configuração aparece um cartão
   pedindo a sua permissão, e tocar na gota para tudo na hora. A trava fica no próprio complemento, não na IA.
   Ficam **desligadas por padrão** (veja [Apps de banco](#apps-de-banco)).
+- **⏹ Parar e corrigir no meio da resposta:** enquanto ela pensa aparece o botão **Parar**. Se você mandar outra
+  mensagem com ela ocupada, escolha **✎ Corrigir agora** (ela para e segue a mesma conversa já com a correção) ou **Esperar**.
+- **🔌 Integrações:** conecte a Gota a outros serviços (Notion, Canva, Stripe, Mercado Pago e dezenas de outros, só os oficiais) e escolha,
+  gota por gota, se ela pode usar cada um. Veja [Integrações](#integrações).
 - **Lembretes e rotinas:** "me lembra do remédio todo dia às 8", "toda sexta me manda um resumo dos e-mails".
 - **🔎 O que é isso?** Um toque e a Gota explica a tela (boleto, contrato, mensagem estranha) e avisa quando parece **golpe**.
 - **📬 O que perdi?** e **✍️ Responder:** resumo das conversas e respostas sugeridas no seu jeito de escrever (você aprova cada uma).
 - **📷 Câmera:** aponte para uma bula, conta, placa ou documento e pergunte.
 - **Planilhas e PDFs** feitos pela Gota, com botão para abrir ou compartilhar.
-- **Agenda e contatos** do próprio celular (inclui a agenda do Google), sem login extra.
+- **✉️ E-mail pelo app do seu celular**, sem senha: a Gota acompanha os e-mails que chegam (Gmail, Outlook, Samsung Email…)
+  e, para responder, abre o seu app já preenchido. Para ler a caixa inteira, conecte uma conta com senha de app. Veja [E-mail](#e-mail).
+- **Agenda e contatos** do próprio celular (a mesma agenda do seu app de Agenda, inclui a do Google), sem login extra. A Gota consulta e também marca,
+  muda ou apaga compromissos, sempre depois do seu toque em **Salvar na agenda** / **Alterar** / **Apagar**.
 - **Modo simples:** letra grande, respostas em voz e passo a passo, para quem tem pouca familiaridade com celular.
 - **Gota proativa (opcional):** avisa antes dos compromissos e oferece "Copiar" quando chega um código de verificação.
 - **Celular bloqueado e botão lateral:** "Falar com a Gota" pelo botão rápido, pelo botão lateral da Samsung ou pelo ícone, no modo seguro.
@@ -51,6 +58,58 @@ Por isso as **Mãos da Gota ficam desligadas por padrão** e só ficam ligadas e
 - **Se a Gota for desinstalada,** as Mãos se desligam e oferecem desinstalar também.
 
 A Gota sem as Mãos não interfere nos apps de banco.
+
+## Integrações
+
+Em **Configurações › 🔌 Integrações** você conecta a Gota a outros apps e serviços. Elas usam o padrão aberto MCP
+(Model Context Protocol), e a lista vem do registro público do MCP.
+
+- **Seus logins e chaves ficam só no aparelho.** O login é feito no navegador, direto no site do serviço; a Gota guarda
+  o acesso num arquivo protegido no Linux dela, que **nunca** entra no backup nem no relatório de problemas.
+- **Só servidores oficiais.** O catálogo mostra apenas servidores publicados pela própria empresa do serviço (selo
+  **✓ oficial**, com o domínio conferido, ex.: `notion.com` para o Notion). Pontes feitas por terceiros não aparecem; para
+  algo que não está no catálogo, use **Conectar personalizada** (endereço ou comando, por sua conta).
+- **Login:** quase todos entram pelo login no navegador. Alguns serviços não liberam esse login para apps como a Gota:
+  o **GitHub** pede um token pessoal (a janela traz o link para criar), e os que não têm nenhum jeito aparecem como indisponíveis.
+- **Permissão por gota:** para cada integração e cada gota você escolhe
+  - **Não usa:** a gota nem vê a integração (é o padrão);
+  - **Só lê:** a gota só recebe as ferramentas de consulta (buscar, listar, ler); qualquer outra é bloqueada pelo cérebro da Gota;
+  - **Lê e age:** a gota também pode criar, mudar e apagar coisas no serviço.
+
+  A permissão é aplicada pelo cérebro da Gota, no meio do caminho entre a IA e o serviço, e não depende da IA obedecer.
+- Só as gotas do Claude, do ChatGPT e a Automática usam integrações. Remover uma integração apaga o login dela do aparelho.
+
+## E-mail
+
+Em **Configurações › Recursos extras › ✉️ E-mail** há dois jeitos (dá para usar os dois):
+
+**1. Usar o app de e-mail do celular (recomendado, sem senha).** As Mãos da Gota leem as notificações dos apps de e-mail
+(Gmail, Outlook, Samsung Email, Yahoo, Proton e qualquer app que abra links `mailto:`) e a Gota guarda no aparelho um
+histórico dos e-mails recebidos: remetente, assunto, o começo do texto, horário, app e conta (até 500 e-mails, por 30 dias,
+fora do backup). Basta instalar as Mãos e permitir a leitura de notificações; a acessibilidade das Mãos não precisa ficar ligada.
+- **Limitação:** a Gota só vê o que apareceu na notificação, e só do que chegou depois de ligado. E-mails antigos e o texto
+  completo continuam só no seu app (e nada chega se as notificações do app de e-mail estiverem desligadas).
+- **Responder e escrever:** a gota prepara o texto e aparecem os botões **Abrir no app de e-mail / Editar / Descartar**.
+  "Abrir no app de e-mail" abre o seu app (de preferência o mesmo em que o e-mail chegou) com destinatário, assunto
+  (Re: …) e texto preenchidos; quem toca em Enviar é você. A notificação quase nunca traz o endereço de quem mandou: a
+  gota procura nos contatos e, se não achar, você escolhe o destinatário no app.
+- A tela mostra se a leitura de notificações está ligada, quais apps de e-mail o celular tem, quantos e-mails estão
+  guardados, e tem a chave para parar de guardar e o botão para apagar o histórico.
+
+**2. Acesso completo (opcional): senha de app.** Conecte uma ou mais contas por IMAP/SMTP com uma **senha de app**
+(uma senha só para a Gota, criada no site do seu e-mail; a senha principal não é usada) para a Gota ler a caixa inteira.
+Não depende de aprovação do Google. A tela mostra o passo a passo e os links de cada provedor, e a Gota **testa o login
+antes de salvar**. No Outlook/Hotmail a Microsoft está exigindo login moderno em muitas contas e pode recusar a senha de
+app; nesse caso, use o jeito 1.
+
+- **Onde fica a senha:** só no aparelho, num arquivo protegido (modo 600) no Linux da Gota. **Nunca** vai no backup nem no
+  relatório. Para cortar o acesso, remova a conta na Gota e apague a senha de app no site do e-mail.
+- **Por conta você escolhe:** **Só ler** (resumir, buscar, abrir) ou **Ler e preparar envios**.
+- **Nada sai sem você:** responder, escrever, mover ou mandar para a lixeira só *preparam* o pedido; aparecem os botões
+  **Abrir no app de e-mail / Enviar pela Gota / Editar / Descartar** (ou **Mover / Apagar**) e só o seu toque executa.
+  "Enviar pela Gota" só aparece com a conta em **Ler e preparar envios**. A trava fica no cérebro da Gota.
+- No Gmail a busca usa a mesma sintaxe da caixa de pesquisa (`from:`, `has:attachment`…). Gmail e Outlook guardam
+  sozinhos a cópia em Enviados; nos outros a Gota guarda.
 
 ## Galaxy Watch
 
