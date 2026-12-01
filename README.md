@@ -124,6 +124,9 @@ Opcional. Em **Configurações › Conta Gota**, crie uma conta para usar a Gota
   (cifrados no aparelho; o servidor não consegue abrir). Logins de IA, integrações e e-mail não sincronizam.
 - **Rede de gotas:** veja as gotas de cada aparelho e peça algo a uma gota de outro aparelho; os pedidos também vão
   trancados com a frase.
+- **Gota na web:** em [getgota.com.br/conta/web](https://getgota.com.br/conta/web/) você conversa com as gotas dos
+  seus aparelhos pelo navegador, com a mesma conta e frase. A frase fica só no navegador. Pedido para um aparelho
+  desligado fica guardado até 7 dias e é feito quando ele ligar.
 - **São duas senhas:** a senha da conta (para entrar) e a frase de segurança (que tranca os dados). Esqueceu a senha?
   Use "Esqueci a senha" com o e-mail e a frase. Esqueceu a frase? Veja em qualquer aparelho que ainda está na conta, em
   "🔑 Ver minha frase de segurança". Sem nenhuma das duas, os dados da nuvem não podem ser recuperados.
@@ -140,6 +143,7 @@ privada do próprio app. Nele ficam o "cérebro" (`cerebro/servidor.py`), o Clau
 
 - `app/`: código do app Android (Java, sem bibliotecas externas).
 - `cerebro/`: o servidor que roda no Linux do app.
+- `conta/`: o servidor opcional da Conta Gota (sincronização, rede de gotas e a Gota na web).
 - `maos/`: o complemento opcional "Mãos da Gota" (acessibilidade), que vai dentro do APK e a Gota instala quando você pede.
 - `build.sh`: monta o APK (`RELEASE=1 ./build.sh` para a versão de publicar).
 - `scripts/publicar-atualizacao.sh`: gera o manifesto de atualização assinado.

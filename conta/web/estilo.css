@@ -1,0 +1,59 @@
+:root { --fundo:#0f111b; --cartao:#1a1e2c; --cartao2:#232840; --texto:#e6e9f2; --fraco:#9aa3b8; --roxo:#4f46e5; --verde:#86efac; --vermelho:#fca5a5; --amarelo:#fde68a; }
+* { box-sizing: border-box; }
+html, body { margin:0; height:100%; background:var(--fundo); color:var(--texto); font:15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+[hidden] { display:none !important; }
+button { font:inherit; cursor:pointer; }
+#topo { display:flex; align-items:center; gap:12px; padding:12px 18px; border-bottom:1px solid #222842; height:56px; }
+.marca { font-size:18px; margin-right:auto; } .marca span { color:var(--fraco); font-size:14px; }
+#quem { color:var(--fraco); font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.link { background:none; border:0; color:#93c5fd; padding:6px; }
+.icone { background:none; border:0; color:var(--texto); font-size:20px; padding:2px 8px; border-radius:8px; }
+.icone:hover { background:var(--cartao2); }
+.cartao { background:var(--cartao); border-radius:16px; padding:22px; }
+.estreito { max-width:420px; margin:6vh auto; }
+h1 { font-size:21px; margin:0 0 8px; }
+.fraco { color:var(--fraco); } .pequeno { font-size:13px; } .centro { text-align:center; }
+label { display:block; margin:12px 0 0; font-size:13px; color:var(--fraco); }
+input, textarea { width:100%; margin-top:5px; padding:11px 12px; border-radius:10px; border:1px solid #2c3352; background:#11141f; color:var(--texto); font:inherit; }
+input:focus, textarea:focus { outline:2px solid var(--roxo); border-color:transparent; }
+.principal { background:var(--roxo); color:#fff; border:0; border-radius:10px; padding:11px 18px; font-weight:600; }
+.principal:disabled { opacity:.6; cursor:default; }
+#form-entrar .principal { width:100%; margin-top:18px; }
+.aviso { color:var(--vermelho); } .aviso.bom { color:var(--verde); }
+#painel { display:flex; height:calc(100% - 56px); }
+#lista { width:300px; border-right:1px solid #222842; overflow-y:auto; padding:10px; flex-shrink:0; }
+.titulo-lista { display:flex; justify-content:space-between; align-items:center; color:var(--fraco); font-size:13px; padding:4px 6px 8px; }
+.aparelho { background:var(--cartao); border-radius:14px; padding:12px; margin-bottom:10px; }
+.aparelho .nome { font-weight:600; display:flex; align-items:center; gap:8px; }
+.ponto { width:9px; height:9px; border-radius:50%; background:#555c74; flex-shrink:0; } .ponto.on { background:var(--verde); }
+.aparelho .visto { font-size:12px; color:var(--fraco); margin:2px 0 8px; }
+.gota { display:flex; align-items:center; gap:9px; width:100%; text-align:left; background:var(--cartao2); color:var(--texto); border:1px solid transparent; border-radius:10px; padding:9px 10px; margin-top:6px; }
+.gota:hover { border-color:#3b4270; } .gota.ativa { border-color:var(--roxo); background:#262a52; }
+.bolinha { width:22px; height:22px; border-radius:50%; flex-shrink:0; display:grid; place-items:center; font-size:12px; }
+.gota small { color:var(--fraco); display:block; font-size:12px; }
+#chat { flex:1; display:flex; flex-direction:column; min-width:0; }
+#vazio { margin:auto; padding:20px; }
+#conversa { display:flex; flex-direction:column; height:100%; }
+#cab-chat { padding:12px 18px; border-bottom:1px solid #222842; }
+#nome-chat { font-weight:600; font-size:16px; }
+#mensagens { flex:1; overflow-y:auto; padding:16px 18px; display:flex; flex-direction:column; gap:10px; }
+.msg { max-width:min(680px, 88%); padding:10px 13px; border-radius:14px; white-space:pre-wrap; word-wrap:break-word; }
+.msg.eu { align-self:flex-end; background:var(--roxo); color:#fff; border-bottom-right-radius:4px; }
+.msg.dela { align-self:flex-start; background:var(--cartao); border-bottom-left-radius:4px; }
+.msg.erro { background:#3a1d24; color:var(--vermelho); }
+.msg .hora { display:block; font-size:11px; opacity:.7; margin-top:4px; }
+.estado { align-self:flex-end; font-size:12px; color:var(--fraco); margin-top:-6px; }
+.estado.espera { color:var(--amarelo); }
+#form-msg { display:flex; gap:10px; padding:12px 18px; border-top:1px solid #222842; align-items:flex-end; }
+#form-msg textarea { margin:0; resize:none; max-height:180px; }
+#carregando { position:fixed; inset:0; background:rgba(15,17,27,.86); display:grid; place-content:center; text-align:center; gap:10px; }
+.gota-pulsa { font-size:44px; animation:pulsa 1.2s ease-in-out infinite; }
+@keyframes pulsa { 50% { transform:scale(1.18); opacity:.7; } }
+@media (max-width: 720px) {
+  #lista { width:100%; border-right:0; }
+  #chat { display:none; }
+  body.vendo-chat #lista { display:none; }
+  body.vendo-chat #chat { display:flex; }
+  #quem { display:none; }
+  .estreito { margin:3vh 12px; }
+}

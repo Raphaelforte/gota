@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0f111b">
+<title>Gota na web</title>
+<link rel="stylesheet" href="estilo.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header id="topo">
+  <button id="voltar" class="icone" title="Voltar" hidden>‹</button>
+  <div class="marca">💧 <b>Gota</b> <span>na web</span></div>
+  <div id="quem"></div>
+  <button id="sair" class="link" hidden>Sair</button>
+</header>
+
+<main id="entrar" hidden>
+  <div class="cartao estreito">
+    <h1>Entrar na Conta Gota</h1>
+    <p class="fraco">Converse com as gotas dos seus aparelhos pelo navegador. Os pedidos vão trancados com a sua frase de segurança: ela fica só neste navegador e nunca é enviada.</p>
+    <form id="form-entrar" autocomplete="on">
+      <label>E-mail<input id="email" type="email" autocomplete="username" required></label>
+      <label>Senha da conta<input id="senha" type="password" autocomplete="current-password" required></label>
+      <label>Frase de segurança<input id="frase" type="password" autocomplete="off" required minlength="8"></label>
+      <button id="botao-entrar" class="principal" type="submit">Entrar</button>
+    </form>
+    <p id="aviso-entrar" class="aviso" hidden></p>
+    <p class="fraco pequeno">Ainda não tem conta? Crie no app da Gota, em Configurações › Conta Gota. Esqueceu a senha? Use "Esqueci a senha" no app.</p>
+  </div>
+</main>
+
+<main id="painel" hidden>
+  <aside id="lista">
+    <div class="titulo-lista">Seus aparelhos <button id="atualizar" class="icone" title="Atualizar">↻</button></div>
+    <div id="aparelhos"></div>
+  </aside>
+  <section id="chat">
+    <div id="vazio" class="fraco centro">Escolha uma gota ao lado para conversar.</div>
+    <div id="conversa" hidden>
+      <div id="cab-chat"><div id="nome-chat"></div><div id="estado-chat" class="fraco pequeno"></div></div>
+      <div id="mensagens"></div>
+      <form id="form-msg">
+        <textarea id="texto" rows="1" placeholder="Peça algo para a gota…" maxlength="8000"></textarea>
+        <button class="principal" type="submit">Enviar</button>
+      </form>
+    </div>
+  </section>
+</main>
+<div id="carregando" hidden><div class="gota-pulsa">💧</div><div id="carregando-texto"></div></div>
+</body>
+</html>
