@@ -2,7 +2,7 @@
 // Tudo o que vai para o servidor sai trancado com a frase (cripto.js); a frase fica só na memória desta aba.
 import * as C from './cripto.js';
 
-const API = location.pathname.replace(/\/web(\/.*)?$/, '');   // a página fica em <base>/web/
+const API = location.pathname.replace(/\/web(\/.*)?$/, '') || '/conta';   // /conta/web/ → /conta; getgota.com.br/web/ → /conta
 const $ = s => document.querySelector(s);
 const PRESENCA_MS = 60000, LISTA_MS = 30000, HIST_MAX = 400;
 
