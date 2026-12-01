@@ -1,6 +1,6 @@
 # Como a Gota trata os seus dados
 
-- **Tudo fica no seu aparelho.** A Gota instala um pequeno Linux dentro dela mesma, numa área privada que outros apps não acessam.
+- **Tudo fica no seu aparelho.** A Gota instala um pequeno Linux dentro dela mesma, numa área privada que outros apps não acessam. A única exceção é a Conta Gota, que é opcional e só guarda uma cópia **trancada** (veja abaixo).
 - **Suas conversas vão direto para a IA que você escolheu** (Anthropic/Claude, OpenAI/ChatGPT ou o provedor da sua chave), usando a **sua** conta e sujeitas aos termos dessa empresa. Quem faz a Gota não recebe nem guarda as suas conversas.
 - **Logins e chaves de API** ficam só no aparelho, em arquivos protegidos, e **nunca** entram no backup.
 - **Apps instalados:** a Gota lê só o nome dos apps do seu aparelho para saber o que pode abrir por você (ex.: Uber, iFood). A lista fica no aparelho e vai apenas para a IA que você conectou.
@@ -17,6 +17,7 @@
 - **Print da tela:** só acontece quando você toca em 📸 Print, e o próprio Android pede a sua confirmação a cada vez.
 - **Arquivos** (Documentos, Downloads, fotos…): só são lidos quando você pede algo que precise deles.
 - **Atualizações:** a Gota consulta este repositório público para saber se há versão nova. Nenhum dado seu é enviado nessa consulta.
+- **Conta Gota (opcional):** serve para sincronizar aparelhos e para a rede de gotas. O servidor (getgota.com.br, mantido por quem faz a Gota) guarda só: o seu e-mail, a senha da conta como hash (scrypt), os nomes dos seus aparelhos, o pacote de sincronização **cifrado no aparelho** com a sua frase de segurança (AES-256-GCM), a lista de gotas e os pedidos entre aparelhos também cifrados com a frase (os pedidos são apagados ao serem entregues ou em 7 dias) e, para o "Esqueci a senha", um verificador derivado da frase (PBKDF2 e depois hash). **A frase de segurança nunca sai do aparelho**, então nem o servidor nem quem faz a Gota conseguem ler o conteúdo. Logins de IA, integrações e e-mail não vão para a conta. Em Conta Gota › Apagar conta, tudo isso é apagado do servidor na hora.
 - **Backup:** só é feito quando você pede, e vai para onde você escolher. Com senha, o arquivo fica cifrado (AES-256-GCM).
 - **Relatório de problemas:** só é enviado se você tocar em "Enviar relatório", e senhas, chaves e e-mails são apagados antes.
 - **Para apagar tudo,** desinstale a Gota: o Linux, as conversas e os logins vão embora junto.

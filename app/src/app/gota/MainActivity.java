@@ -84,6 +84,8 @@ public class MainActivity extends Activity {
             return;
         }
         FloatService.garantir(this);
+        Sincronia.talvezAutomatico(this, true);   // Conta Gota: sincroniza ao abrir o app (só quando não há conflito)
+        Sincronia.redeAoAbrir(this);   // rede de gotas: o cérebro vê e conversa com as gotas dos outros aparelhos
         if (Cerebro.prefs(this).getBoolean("maos_instalar", false) && getPackageManager().canRequestPackageInstalls()) {
             Cerebro.prefs(this).edit().remove("maos_instalar").apply();
             instalarMaos();
@@ -395,6 +397,25 @@ public class MainActivity extends Activity {
 
     // ----- aba Conexões: contas, provedores, uso, e-mail, agenda -----
     private void abaConexoes(LinearLayout corpo, Blocos b) {
+        // Conta Gota (sincronização entre aparelhos) no topo
+        android.content.SharedPreferences cg = Sincronia.prefs(this);
+        boolean logado = Sincronia.logado(this);
+        String estado = !logado ? "entrar" : cg.getBoolean("conflito", false) || !Sincronia.temFrase(this) ? "⚠️ ver" : "✓ " + cg.getString("email", "");
+        LinearLayout conta = new LinearLayout(this);
+        conta.setOrientation(LinearLayout.VERTICAL);
+        conta.setBackground(fundo(CARTAO, 14));
+        conta.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout lc = new LinearLayout(this);
+        lc.setGravity(Gravity.CENTER_VERTICAL);
+        lc.addView(texto("☁️ Conta Gota", 16, true, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1));
+        lc.addView(texto(estado, 13, true, logado && estado.startsWith("✓") ? 0xFF6EE7B7 : 0xFF93C5FD));
+        conta.addView(lc);
+        conta.addView(texto("Suas gotas, atalhos, preferências, conversas e memória iguais em todos os seus aparelhos, trancados com uma frase que só você sabe.", 13, false, TEXTO_2));
+        conta.setOnClickListener(v -> startActivity(new Intent(this, ContaActivity.class)));
+        LinearLayout.LayoutParams lpc = new LinearLayout.LayoutParams(-1, -2);
+        lpc.topMargin = dp(16);
+        corpo.addView(conta, lpc);
+
         corpo.addView(titulo("Contas"));
         b.ctas = caixa();
         corpo.addView(b.ctas);
@@ -1179,7 +1200,16 @@ public class MainActivity extends Activity {
             rede.submit(() -> { try { Cerebro.chamar(this, "/config", new JSONObject().put("nome", n), 15000, null); } catch (Exception ignored) {} });
             montar();
         }));
-        lista.addView(botao("Já uso a Gota em outro aparelho: restaurar backup", false, this::escolherBackup));
+        lista.addView(botao("☁️ Já uso a Gota: entrar na Conta Gota", false, () -> {
+            // traz gotas, atalhos, conversas e memória da nuvem; o apelido vem junto
+            Cerebro.prefs(this).edit().putBoolean("bemvindo", true).apply();
+            startActivity(new Intent(this, ContaActivity.class));
+        }));
+        TextView arq = texto("Tenho um arquivo de backup (.gota)", 13, false, 0xFF93C5FD);
+        arq.setGravity(Gravity.CENTER);
+        arq.setPadding(0, dp(10), 0, dp(4));
+        arq.setOnClickListener(v -> escolherBackup());
+        lista.addView(arq);
     }
 
     private void passoConta() {

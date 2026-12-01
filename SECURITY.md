@@ -20,4 +20,7 @@ Respondemos assim que possível e avisamos quando a correção for publicada.
   passam pelo cérebro da Gota, que põe o login e aplica a permissão de cada gota (Não usa / Só lê / Lê e age). No modo
   "Só lê", ferramentas que alteram dados nem aparecem para a IA e as chamadas a elas são recusadas. Integrações "de terceiro"
   são sinalizadas no app porque não são publicadas pela empresa do serviço.
+- Conta Gota: o pacote de sincronização é cifrado no aparelho (AES-256-GCM) e a rede de gotas usa cifra de ponta a ponta
+  derivada da frase de segurança (PBKDF2-HMAC-SHA256, 200 mil iterações, com autenticação HMAC). A frase nunca sai do
+  aparelho; o servidor guarda só blobs cifrados, a senha como hash scrypt e limita tentativas de login e de recuperação.
 - ⏹ Parar encerra o processo da IA e todos os filhos dele (o grupo de processos inteiro), não só a resposta na tela.

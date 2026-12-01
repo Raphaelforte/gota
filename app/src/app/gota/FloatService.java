@@ -127,6 +127,7 @@ public class FloatService extends Service {
 
     /** Mantém o cérebro ligado (religa se cair) e procura atualizações a cada 6 horas. */
     private void cuidarDoCerebro() {
+        Sincronia.talvezAutomatico(this, false);   // Conta Gota: a cada 30 min enquanto o serviço roda
         new Thread(() -> {
             Linux.ligarCerebro(this);
             long ag = System.currentTimeMillis();

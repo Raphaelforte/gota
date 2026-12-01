@@ -33,42 +33,87 @@ final class Backup {
     private static final String[] DO_CEREBRO = {"gota/gotas.json", "gota/pilulas.json", "gota/config.json", "gota/agenda.json", "gota/caixa.json"};
     private static final String[] PREFS = {"apelido", "sons"};
 
-    static byte[] criar(Context c, String senha) throws Exception {
+    /** Recebe cada item do pacote (nome dentro do .gota e o conteúdo). */
+    private interface Item { void por(String nome, byte[] b) throws Exception; }
+
+    /** A lista única do que vai no pacote (menos o sobre.json): usada pelo backup e pelo hash da sincronização. */
+    private static void conteudo(Context c, Item saida) throws Exception {
+        File root = new File(Linux.raiz(c), "root");
+        for (String rel : DO_CEREBRO) adicionar(saida, "linux/" + rel, new File(root, rel));
+        // memória do Claude Code (notas que ele guarda sobre a pessoa); nada de credenciais
+        File proj = new File(root, ".claude/projects");
+        File[] ps = proj.listFiles();
+        if (ps != null) for (File p : ps) {
+            File mem = new File(p, "memory");
+            File[] ms = mem.listFiles();
+            if (ms != null) for (File m : ms) if (m.isFile()) adicionar(saida, "linux/.claude/projects/" + p.getName() + "/memory/" + m.getName(), m);
+        }
+        adicionar(saida, "linux/.claude/CLAUDE.md", new File(root, ".claude/CLAUDE.md"));
+        // conversas de cada gota
+        File[] hs = c.getFilesDir().listFiles((d, n) -> n.startsWith("historico-") && n.endsWith(".json"));
+        if (hs != null) for (File h : hs) adicionar(saida, "app/" + h.getName(), h);
+        JSONObject pr = new JSONObject();
+        for (String k : PREFS) if (Cerebro.prefs(c).contains(k)) pr.put(k, Cerebro.prefs(c).getAll().get(k));
+        saida.por("app/prefs.json", pr.toString().getBytes(StandardCharsets.UTF_8));
+    }
+
+    static byte[] criar(Context c, String senha) throws Exception { return criar(c, senha, null); }
+
+    /**
+     * Cria o pacote. Se {@code hash} não for nulo, hash[0] recebe o hash estável do conteúdo que foi junto
+     * (o mesmo de {@link #hashConteudo}), sem o sobre.json (que tem data) e antes da criptografia (que tem sal/IV aleatórios).
+     */
+    static byte[] criar(Context c, String senha, String[] hash) throws Exception {
         ByteArrayOutputStream bruto = new ByteArrayOutputStream();
+        java.util.TreeMap<String, byte[]> itens = new java.util.TreeMap<>();
         try (ZipOutputStream z = new ZipOutputStream(bruto)) {
-            File root = new File(Linux.raiz(c), "root");
-            for (String rel : DO_CEREBRO) adicionar(z, "linux/" + rel, new File(root, rel));
-            // memória do Claude Code (notas que ele guarda sobre a pessoa); nada de credenciais
-            File proj = new File(root, ".claude/projects");
-            File[] ps = proj.listFiles();
-            if (ps != null) for (File p : ps) {
-                File mem = new File(p, "memory");
-                File[] ms = mem.listFiles();
-                if (ms != null) for (File m : ms) if (m.isFile()) adicionar(z, "linux/.claude/projects/" + p.getName() + "/memory/" + m.getName(), m);
-            }
-            adicionar(z, "linux/.claude/CLAUDE.md", new File(root, ".claude/CLAUDE.md"));
-            // conversas de cada gota
-            File[] hs = c.getFilesDir().listFiles((d, n) -> n.startsWith("historico-") && n.endsWith(".json"));
-            if (hs != null) for (File h : hs) adicionar(z, "app/" + h.getName(), h);
-            JSONObject pr = new JSONObject();
-            for (String k : PREFS) if (Cerebro.prefs(c).contains(k)) pr.put(k, Cerebro.prefs(c).getAll().get(k));
-            z.putNextEntry(new ZipEntry("app/prefs.json"));
-            z.write(pr.toString().getBytes(StandardCharsets.UTF_8));
-            z.closeEntry();
+            conteudo(c, (nome, b) -> {
+                z.putNextEntry(new ZipEntry(nome));
+                z.write(b);
+                z.closeEntry();
+                if (hash != null) itens.put(nome, b);
+            });
             z.putNextEntry(new ZipEntry("sobre.json"));
             z.write(new JSONObject().put("versao", 1).put("criado", System.currentTimeMillis())
                     .put("aparelho", android.os.Build.MODEL).toString().getBytes(StandardCharsets.UTF_8));
             z.closeEntry();
         }
+        if (hash != null) hash[0] = resumo(itens);
         byte[] zip = bruto.toByteArray();
         return senha == null || senha.isEmpty() ? zip : cifrar(zip, senha);
     }
 
-    private static void adicionar(ZipOutputStream z, String nome, File f) throws Exception {
+    /** SHA-256 do conteúdo atual (mesma lista do pacote, em ordem de nome): só muda quando algo sincronizável muda. */
+    static String hashConteudo(Context c) throws Exception {
+        java.util.TreeMap<String, byte[]> itens = new java.util.TreeMap<>();
+        conteudo(c, itens::put);
+        return resumo(itens);
+    }
+
+    private static String resumo(java.util.TreeMap<String, byte[]> itens) throws Exception {
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+        for (java.util.Map.Entry<String, byte[]> e : itens.entrySet()) {
+            md.update(e.getKey().getBytes(StandardCharsets.UTF_8));
+            md.update((byte) 0);
+            md.update(Long.toString(e.getValue().length).getBytes(StandardCharsets.US_ASCII));
+            md.update((byte) 0);
+            md.update(e.getValue());
+        }
+        StringBuilder s = new StringBuilder();
+        for (byte b : md.digest()) s.append(String.format(java.util.Locale.ROOT, "%02x", b));
+        return s.toString();
+    }
+
+    private static void adicionar(Item saida, String nome, File f) throws Exception {
         if (!f.isFile()) return;
-        z.putNextEntry(new ZipEntry(nome));
-        z.write(Files.readAllBytes(f.toPath()));
-        z.closeEntry();
+        saida.por(nome, Files.readAllBytes(f.toPath()));
+    }
+
+    /** Confere a senha de um pacote sem restaurar nada (lança SenhaErrada / PrecisaSenha). */
+    static void conferirSenha(byte[] dados, String senha) throws Exception {
+        if (!comecaCom(dados, MAGICO)) return;
+        if (senha == null || senha.isEmpty()) throw new PrecisaSenha();
+        decifrar(dados, senha);
     }
 
     /** Restaura por cima do que existe (logins e chaves do aparelho continuam como estão). */
@@ -102,7 +147,8 @@ final class Backup {
                 if (!can.startsWith(cRoot) && !can.startsWith(cApp)) continue;   // nada fora das pastas da Gota
                 if (can.contains("/contas") || can.endsWith("token") || can.endsWith("provedores.json") || can.contains(".credentials")
                         || can.endsWith("integracoes.json") || can.contains("/gota/mcp/")   // chaves das integrações também nunca
-                        || can.contains("/gota/email-") || can.endsWith("agenda-pendentes.json")) continue;   // nem senhas de e-mail e pedidos pendentes
+                        || can.contains("/gota/email-") || can.endsWith("agenda-pendentes.json")   // nem senhas de e-mail e pedidos pendentes
+                        || can.contains("/gota/rede")) continue;   // nem a rede de gotas (token da conta e frase)
                 destino.getParentFile().mkdirs();
                 try (FileOutputStream o = new FileOutputStream(destino)) { o.write(b); }
             }

@@ -36,6 +36,13 @@ public class Teste extends BroadcastReceiver {
                 } else if (acao.equals("restaurar")) {
                     Backup.restaurar(c, Files.readAllBytes(new File(c.getCacheDir(), i.getStringExtra("arquivo")).toPath()), i.getStringExtra("senha"));
                     s.append("restaurado: ok\n");
+                } else if (acao.equals("conta_url")) {   // aponta a Conta Gota para um servidor de teste (vazio = padrão)
+                    String u = i.getStringExtra("url");
+                    if (u == null || u.isEmpty()) Sincronia.prefs(c).edit().remove("conta_url").commit();
+                    else Sincronia.prefs(c).edit().putString("conta_url", u).commit();
+                    s.append("conta_url=").append(Sincronia.url(c)).append('\n');
+                } else if (acao.equals("conta_hash")) {
+                    s.append("hash=").append(Backup.hashConteudo(c)).append(" de novo=").append(Backup.hashConteudo(c)).append('\n');
                 } else if (acao.equals("relatorio")) {
                     s.append(Relatorio.montar(c));
                 } else if (acao.equals("complemento")) {

@@ -117,6 +117,17 @@ Ligue "⌚ Conversar pelo relógio" nas Configurações da Gota. No relógio, to
 Se não aparecer, no app **Galaxy Wearable › Configurações do relógio › Notificações**: ligue a Gota nas notificações
 de apps e ligue "mostrar mesmo com o celular em uso".
 
+## Conta Gota e rede de gotas
+
+Opcional. Em **Configurações › Conta Gota**, crie uma conta para usar a Gota em mais de um aparelho:
+- **Sincronização:** gotas, atalhos, preferências, conversas e memória vão trancados com a sua **frase de segurança**
+  (cifrados no aparelho; o servidor não consegue abrir). Logins de IA, integrações e e-mail não sincronizam.
+- **Rede de gotas:** veja as gotas de cada aparelho e peça algo a uma gota de outro aparelho; os pedidos também vão
+  trancados com a frase.
+- **São duas senhas:** a senha da conta (para entrar) e a frase de segurança (que tranca os dados). Esqueceu a senha?
+  Use "Esqueci a senha" com o e-mail e a frase. Esqueceu a frase? Veja em qualquer aparelho que ainda está na conta, em
+  "🔑 Ver minha frase de segurança". Sem nenhuma das duas, os dados da nuvem não podem ser recuperados.
+
 ## Privacidade
 
 Tudo roda no seu aparelho, e as conversas vão direto para a IA da sua conta. Veja [PRIVACIDADE.md](PRIVACIDADE.md).

@@ -10,6 +10,11 @@ except Exception as _ex:   # sem o arquivo (atualização incompleta): o resto d
     I = None
     _erro_integracoes = str(_ex)
 try:
+    import rede as R   # Rede de gotas: gotas dos outros aparelhos da mesma Conta Gota (mensagens trancadas com a frase)
+except Exception as _ex:
+    R = None
+    _erro_rede = str(_ex)
+try:
     import email_contas as E   # E-mail: app do celular (notificações) e contas por IMAP/SMTP com senha de app
 except Exception as _ex:
     E = None
@@ -201,7 +206,10 @@ precisar; para .xlsx use python3 com openpyxl e para PDF use reportlab: se falta
 Resumo de conversas ("o que eu perdi?", "resume o grupo X"): use `maos notificacoes` para ver o que chegou e, se precisar
 de mais, `maos abrir` no app (ex.: com.whatsapp), abra a conversa e `maos ler`/`maos rolar`. Resuma por pessoa ou grupo,
 destaque perguntas e pedidos para a pessoa e não exponha detalhes sensíveis sem necessidade. Só leia o que ela pediu.
-Responder mensagens: escreva no jeito da pessoa (veja abaixo, se houver) e use `maos responder` (ela confirma na tela)."""
+Responder mensagens: escreva no jeito da pessoa (veja abaixo, se houver) e use `maos responder` (ela confirma na tela).
+Rede de gotas: quando a pessoa pedir algo para uma gota de OUTRO aparelho dela ("pergunta pra gota do tablet…"), use
+`gota rede` (lista aparelhos, gotas e quem está online) e `gota rede pedir "APARELHO" "GOTA" "pedido"` (espera a resposta).
+A outra gota não faz nada irreversível ou externo (enviar, pagar, apagar…) sem o "sim" da pessoa lá no aparelho dela."""
 
 EMAIL = """
 E-mail: use o comando de terminal `email` (rode `email ajuda`). Há dois jeitos e a pessoa pode ter os dois:
@@ -1488,11 +1496,45 @@ AJUDA = """Comandos do aparelho:
       (os três só PREPARAM: mostre o bloco devolvido; a pessoa confirma no botão)
   gota contatos NOME        telefone e e-mail dos contatos com esse nome
   gota lembretes            lembretes e rotinas marcados
+  gota rede                 aparelhos da Conta Gota, as gotas de cada um e quem está online
+  gota rede pedir "APARELHO" "GOTA" "pedido"
+                            pede algo para uma gota de outro aparelho e espera a resposta
 Para CRIAR lembrete ou rotina use o botão de ação lembrete (a pessoa toca para confirmar)."""
-CMDS = ('agenda', 'agendas', 'evento', 'evento-novo', 'evento-alterar', 'evento-apagar', 'contatos', 'lembretes')
+CMDS = ('agenda', 'agendas', 'evento', 'evento-novo', 'evento-alterar', 'evento-apagar', 'contatos', 'lembretes', 'rede')
 a = sys.argv[1:]
 if not a or a[0] not in CMDS:
     print(AJUDA); sys.exit(0 if not a or a[0] in ('ajuda', 'help') else 2)
+
+
+def chamar(rota, corpo, tempo=90):
+    tok = open('PASTA_GOTA/token-hook').read().strip()
+    req = urllib.request.Request('http://127.0.0.1:PORTA_GOTA' + rota, data=json.dumps(corpo).encode(),
+                                 headers={'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json',
+                                          'X-Gota': os.environ.get('GOTA_ID', '')})
+    return json.loads(urllib.request.urlopen(req, timeout=tempo).read())
+
+
+if a[0] == 'rede':
+    if len(a) == 1:
+        r = chamar('/rede', {})
+        if r.get('erro'):
+            print(r['erro']); sys.exit(1)
+        for ap in r.get('aparelhos', []):
+            on = 'online' if ap.get('online') else 'offline'
+            print(f"- {ap['nome']}{' (este aparelho)' if ap.get('este') else ''} [{on}{', ' + ap['app'] if ap.get('app') else ''}]")
+            for g in ap.get('gotas', []):
+                print(f"    • {g.get('nome')} (id {g.get('id')}{', ' + g['provedor'] if g.get('provedor') else ''})"
+                      + (f": {g['descricao'][:80]}" if g.get('descricao') else ''))
+            if not ap.get('gotas'):
+                print('    (sem gotas na rede: app antigo, desligado ou outra frase de segurança)')
+        sys.exit(0)
+    if len(a) >= 5 and a[1] == 'pedir':
+        r = chamar('/rede/pedir', {'aparelho': a[2], 'gota': a[3], 'texto': ' '.join(a[4:]), 'esperar': True, 'tempo': 100}, 130)
+        if r.get('erro'):
+            print(r['erro']); sys.exit(1)
+        print(r.get('resposta') or r.get('aviso') or r)
+        sys.exit(0)
+    print('Uso: gota rede   |   gota rede pedir "APARELHO" "GOTA" "pedido"'); sys.exit(2)
 c = {'acao': a[0].replace('-', '_')}
 if a[0] == 'agenda':
     c['dias'] = int(a[1]) if len(a) > 1 and a[1].isdigit() else 7
@@ -1769,6 +1811,130 @@ def agendador():
             log(f'agendador: {ex}')
 
 
+# ---------- rede de gotas (Conta Gota): ver e pedir coisas às gotas dos outros aparelhos ----------
+
+def _norm(t):
+    return R.normalizar(t) if R is not None else str(t or '').lower().strip()
+
+
+def gotas_rede():
+    """Gotas deste aparelho que aparecem para os outros (só as visíveis; nada de chaves nem contas)."""
+    l = []
+    for g in gotas():
+        if not g.get('visivel', True):
+            continue
+        x = {'id': g['id'], 'nome': g['nome'], 'cor': g.get('cor', 'azul'), 'provedor': g.get('provedor', '')}
+        if g.get('persona'):
+            x['descricao'] = g['persona'][:160]
+        l.append(x)
+    return l
+
+
+def gota_principal():
+    l = gotas()
+    return next((x for x in l if x.get('visivel', True)), l[0])
+
+
+def achar_gota_local(q):
+    q0, qn = str(q or '').strip(), _norm(q)
+    l = gotas()
+    return (next((x for x in l if x['id'] == q0), None) or next((x for x in l if _norm(x['nome']) == qn), None)
+            or (next((x for x in l if _norm(x['nome']).startswith(qn)), None) if qn else None) or gota_principal())
+
+
+def executar_pedido_rede(m):
+    """Um pedido chegou de outro aparelho: roda na gota pedida como uma rotina e avisa a pessoa no chat desta gota."""
+    g0 = achar_gota_local(m.get('para_gota'))
+    gid = g0['id']
+    de_ap = str(m.get('de_nome') or 'outro aparelho')[:60]
+    de_g = str(m.get('de_gota_nome') or m.get('de_gota') or 'uma gota')[:40]
+    texto = str(m.get('texto') or '').strip()[:4000]
+    log(f'rede: pedido de {de_ap}/{de_g} para {gid}')
+    if not gota_pronta(g0):
+        resp = f'A gota {g0["nome"]} do aparelho de lá não tem uma conta de IA conectada, então não conseguiu responder.'
+        publicar_mensagem(gid, f'📨 Pedido da gota {de_g} do aparelho {de_ap}:\n{texto}\n\n(Não respondi: conecte uma conta de IA.)', 'Rede de gotas')
+        return resp
+    g = efetivo(g0)
+    publicar('trabalho', gota=gid, origem='rede', texto=f'Pedido do aparelho {de_ap}…')
+    pedido = (f'[Agora: {agora_texto()}]\n[pedido da gota {de_g} do aparelho {de_ap}] Outra gota da mesma pessoa, em outro '
+              f'aparelho dela, pede o que está abaixo; a pessoa não está olhando este aparelho e a resposta volta para lá. '
+              f'Responda curto. Ler e consultar pode. Ação irreversível ou externa (enviar mensagem ou e-mail, publicar, pagar, '
+              f'comprar, apagar, mudar a agenda, mexer em arquivos dela…) NÃO faça: responda o que faria e diga que precisa do '
+              f'"sim" de {usuario()} aqui neste aparelho.]\n{texto}')
+    try:
+        with trava(g['id']):
+            resp = (responder_claude(g, pedido) if g['provedor'] == 'claude'
+                    else responder_codex(g, pedido) if g['provedor'] == 'codex' else responder_api(g, pedido))
+    except Parado:
+        resp = '(O pedido foi interrompido no aparelho de lá.)'
+    except Exception as ex:
+        log(f'rede: pedido erro: {ex}')
+        resp = f'(Não consegui fazer o pedido: {erro_amigavel(str(ex))})'
+    finally:
+        publicar('pronto', gota=gid, origem='rede', texto='')
+    publicar_mensagem(gid, f'📨 Pedido da gota {de_g} do aparelho {de_ap}:\n{texto}\n\nRespondi:\n{resp}', 'Rede de gotas')
+    return resp
+
+
+def resposta_rede_chegou(m, info):
+    """Resposta de um pedido que ninguém estava esperando (ex.: o aparelho estava offline): vai para o chat da gota que pediu."""
+    gid = info.get('de_gota') or ''
+    gid = gid if any(x['id'] == gid for x in gotas()) else gota_principal()['id']
+    quem = f'{info.get("para_gota") or "a gota"} no {m.get("de_nome") or info.get("para_nome") or "outro aparelho"}'
+    pedido = str(info.get('texto') or '')[:300]
+    icone = '⚠️' if m.get('tipo') == 'erro' else '📨'
+    publicar_mensagem(gid, f'{icone} Resposta de {quem}\n(você pediu: {pedido})\n\n{m.get("texto") or ""}', 'Rede de gotas')
+
+
+REDE = R.Rede(PASTA, executar=executar_pedido_rede, ao_responder=resposta_rede_chegou, gotas=gotas_rede, app='produto',
+              log=log) if R is not None else None
+
+
+def rede_lista():
+    if REDE is None:
+        return {'erro': 'A rede de gotas não está disponível nesta versão da Gota.', 'aparelhos': []}
+    est = REDE.estado()
+    if not est['configurada']:
+        return dict(est, aparelhos=[], erro='Entre na Conta Gota (no app, em Conta Gota) para ver as gotas dos seus outros aparelhos.')
+    try:
+        return dict(est, aparelhos=REDE.listar())
+    except Exception as ex:
+        return dict(REDE.estado(), aparelhos=[], erro=f'Não consegui ver a rede agora: {str(ex)[:160]}')
+
+
+def rede_pedir(d, de_gota=''):
+    if REDE is None or not REDE.estado()['configurada']:
+        return {'erro': 'A rede de gotas está desligada: entre na Conta Gota no app.'}
+    texto = str(d.get('texto') or '').strip()[:4000]
+    if not texto:
+        return {'erro': 'Diga o que pedir.'}
+    aps = REDE.listar()
+    ap = R.Rede.achar_aparelho(aps, str(d.get('aparelho') or ''))
+    if not ap:
+        return {'erro': 'Não achei esse aparelho na sua conta. Aparelhos: ' + ', '.join(a['nome'] for a in aps if not a['este'])}
+    if ap['este']:
+        return {'erro': 'Esse é este mesmo aparelho; fale direto com a gota aqui.'}
+    g = R.Rede.achar_gota(ap['gotas'], str(d.get('gota') or ''))
+    if not g and ap['gotas']:
+        return {'erro': f'Não achei essa gota no {ap["nome"]}. Gotas de lá: ' + ', '.join(x['nome'] for x in ap['gotas'])}
+    if not g:
+        g = {'id': str(d.get('gota') or ''), 'nome': str(d.get('gota') or 'principal')}   # ainda sem presença: vai para a pedida ou a principal
+    de = next((x for x in gotas() if x['id'] == de_gota), None)
+    esperar = bool(d.get('esperar'))
+    mid = REDE.enviar_pedido(ap['id'], g['id'], texto, de_gota=de['id'] if de else '', de_gota_nome=de['nome'] if de else 'app da Gota',
+                             para_nome=ap['nome'], para_gota_nome=g['nome'], esperar=esperar)
+    log(f'rede: pedido {mid[:8]} para {ap["id"]}/{g["id"]}')
+    base = {'id': mid, 'aparelho': ap['nome'], 'gota': g['nome'], 'online': ap['online']}
+    if not esperar:
+        return dict(base, pendente=True, aviso=f'Pedido enviado para {g["nome"]} no {ap["nome"]}; a resposta aparece no chat quando chegar.')
+    r = REDE.esperar_resposta(mid, max(5, min(float(d.get('tempo') or 240), 240)))
+    if r is None:
+        return dict(base, pendente=True, aviso=(f'{g["nome"]} no {ap["nome"]} ainda não respondeu'
+                                                + ('' if ap['online'] else ' (o aparelho está offline)')
+                                                + '. O pedido fica na fila e a resposta aparece no chat quando chegar.'))
+    return dict(base, resposta=r.get('texto') or '', erro_remoto=r.get('tipo') == 'erro')
+
+
 class H(BaseHTTPRequestHandler):
     def _json(self, code, obj):
         b = json.dumps(obj, ensure_ascii=False).encode()
@@ -1785,6 +1951,8 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/status':
             return self._json(200, {'ok': True})
+        if self.path == '/rede' and (self._ok() or self._ok_hook()):
+            return self._json(200, rede_lista())
         if self.path.startswith('/integracoes/retorno'):
             return self.retorno_oauth()
         if self.path.startswith('/mcp/'):
@@ -1932,6 +2100,18 @@ class H(BaseHTTPRequestHandler):
             except Exception as ex:
                 log(f'erro /maos: {ex}')
                 return self._json(200, {'erro': str(ex)[:200]})
+        if self.path in ('/rede', '/rede/pedir') and (self._ok_hook() or self._ok()):
+            n = int(self.headers.get('Content-Length') or 0)
+            try:
+                d = json.loads(self.rfile.read(n) or b'{}')
+                if self.path == '/rede':
+                    return self._json(200, rede_lista())
+                return self._json(200, rede_pedir(d, (self.headers.get('X-Gota') or '').strip() or str(d.get('de_gota') or '')))
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            except Exception as ex:
+                log(f'erro {self.path}: {ex}')
+                return self._json(200, {'erro': f'Não consegui falar com a rede: {str(ex)[:200]}'})
         if self.path in ('/hook', '/aprovar') and self._ok_hook():
             n = int(self.headers.get('Content-Length') or 0)
             try:
@@ -1964,6 +2144,22 @@ class H(BaseHTTPRequestHandler):
         if p == '/sair':   # o app pede para reiniciar (ex.: atualização do cérebro)
             log('saindo a pedido do app')
             threading.Timer(0.3, lambda: os._exit(0)).start()
+            return self._json(200, {'ok': True})
+        if p == '/rede/config':
+            if REDE is None:
+                return self._json(200, {'erro': 'rede indisponível: ' + _erro_rede[:150]})
+            try:
+                novo = REDE.configurar(d.get('url', ''), d.get('token', ''), d.get('conta', ''), d.get('aparelho', ''),
+                                       d.get('nome_aparelho', ''), d.get('frase', ''))
+            except ValueError as ex:
+                return self._json(400, {'erro': str(ex)})
+            if novo:
+                log('rede: configurada pelo app')
+            return self._json(200, dict(REDE.estado(), ok=True))
+        if p == '/rede/sair':
+            if REDE is not None:
+                REDE.sair()
+                log('rede: desligada (saiu da conta)')
             return self._json(200, {'ok': True})
         if p == '/gotas':
             return self._json(200, {'gotas': [dict(x, pronta=gota_pronta(x), efetivo=(efetivo(x) or {}).get('provedor', ''))
@@ -2089,6 +2285,8 @@ class H(BaseHTTPRequestHandler):
             else:
                 lista.append(novo)
             gravar_json(GOTAS, lista)
+            if REDE is not None:
+                REDE.atualizar_presenca()
             log(f'gota salva: {novo["id"]} ({novo["provedor"]} {novo["modelo"]})')
             return self._json(200, {'gota': novo})
         if p == '/gotas/apagar':
@@ -2096,6 +2294,8 @@ class H(BaseHTTPRequestHandler):
             if not lista:
                 return self._json(400, {'erro': 'Precisa sobrar pelo menos uma gota'})
             gravar_json(GOTAS, lista)
+            if REDE is not None:
+                REDE.atualizar_presenca()
             try: os.remove(f'{EST}/{d.get("id")}.json')
             except Exception: pass
             return self._json(200, {'ok': True})
@@ -2392,5 +2592,12 @@ if __name__ == '__main__':
     else:
         log(f'integrações indisponíveis: {_erro_integracoes}')
     threading.Thread(target=agendador, daemon=True).start()
+    if REDE is not None:
+        try:
+            REDE.carregar()   # já estava na Conta Gota: liga a rede sozinha
+        except Exception as ex:
+            log(f'rede: {ex}')
+    else:
+        log(f'rede indisponível: {_erro_rede}')
     log('servidor iniciado')
     ThreadingHTTPServer(('127.0.0.1', PORTA), H).serve_forever()

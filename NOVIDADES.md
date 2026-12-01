@@ -1,5 +1,15 @@
 # Novidades
 
+## 0.5.0 (01/12/2026)
+- **☁️ Conta Gota (opcional):** crie uma conta e use a Gota em mais de um aparelho. Gotas, atalhos, preferências,
+  conversas e memória vão para a nuvem **trancados com a sua frase de segurança** (o servidor não consegue abrir) e
+  aparecem no outro aparelho. Logins de IA, integrações e e-mail não sincronizam: entre de novo em cada aparelho.
+- **💧 Rede de gotas:** veja as gotas de todos os seus aparelhos na Conta Gota e peça algo a uma gota de outro aparelho
+  (ex.: do celular para a gota do tablet). Os pedidos e respostas também vão trancados com a frase.
+- **Boas-vindas:** novo botão "Já uso a Gota: entrar na Conta Gota" para quem está trocando de aparelho.
+- **Esqueci a senha:** com o e-mail e a frase de segurança dá para criar uma senha nova, sem depender de e-mail.
+- **🔑 Ver minha frase de segurança:** mostra a frase guardada no aparelho depois da sua digital/PIN (não sai em print).
+
 ## 0.4.7 (25/11/2026)
 - **🎙️ Microfone com animação:** ao tocar no microfone do chat, o botão fica vermelho e pulsa no ritmo da sua voz, e o
   texto aparece no campo enquanto você fala. Tocar de novo para de ouvir.
