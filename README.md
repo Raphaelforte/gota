@@ -124,7 +124,7 @@ Opcional. Em **Configurações › Conta Gota**, crie uma conta para usar a Gota
   (cifrados no aparelho; o servidor não consegue abrir). Logins de IA, integrações e e-mail não sincronizam.
 - **Rede de gotas:** veja as gotas de cada aparelho e peça algo a uma gota de outro aparelho; os pedidos também vão
   trancados com a frase.
-- **Gota na web:** em [getgota.com.br/conta/web](https://getgota.com.br/conta/web/) você conversa com as gotas dos
+- **Gota na web:** em [getgota.com.br/web](https://getgota.com.br/web/) você conversa com as gotas dos
   seus aparelhos pelo navegador, com a mesma conta e frase. A frase fica só no navegador. Pedido para um aparelho
   desligado fica guardado até 7 dias e é feito quando ele ligar.
 - **São duas senhas:** a senha da conta (para entrar) e a frase de segurança (que tranca os dados). Esqueceu a senha?
