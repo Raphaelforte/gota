@@ -429,6 +429,7 @@ class Rede:
                 if parar.is_set() or g != self._geracao:
                     return   # desligada no meio da espera: deixa as mensagens no servidor para a próxima vez
                 espera = 0
+                self.erro = ''   # voltou: não mostrar o erro velho (senão a lista de aparelhos some até reiniciar)
                 ok = []
                 for m in r.get('mensagens') or []:
                     ok.append(m.get('id'))

@@ -23,6 +23,19 @@ except Exception as _ex:
 PASTA = os.environ.get('GOTA_DIR') or os.path.expanduser('~/gota')
 PORTA = int(os.environ.get('GOTA_PORTA') or 8766)
 CASA = os.path.expanduser('~')
+PC = os.environ.get('GOTA_PLATAFORMA') == 'linux'   # Gota para computador (Linux): sem Android, janela própria em /app/
+APP_WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'app')   # janela do computador (index.html, app.js…)
+
+
+def pasta_documentos():
+    """Pasta Documentos da pessoa no computador (respeita o idioma do sistema: Documentos, Documents…)."""
+    try:
+        r = subprocess.run(['xdg-user-dir', 'DOCUMENTS'], capture_output=True, text=True, timeout=5).stdout.strip()
+        if r and r != CASA and os.path.isdir(r):
+            return r
+    except Exception:
+        pass
+    return next((f'{CASA}/{n}' for n in ('Documentos', 'Documents') if os.path.isdir(f'{CASA}/{n}')), f'{CASA}/Documentos')
 CONFIG = f'{PASTA}/config.json'
 os.makedirs(PASTA, exist_ok=True)
 GOTAS = f'{PASTA}/gotas.json'
@@ -71,6 +84,54 @@ Responda sempre em português do Brasil, curto e direto, como numa bolha de chat
 Você é o modelo {modelo} via {provedor}. Você NÃO tem acesso a arquivos, internet nem ferramentas;
 se pedirem algo que exija isso, diga que uma gota do Claude ou do Codex consegue fazer (as ações com botão abaixo você pode usar).
 Não invente fatos."""
+
+# ----- Gota para computador (Linux): os mesmos papéis, sem as partes do celular -----
+
+PERSONA_CLAUDE_PC = """Você aparece para {usuario} como "{nome}", uma gotinha assistente que fica numa janelinha na tela do computador.
+Você é o Claude Code rodando direto no computador Linux da pessoa (usuário {conta}, pasta pessoal {casa}), com terminal,
+internet e as ferramentas do Claude Code: pode ler e organizar os arquivos dela, abrir programas, instalar coisas e cuidar do
+computador. Use a sua memória do Claude Code para lembrar de preferências e fatos importantes sobre {usuario}.
+Como a resposta aparece numa bolha de chat: responda em português do Brasil, curto e direto (sem tabelas nem títulos; listas
+curtas quando ajudar). Antes de qualquer ação irreversível ou que saia do computador (apagar ou mover arquivos, enviar mensagens
+ou e-mails, publicar, comprar, instalar/desinstalar, mudar configurações) diga em uma frase o que vai fazer e espere o "sim" na
+próxima mensagem, exceto as ações com botão explicadas abaixo, em que o clique da pessoa já confirma. Ler e pesquisar não precisa
+de confirmação. Nunca mostre senhas ou chaves. Não invente fatos. Nunca peça a senha do computador no chat: se algo precisar de
+sudo, diga o comando exato para a pessoa rodar no Terminal."""
+
+PERSONA_CODEX_PC = """Você é "{nome}", uma gotinha assistente que fica numa janelinha na tela do computador Linux de {usuario}.
+Você roda como Codex (conta do ChatGPT da pessoa) direto no computador (usuário {conta}, pasta pessoal {casa}) e pode usar o terminal.
+Responda sempre em português do Brasil, curto e direto, como numa bolha de chat (sem tabelas nem títulos).
+Antes de qualquer ação irreversível ou que saia do computador (apagar arquivos, enviar mensagens, publicar, comprar, instalar,
+mudar configurações) diga em uma frase o que vai fazer e espere o "sim" na próxima mensagem, exceto as ações com botão
+explicadas abaixo. Ler e pesquisar não precisa de confirmação. Nunca mostre senhas ou chaves. Não invente fatos.
+Nunca peça a senha do computador no chat: se algo precisar de sudo, diga o comando para a pessoa rodar no Terminal."""
+
+PERSONA_API_PC = PERSONA_API.replace('na lateral da tela do celular/tablet', 'numa janelinha na tela do computador')
+
+ACOES_PC = """
+Você pode preparar ações no computador: elas viram botões e a pessoa clica para confirmar. Para isso, escreva no fim da resposta
+uma linha exatamente assim, com o JSON numa linha só:
+[[gota:{{"acao":"link","url":"https://www.google.com/maps/search/padaria"}}]]
+Ações e campos: link (url: abre no navegador), email (para, assunto, texto: abre o programa de e-mail já preenchido),
+whatsapp (texto; numero opcional com DDI e DDD só com dígitos: abre o WhatsApp Web), mapa (destino: abre o Google Maps),
+copiar (texto), arquivo (caminho de um arquivo do computador que você criou ou achou: o botão abre com o programa padrão),
+lembrete (texto; quando "AAAA-MM-DDTHH:MM"; repetir "nao", "diario", "dias_uteis", "semanal" ou "mensal"; tarefa opcional:
+um pedido que você mesma vai executar na hora marcada, ex.: "resumir meus e-mails não lidos").
+Lembretes e rotinas ("me lembra", "todo dia às 8", "toda sexta me manda…") viram sempre o botão lembrete; quando a pessoa
+perguntar quais lembretes tem ou pedir para apagar um, diga que estão na janela da Gota em ⚙️ › Lembretes.
+Nesses casos NÃO peça "sim": o clique no botão já é a confirmação. Antes da linha de ação, diga numa frase curta o que preparou.
+Pode haver mais de uma linha de ação. Nunca invente número de telefone ou e-mail. Ligar, SMS, alarme e apps de celular não
+existem no computador: se pedirem, diga que a gota do celular faz isso (veja Rede de gotas).
+Cada mensagem da pessoa começa com [Agora: dia e hora] para você saber a data; use isso e não repita na resposta."""
+
+FERRAMENTAS_PC = """
+Arquivos: planilhas, PDFs e documentos que você criar para a pessoa vão em {docs}/Gota (crie a pasta se precisar; para .xlsx
+use python3 com openpyxl e para PDF use reportlab; se faltar, instale com pip --user ou diga o comando apt para ela rodar).
+No fim, ofereça o botão arquivo com o caminho.
+Rede de gotas: quando a pessoa pedir algo para uma gota de OUTRO aparelho dela ("pede pra gota do celular…"), use o comando
+de terminal `gota rede` (lista aparelhos, gotas e quem está online) e `gota rede pedir "APARELHO" "GOTA" "pedido"` (espera a
+resposta). A outra gota não faz nada irreversível ou externo (enviar, pagar, apagar…) sem o "sim" da pessoa lá no aparelho dela.
+`gota lembretes` lista os lembretes e rotinas."""
 
 
 ACOES = """
@@ -137,10 +198,11 @@ def ler_json(p, padrao):
 
 
 def gravar_json(p, d, privado=False):
-    tmp = p + '.novo'
+    tmp = f'{p}.{os.getpid()}-{threading.get_ident()}.novo'   # um por thread: dois pedidos ao mesmo tempo não se atropelam
     if privado:
         os.umask(0o077)
-    json.dump(d, open(tmp, 'w'), ensure_ascii=False, indent=1)
+    with open(tmp, 'w') as f:
+        json.dump(d, f, ensure_ascii=False, indent=1)
     os.replace(tmp, p)
     if privado:
         os.chmod(p, 0o600)
@@ -269,6 +331,16 @@ def config_extra():
 def persona_de(g):
     extra = ('\nPersonalidade e foco definidos pela pessoa para você: ' + g['persona']) if g.get('persona') else ''
     ferr = g['provedor'] in ('claude', 'codex')
+    if PC:
+        extra = (ACOES_PC + SEMPRE + (FERRAMENTAS_PC.format(docs=pasta_documentos()) + integracoes_de(g['id']) if ferr else '')
+                 + config_extra() + extra)
+        k = dict(nome=g['nome'], usuario=usuario(), conta=os.environ.get('USER') or os.path.basename(CASA), casa=CASA)
+        if g['provedor'] == 'claude':
+            return PERSONA_CLAUDE_PC.format(**k) + extra
+        if g['provedor'] == 'codex':
+            return PERSONA_CODEX_PC.format(**k) + extra
+        return PERSONA_API_PC.format(usuario=usuario(), nome=g['nome'], modelo=g.get('modelo') or '?',
+                                     provedor=CATALOGO[g['provedor']]['nome']) + extra
     extra = (ACOES.format(apps=apps_texto()) + SEMPRE + (MAOS + FERRAMENTAS + (EMAIL if E is not None else '') + integracoes_de(g['id']) if ferr else '')
              + config_extra() + extra)
     if g['provedor'] == 'claude':
@@ -812,8 +884,8 @@ PILULAS = f'{PASTA}/pilulas.json'
 AGENDA = f'{PASTA}/agenda.json'
 WHISPER = f'{CASA}/whisper/whisper-cli'
 MODELO_WHISPER = f'{CASA}/whisper/modelo.bin'
-PASTA_REUNIOES_SD = '/sdcard/Documents/Reuniões'
-PASTA_GOTA_SD = '/sdcard/Documents/Gota'
+PASTA_REUNIOES_SD = f'{pasta_documentos()}/Reuniões' if PC else '/sdcard/Documents/Reuniões'
+PASTA_GOTA_SD = f'{pasta_documentos()}/Gota' if PC else '/sdcard/Documents/Gota'
 for _d in (RECEBIDOS, REUNIOES):
     os.makedirs(_d, mode=0o700, exist_ok=True)
 
@@ -832,8 +904,15 @@ def publicar(tipo, **k):
     return e
 
 
-def esperar_eventos(desde, espera):
+def esperar_eventos(desde, espera, espectador=False):
+    """espectador: a gotinha flutuante do computador só olha; não conta como "janela aberta" (avisos e aprovações)."""
+    if espectador:
+        return _esperar_eventos(desde, espera, lambda: None)
     _ultimo_poll[0] = time.time()
+    return _esperar_eventos(desde, espera, lambda: _ultimo_poll.__setitem__(0, time.time()))
+
+
+def _esperar_eventos(desde, espera, marcar):
     if desde < 0:   # app acabou de ligar: só o que está pendente
         with _ev:
             pend = [a['ev'] for a in _aprov.values() if a['resposta'] is None]
@@ -844,7 +923,7 @@ def esperar_eventos(desde, espera):
         while True:
             novos = [e for e in _eventos if e['seq'] > desde]
             if novos or time.time() >= fim:
-                _ultimo_poll[0] = time.time()
+                marcar()
                 return novos, _seq[0]
             _ev.wait(max(0.1, fim - time.time()))
 
@@ -866,6 +945,12 @@ def publicar_mensagem(gid, texto, titulo=''):
         e['pendente'] = (e.get('pendente') or [])[-4:] + [texto[:6000]]
         gravar_json(f'{EST}/{gid}.json', e)
     publicar('mensagem', **m)
+    if PC and time.time() - _ultimo_poll[0] > 60:   # janela da Gota fechada: avisa pela notificação do sistema
+        try:
+            subprocess.Popen(['notify-send', '-a', 'Gota', '-i', 'dialog-information', titulo or 'Gota', curto(texto, 200)],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
 
 
 def descrever(tool, inp):
@@ -1023,7 +1108,7 @@ sys.exit(0 if r.get('ok') else 1)
 
 
 def instalar_cli_maos():
-    clis = [('maos', MAOS_CLI), ('gota', GOTA_CLI)] + ([('email', EMAIL_CLI)] if E is not None else [])
+    clis = [('gota', GOTA_CLI)] if PC else [('maos', MAOS_CLI), ('gota', GOTA_CLI)] + ([('email', EMAIL_CLI)] if E is not None else [])
     for nome, fonte in clis:
         cam = f'{CASA}/.local/bin/{nome}'
         novo = (fonte.replace('PASTA_GOTA', PASTA).replace('PORTA_GOTA', str(PORTA))
@@ -1879,6 +1964,11 @@ def executar_pedido_rede(m):
 def resposta_rede_chegou(m, info):
     """Resposta de um pedido que ninguém estava esperando (ex.: o aparelho estava offline): vai para o chat da gota que pediu."""
     gid = info.get('de_gota') or ''
+    rem = next((x for x in remotas() if x['id'] == gid), None)
+    if rem:   # conversa direta com uma gota puxada de outro aparelho: a resposta entra no chat dela
+        icone = '⚠️ ' if m.get('tipo') == 'erro' else ''
+        publicar_mensagem(gid, icone + str(m.get('texto') or ''), 'Resposta que chegou depois')
+        return
     gid = gid if any(x['id'] == gid for x in gotas()) else gota_principal()['id']
     quem = f'{info.get("para_gota") or "a gota"} no {m.get("de_nome") or info.get("para_nome") or "outro aparelho"}'
     pedido = str(info.get('texto') or '')[:300]
@@ -1886,7 +1976,8 @@ def resposta_rede_chegou(m, info):
     publicar_mensagem(gid, f'{icone} Resposta de {quem}\n(você pediu: {pedido})\n\n{m.get("texto") or ""}', 'Rede de gotas')
 
 
-REDE = R.Rede(PASTA, executar=executar_pedido_rede, ao_responder=resposta_rede_chegou, gotas=gotas_rede, app='produto',
+REDE = R.Rede(PASTA, executar=executar_pedido_rede, ao_responder=resposta_rede_chegou, gotas=gotas_rede,
+              app='computador' if PC else 'produto',
               log=log) if R is not None else None
 
 
@@ -1935,6 +2026,171 @@ def rede_pedir(d, de_gota=''):
     return dict(base, resposta=r.get('texto') or '', erro_remoto=r.get('tipo') == 'erro')
 
 
+# ----- Gotas puxadas de outros aparelhos: aparecem aqui como gotas, mas quem responde é a gota de lá (pela rede) -----
+
+REMOTAS = f'{PASTA}/remotas.json'
+
+
+def remotas():
+    return ler_json(REMOTAS, [])
+
+
+def remotas_estado():
+    l = remotas()
+    aps, erro = {}, ''
+    if l and REDE is not None and REDE.estado()['configurada']:
+        try:
+            aps = {a['id']: a for a in REDE.listar()}
+        except Exception as ex:
+            erro = str(ex)[:160]
+    out = []
+    for r in l:
+        a = aps.get(r['aparelho'])
+        g = next((x for x in (a or {}).get('gotas', []) if x.get('id') == r['gota']), None)
+        out.append(dict(r, nome=(g or {}).get('nome') or r['nome'], cor=(g or {}).get('cor') or r['cor'],
+                        aparelho_nome=(a or {}).get('nome') or r['aparelho_nome'], online=bool(a and a.get('online')),
+                        sumiu=bool(aps) and not g))
+    return {'remotas': out, 'erro': erro}
+
+
+def remota_adicionar(d):
+    if REDE is None or not REDE.estado()['configurada']:
+        return {'erro': 'Entre na Conta Gota primeiro (Configurações › Conta Gota e rede).'}
+    a = next((x for x in REDE.listar() if x['id'] == d.get('aparelho') and not x['este']), None)
+    g = next((x for x in (a or {}).get('gotas', []) if x.get('id') == d.get('gota')), None)
+    if not g:
+        return {'erro': 'Não achei essa gota na rede agora.'}
+    rid = 'r-' + hashlib.sha1(f'{a["id"]}/{g["id"]}'.encode()).hexdigest()[:10]
+    with _trava_global:
+        l = [x for x in remotas() if x['id'] != rid]
+        l.append({'id': rid, 'aparelho': a['id'], 'gota': g['id'], 'nome': g.get('nome') or g['id'], 'cor': g.get('cor') or 'azul',
+                  'provedor': g.get('provedor', ''), 'aparelho_nome': a['nome']})
+        gravar_json(REMOTAS, l[-20:])
+    log(f'gota puxada: {g["id"]} de {a["nome"]}')
+    return {'ok': True, 'id': rid}
+
+
+def remota_remover(rid):
+    with _trava_global:
+        gravar_json(REMOTAS, [x for x in remotas() if x['id'] != rid])
+    try: os.remove(f'{EST}/{rid}.json')
+    except Exception: pass
+    return {'ok': True}
+
+
+def remota_chat(d):
+    r = next((x for x in remotas() if x['id'] == d.get('id')), None)
+    if not r:
+        return {'erro': 'Essa gota não está mais aqui.'}
+    if REDE is None or not REDE.estado()['configurada']:
+        return {'erro': 'A rede de gotas está desligada: entre na Conta Gota (Configurações › Conta Gota e rede).'}
+    texto = str(d.get('texto') or '').strip()[:3600]
+    if not texto:
+        return {'erro': 'mensagem vazia'}
+    onde = nome_pc() if PC else 'outro aparelho'
+    pedido = (f'[{usuario()} está conversando DIRETO com você, pela Gota do {onde}: ele puxou você para a tela de lá. '
+              f'Responda a ele normalmente, como numa conversa sua.]\n{texto}')
+    mid = REDE.enviar_pedido(r['aparelho'], r['gota'], pedido, de_gota=r['id'], de_gota_nome=f'{usuario()} (direto, pelo {onde})',
+                             para_nome=r['aparelho_nome'], para_gota_nome=r['nome'], esperar=True)
+    publicar('trabalho', gota=r['id'], origem='rede', texto=f'Enviado para o {r["aparelho_nome"]}…')
+    resp = REDE.esperar_resposta(mid, 240)
+    publicar('pronto', gota=r['id'], origem='rede', texto='')
+    if resp is None:
+        return {'resposta': f'⏳ O {r["aparelho_nome"]} ainda não respondeu. A mensagem fica na fila (até 7 dias) e a resposta '
+                            'aparece aqui quando chegar.', 'pendente': True}
+    return {'resposta': ('⚠️ ' if resp.get('tipo') == 'erro' else '') + (resp.get('texto') or '(sem resposta)')}
+
+
+# ----- Conta Gota no computador (no celular quem entra é o app; aqui é o próprio cérebro) -----
+
+CONTA_GOTA_URL = os.environ.get('GOTA_CONTA_URL') or 'https://getgota.com.br/conta'
+CONTA_PC = f'{PASTA}/conta-gota.json'
+
+
+def aparelho_pc():
+    """Id deste computador na Conta Gota (fixo; criado na primeira vez)."""
+    arq = f'{PASTA}/aparelho-id'
+    try:
+        v = open(arq).read().strip()
+    except Exception:
+        v = ''
+    if not re.fullmatch(r'pc-[a-f0-9]{16}', v):
+        v = 'pc-' + uuid.uuid4().hex[:16]
+        open(arq, 'w').write(v)
+    return v
+
+
+def nome_pc():
+    try:
+        n = subprocess.run(['hostnamectl', '--pretty'], capture_output=True, text=True, timeout=5).stdout.strip()
+    except Exception:
+        n = ''
+    return (n or os.uname().nodename or 'Computador')[:60]
+
+
+def conta_gota_entrar(d):
+    email = str(d.get('email') or '').strip().lower()
+    senha, frase = str(d.get('senha') or ''), str(d.get('frase') or '')
+    if not email or not senha:
+        return {'erro': 'Preencha o e-mail e a senha da Conta Gota.'}
+    if len(frase) < 8:
+        return {'erro': 'A frase de segurança tem pelo menos 8 caracteres (é a mesma do app no celular).'}
+    if REDE is None:
+        return {'erro': 'A rede de gotas não está disponível nesta versão.'}
+    ap, nome = aparelho_pc(), str(d.get('nome_aparelho') or '').strip()[:60] or nome_pc()
+    corpo = json.dumps({'email': email, 'senha': senha, 'aparelho': ap, 'nome_aparelho': nome}).encode()
+    rq = urllib.request.Request(CONTA_GOTA_URL + '/v1/entrar', data=corpo, method='POST',
+                                headers={'Content-Type': 'application/json', 'User-Agent': 'Gota-Computador/1'})
+    try:
+        with urllib.request.urlopen(rq, timeout=30) as r:
+            o = json.loads(r.read())
+    except urllib.error.HTTPError as ex:
+        try:
+            msg = json.loads(ex.read()).get('erro') or ''
+        except Exception:
+            msg = ''
+        return {'erro': (msg[:1].upper() + msg[1:]) if msg else f'A Conta Gota recusou ({ex.code}).'}
+    except Exception as ex:
+        return {'erro': f'Não consegui falar com a Conta Gota: {erro_amigavel(str(ex))}'}
+    try:
+        REDE.configurar(CONTA_GOTA_URL, o['token'], o.get('conta', ''), o.get('aparelho') or ap, nome, frase)
+        outros = [a for a in REDE.listar() if not a.get('este') and (a.get('na_rede') or a.get('trancado'))]
+    except Exception as ex:
+        REDE.sair()
+        return {'erro': f'Entrei na conta, mas não consegui ligar a rede: {str(ex)[:160]}'}
+    if outros and all(a.get('trancado') for a in outros):
+        REDE.sair()
+        return {'erro': 'Essa frase de segurança não abre as gotas dos seus outros aparelhos. Use a mesma frase do app.'}
+    gravar_json(CONTA_PC, {'email': email}, privado=True)
+    log('conta gota: entrou neste computador')
+    return {'ok': True, 'email': email, 'aparelhos': len(outros)}
+
+
+def conta_gota_estado():
+    est = REDE.estado() if REDE is not None else {'ligada': False, 'configurada': False}
+    return dict(est, email=ler_json(CONTA_PC, {}).get('email', '') if est.get('configurada') else '')
+
+
+def abrir_no_pc(d):
+    """Botões da janela do computador: abre um arquivo da pessoa ou um endereço com o programa padrão."""
+    alvo = str(d.get('caminho') or d.get('url') or '').strip()
+    if d.get('caminho'):
+        alvo = os.path.realpath(os.path.expanduser(alvo))
+        if not (alvo.startswith(CASA + os.sep) or alvo.startswith('/tmp/')) or not os.path.exists(alvo):
+            return {'erro': 'Arquivo não encontrado.'}
+    elif not re.match(r'(https?://|mailto:)', alvo):
+        return {'erro': 'Endereço inválido.'}
+    subprocess.Popen(['xdg-open', alvo], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    return {'ok': True}
+
+
+ARQ_APP = {'index.html': 'text/html; charset=utf-8', 'app.js': 'text/javascript; charset=utf-8',
+           'estilo.css': 'text/css; charset=utf-8', 'gota.svg': 'image/svg+xml', 'gota-desenho.js': 'text/javascript; charset=utf-8',
+           'gotinha.html': 'text/html; charset=utf-8', 'gotinha.js': 'text/javascript; charset=utf-8', 'gotinha.css': 'text/css; charset=utf-8'}
+CSP_APP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
+           "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+
+
 class H(BaseHTTPRequestHandler):
     def _json(self, code, obj):
         b = json.dumps(obj, ensure_ascii=False).encode()
@@ -1951,6 +2207,18 @@ class H(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == '/status':
             return self._json(200, {'ok': True})
+        if PC and self.path.split('?')[0] in ('/', '/app'):
+            self.send_response(302); self.send_header('Location', '/app/'); self.send_header('Content-Length', '0'); self.end_headers()
+            return
+        if PC and self.path.startswith('/app/'):
+            nome = self.path.split('?')[0][5:] or 'index.html'
+            if nome in ARQ_APP and os.path.isfile(f'{APP_WEB}/{nome}'):
+                b = open(f'{APP_WEB}/{nome}', 'rb').read()
+                self.send_response(200); self.send_header('Content-Type', ARQ_APP[nome])
+                self.send_header('Content-Security-Policy', CSP_APP); self.send_header('X-Content-Type-Options', 'nosniff')
+                self.send_header('Referrer-Policy', 'no-referrer'); self.send_header('Cache-Control', 'no-cache')
+                self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+                return
         if self.path == '/rede' and (self._ok() or self._ok_hook()):
             return self._json(200, rede_lista())
         if self.path.startswith('/integracoes/retorno'):
@@ -2141,6 +2409,31 @@ class H(BaseHTTPRequestHandler):
 
     def rota(self, d):
         p = self.path
+        if p == '/plataforma':
+            return self._json(200, {'plataforma': 'linux' if PC else 'android', 'versao': open(os.path.join(os.path.dirname(
+                os.path.abspath(__file__)), 'VERSAO')).read().strip() if os.path.exists(os.path.join(os.path.dirname(
+                os.path.abspath(__file__)), 'VERSAO')) else '', 'computador': nome_pc() if PC else ''})
+        if PC and p == '/contagota/entrar':
+            return self._json(200, conta_gota_entrar(d))
+        if PC and p == '/contagota/estado':
+            return self._json(200, conta_gota_estado())
+        if PC and p == '/contagota/sair':
+            if REDE is not None:
+                REDE.sair()
+            try: os.remove(CONTA_PC)
+            except Exception: pass
+            log('conta gota: saiu neste computador')
+            return self._json(200, {'ok': True})
+        if PC and p == '/abrir':
+            return self._json(200, abrir_no_pc(d))
+        if p == '/remotas':
+            return self._json(200, remotas_estado())
+        if p == '/remotas/adicionar':
+            return self._json(200, remota_adicionar(d))
+        if p == '/remotas/remover':
+            return self._json(200, remota_remover(str(d.get('id') or '')))
+        if p == '/remotas/chat':
+            return self._json(200, remota_chat(d))
         if p == '/sair':   # o app pede para reiniciar (ex.: atualização do cérebro)
             log('saindo a pedido do app')
             threading.Timer(0.3, lambda: os._exit(0)).start()
@@ -2197,7 +2490,7 @@ class H(BaseHTTPRequestHandler):
             remover_conta(d.get('id', ''))
             return self._json(200, {'ok': True})
         if p == '/eventos':
-            ev, seq = esperar_eventos(int(d.get('desde', -1)), min(float(d.get('esperar', 25)), 30))
+            ev, seq = esperar_eventos(int(d.get('desde', -1)), min(float(d.get('esperar', 25)), 30), bool(d.get('espectador')))
             return self._json(200, {'eventos': ev, 'seq': seq})
         if p == '/caixa/lida':
             with _trava_global:
@@ -2366,6 +2659,9 @@ class H(BaseHTTPRequestHandler):
                 else:
                     msg = (f'Esta gota usa o {CATALOGO[g["provedor"]]["nome"].split(" (")[0]}, que precisa de uma chave: '
                            'toque na engrenagem ⚙️ e cole a chave em Provedores.')
+                if PC:
+                    msg = msg.replace('toque na engrenagem ⚙️ aqui em cima', 'clique em ⚙️ Configurações (embaixo, à esquerda)') \
+                             .replace('toque na engrenagem ⚙️', 'clique em ⚙️ Configurações').replace('depois em Conectar', 'depois em Contas de IA › Conectar').replace('em Provedores', 'em Contas de IA')
                 return self._json(200, {'resposta': msg})
             g = efetivo(g)
             with trava(g['id']):

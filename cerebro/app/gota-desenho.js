@@ -1,0 +1,355 @@
+// A gota: o mesmo personagem do app (GotaView.java), desenhado num <canvas>.
+// Flutua, balança como gelatina, pisca, olha em volta, muda de cor conforme o estado e, encaixada, gruda na lateral.
+
+export const PARADO = 0, PENSANDO = 1, FALANDO = 2, OUVINDO = 3, FELIZ = 4, PRECISA = 5;
+const TOM = [[0, 0], [0xC4B5FD, 0x7C3AED], [0xA5F3FC, 0x0891B2], [0xFDA4AF, 0xE11D48], [0x6EE7B7, 0x10B981], [0xFDBA74, 0xEA580C]];
+const FORCA = [0, 0.5, 0.2, 0.65, 0.45, 0.8];
+
+export const CORES = {
+  azul: [0x7DD3FC, 0x6366F1], roxo: [0xD8B4FE, 0x7C3AED], rosa: [0xFBCFE8, 0xDB2777], laranja: [0xFED7AA, 0xEA580C],
+  verde: [0xA7F3D0, 0x059669], amarelo: [0xFEF08A, 0xD97706], vermelho: [0xFECACA, 0xDC2626], grafite: [0xCBD5E1, 0x334155],
+};
+
+export function cores(cor) { return CORES[cor] || CORES.azul; }
+export const hex = c => '#' + (c & 0xFFFFFF).toString(16).padStart(6, '0');
+/** Tom mais escuro (o mesmo das bolhas e botões do app). */
+export function escurecer(c) { return (Math.round(((c >> 16) & 255) * 0.7) << 16) | (Math.round(((c >> 8) & 255) * 0.7) << 8) | Math.round((c & 255) * 0.75); }
+
+/** A roupa "auto" muda com a época (dezembro = gorro, 1º de janeiro = chapéu de festa, junho = flor). */
+export function roupaEfetiva(r) {
+  if (r && r !== 'auto') return r;
+  const d = new Date();
+  if (d.getMonth() === 11) return 'gorro';
+  if (d.getMonth() === 0 && d.getDate() === 1) return 'chapeu';
+  if (d.getMonth() === 5) return 'flor';
+  return 'nenhuma';
+}
+
+function mistura(a, b, f) {
+  const c = s => [(a >> s) & 255, (b >> s) & 255];
+  const m = s => { const [x, y] = c(s); return Math.round(x + (y - x) * f); };
+  return (m(16) << 16) | (m(8) << 8) | m(0);
+}
+const rgba = (c, a) => `rgba(${(c >> 16) & 255},${(c >> 8) & 255},${c & 255},${a})`;
+
+const todas = new Set();
+let laco = 0;
+function quadro() {
+  laco = 0;
+  for (const g of todas) {
+    if (!g.canvas.isConnected) { todas.delete(g); continue; }
+    g.desenhar();
+  }
+  if (todas.size) laco = requestAnimationFrame(quadro);
+}
+
+export class Gota {
+  /** opcoes: { cor, roupa, mini } — mini = retrato pequeno (avatar), sem anéis nem sombra. */
+  constructor(canvas, opcoes = {}) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.mini = !!opcoes.mini;
+    this.base = cores(opcoes.cor);
+    this.c1 = this.base[0]; this.c2 = this.base[1];
+    this.roupa = roupaEfetiva(opcoes.roupa);
+    this.est = PARADO; this.novidade = false; this.sono = 0;
+    this.encaixe = 0; this.lado = 1; this.parede = NaN;
+    this.t0 = performance.now();
+    this.gx = 0; this.gy = 0; this.alvoX = 0; this.alvoY = 0;
+    this.proxOlhar = 0; this.proxPiscar = 0; this.piscarAte = 0; this.felizAte = 0; this.splatEm = -1e5; this.tontaAte = 0; this.coracaoEm = -1e5;
+    this.olharPara = null;
+    todas.add(this);
+    if (!laco) laco = requestAnimationFrame(quadro);
+  }
+
+  setCor(cor) { this.base = cores(cor); }
+  setRoupa(r) { this.roupa = roupaEfetiva(r); }
+  setNovidade(n) { this.novidade = !!n; }
+  setSono(s) { this.sono = Math.max(0, Math.min(1, s)); }
+  setEncaixe(k, lado, parede = NaN) { this.encaixe = k; this.lado = lado; this.parede = parede; }
+  setEstado(e) {
+    if (e === this.est) return;
+    this.est = e;
+    if (e === FELIZ) this.felizAte = performance.now() + 1400;
+    this.splat();
+  }
+  splat() { this.splatEm = performance.now(); }
+  tonta() { this.tontaAte = performance.now() + 1800; this.splat(); }
+  carinho() { this.coracaoEm = performance.now(); this.setEstado(FELIZ); this.felizAte = this.coracaoEm + 1400; this.splat(); }
+  /** olhar para um ponto (x, y de -1 a 1) ou null para voltar a passear */
+  olhar(p) { this.olharPara = p; }
+  parar() { todas.delete(this); }
+
+  desenhar() {
+    const cv = this.canvas, dpr = window.devicePixelRatio || 1;
+    const Wc = cv.clientWidth, Hc = cv.clientHeight;
+    if (!Wc || !Hc) return;
+    if (cv.width !== Math.round(Wc * dpr) || cv.height !== Math.round(Hc * dpr)) { cv.width = Math.round(Wc * dpr); cv.height = Math.round(Hc * dpr); }
+    const c = this.ctx;
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, Wc, Hc);
+    const agora = performance.now(), t = (agora - this.t0) / 1000;
+    const W = Wc, H = Hc, mini = this.mini;
+    const L = mini ? Math.min(W, H) : H;
+    const R = L * (mini ? 0.36 : 0.29);
+    if (this.est === FELIZ && agora > this.felizAte) this.est = PARADO;
+    const est = this.est;
+
+    const alvo1 = est === PARADO ? this.base[0] : mistura(this.base[0], TOM[est][0], FORCA[est]);
+    const alvo2 = est === PARADO ? this.base[1] : mistura(this.base[1], TOM[est][1], FORCA[est]);
+    this.c1 = mistura(this.c1, alvo1, 0.10);
+    this.c2 = mistura(this.c2, alvo2, 0.10);
+    const c1 = this.c1, c2 = this.c2;
+
+    const enc = this.encaixe, lado = this.lado;
+    const cx = W / 2;
+    let achata = 1 - 0.38 * enc;
+    if (!Number.isNaN(this.parede)) achata = Math.max(achata, (this.parede + 0.16 * R) / R);
+    let cy = H * (mini ? 0.55 : 0.56);
+    const livre = 1 - enc * 0.7;
+    cy += Math.sin(t * (est === PENSANDO ? 4.5 : est === PRECISA ? 7 : 1.8 - this.sono * 0.9)) * R * (est === PENSANDO ? 0.035 : est === PRECISA ? 0.05 : 0.06) * livre;
+    const estaTonta = agora < this.tontaAte;
+
+    // gelatina: mola amortecida + respiração + fala
+    const ts = (agora - this.splatEm) / 1000;
+    const mola = ts < 1.2 ? Math.exp(-ts * 5) * Math.sin(ts * 22) * 0.10 : 0;
+    const resp = Math.sin(t * 1.6) * 0.018;
+    const fala = est === FALANDO ? Math.abs(Math.sin(t * 9)) * 0.045 : 0;
+    const sx = 1 + mola + resp - fala * 0.5, sy = 1 - mola - resp + fala;
+
+    // forma de gota (ponta para cima), girada para apontar para dentro quando encaixada
+    const rot = (-lado * 90 * enc) * Math.PI / 180, cr = Math.cos(rot), sr = Math.sin(rot);
+    const ondula = est === PENSANDO ? 0.045 : est === OUVINDO ? 0.035 : 0.02;
+    const forma = new Path2D();
+    const N = 90;
+    for (let i = 0; i <= N; i++) {
+      const a = 2 * Math.PI * i / N;
+      const topo = Math.max(0, -Math.sin(a));
+      const raio = R * (1 + 0.34 * Math.pow(topo, 9) + ondula * Math.sin(3 * a + t * 2.4) + 0.012 * Math.sin(5 * a - t * 3.1));
+      const x = raio * Math.cos(a), y = raio * Math.sin(a);
+      let xr = x * cr - y * sr; const yr = x * sr + y * cr;
+      if (lado * xr > 0) xr *= achata;
+      const px = cx + xr * sx, py = cy + yr * sy;
+      if (i === 0) forma.moveTo(px, py); else forma.lineTo(px, py);
+    }
+    forma.closePath();
+
+    // corpo com brilho/sombra colorida em volta
+    c.save();
+    if (!mini) { c.shadowColor = rgba(c2, 110 / 255); c.shadowBlur = R * 0.38 * 2; c.shadowOffsetY = R * 0.14; }
+    const gr = c.createLinearGradient(cx - R, cy - R * 1.2, cx + R * 0.8, cy + R);
+    gr.addColorStop(0, hex(c1)); gr.addColorStop(1, hex(c2));
+    c.fillStyle = gr;
+    c.fill(forma);
+    c.restore();
+
+    // anel de "pensando" (girando), de "ouvindo" (pulsando) e de "precisa de você"
+    c.lineCap = 'round';
+    if (!mini && est === PENSANDO) {
+      c.lineWidth = R * 0.07;
+      const rr = R * 1.42, ang = ((t * 260) % 360) * Math.PI / 180;
+      c.strokeStyle = 'rgba(255,255,255,.86)'; c.beginPath(); c.arc(cx, cy, rr, ang, ang + 70 * Math.PI / 180); c.stroke();
+      c.strokeStyle = 'rgba(255,255,255,.43)'; c.beginPath(); c.arc(cx, cy, rr, ang + Math.PI, ang + Math.PI + 40 * Math.PI / 180); c.stroke();
+    }
+    if (!mini && est === OUVINDO) {
+      c.lineWidth = R * 0.06;
+      for (let k = 0; k < 2; k++) {
+        const f = ((t * 0.9) + k * 0.5) % 1;
+        c.strokeStyle = `rgba(255,160,180,${0.78 * (1 - f)})`; c.beginPath(); c.arc(cx, cy, R * (1.1 + 0.45 * f), 0, 2 * Math.PI); c.stroke();
+      }
+    }
+    if (!mini && est === PRECISA) {
+      c.lineWidth = R * 0.08;
+      const f = (t * 1.4) % 1;
+      c.strokeStyle = `rgba(253,186,116,${0.9 * (1 - f)})`; c.beginPath(); c.arc(cx, cy, R * (1.05 + 0.5 * f), 0, 2 * Math.PI); c.stroke();
+    }
+
+    // reflexo de vidro + borda clarinha
+    c.save();
+    c.clip(forma);
+    const rg = c.createLinearGradient(cx, cy - R * 1.3, cx, cy + R);
+    rg.addColorStop(0, 'rgba(255,255,255,.35)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = rg; c.beginPath(); c.arc(cx - R * 0.15, cy - R * 0.55, R * 0.95, 0, 2 * Math.PI); c.fill();
+    c.fillStyle = 'rgba(255,255,255,.59)';
+    c.save(); c.translate(cx - R * 0.48, cy - R * 0.38); c.rotate(-35 * Math.PI / 180);
+    c.beginPath(); c.ellipse(0, 0, R * 0.24, R * 0.09, 0, 0, 2 * Math.PI); c.fill(); c.restore();
+    c.restore();
+    c.lineWidth = Math.max(1, R * 0.035); c.strokeStyle = 'rgba(255,255,255,.27)'; c.stroke(forma);
+
+    // olhar: passeia; encaixada, espia para dentro; pensando, olha para cima
+    if (agora > this.proxOlhar) {
+      this.alvoX = (Math.random() * 2 - 1) * 0.8; this.alvoY = (Math.random() * 2 - 1) * 0.5;
+      this.proxOlhar = agora + 1500 + Math.random() * 2500;
+    }
+    let ax = this.alvoX, ay = this.alvoY;
+    if (this.olharPara) { ax = this.olharPara[0]; ay = this.olharPara[1]; }
+    else if (enc > 0.5) { ax = -lado * 0.9; ay = 0.1; }
+    if (est === PENSANDO) { ax = Math.sin(t * 1.3) * 0.6; ay = -0.8; }
+    if (est === OUVINDO || est === FALANDO || est === PRECISA) { ax = 0; ay = 0; }
+    this.gx += (ax - this.gx) * 0.12; this.gy += (ay - this.gy) * 0.12;
+    if (agora > this.proxPiscar) { this.piscarAte = agora + 150; this.proxPiscar = agora + 2200 + Math.random() * 3000; }
+    const abre = agora < this.piscarAte ? 0.12 : 1;
+
+    const ex = cx - lado * enc * R * 0.42 + this.gx * R * 0.16;
+    const ey = cy + R * 0.02 + this.gy * R * 0.12;
+    const esp = R * 0.36;
+    const sonoAgora = est === PARADO ? this.sono : this.sono * 0.3;
+    const ew = R * (est === OUVINDO || est === PRECISA ? 0.21 : 0.17);
+    const eh = R * (est === OUVINDO || est === PRECISA ? 0.36 : est === PENSANDO ? 0.24 : 0.30) * abre * (1 - 0.6 * sonoAgora);
+    c.fillStyle = '#fff'; c.strokeStyle = '#fff';
+    if (estaTonta) {
+      c.lineWidth = R * 0.06;
+      for (const s of [-1, 1]) {
+        const ox = ex + s * esp / 2, rr = ew * 0.95, a0 = ((t * 720 * s) % 360) * Math.PI / 180;
+        c.beginPath(); c.arc(ox, ey, rr, a0, a0 + 1.5 * Math.PI); c.stroke();
+        c.beginPath(); c.arc(ox, ey, rr * 0.45, a0 + Math.PI, a0 + Math.PI + 240 * Math.PI / 180); c.stroke();
+      }
+    } else if (est === FELIZ) {
+      c.lineWidth = R * 0.09;
+      for (const s of [-1, 1]) {
+        const ox = ex + s * esp / 2, rx = ew * 0.9, top = ey - eh * 0.25, bot = ey + eh * 0.55;
+        c.beginPath(); c.ellipse(ox, (top + bot) / 2, rx, (bot - top) / 2, 0, 200 * Math.PI / 180, 340 * Math.PI / 180); c.stroke();
+      }
+    } else {
+      for (const s of [-1, 1]) {
+        const ox = ex + s * esp / 2;
+        c.beginPath(); c.roundRect(ox - ew / 2, ey - eh / 2, ew, Math.max(eh, 0.5), ew / 2); c.fill();
+      }
+    }
+    if (est === FALANDO) {
+      const m = R * (0.05 + 0.12 * Math.abs(Math.sin(t * 9)));
+      c.fillStyle = 'rgba(255,255,255,.86)';
+      c.beginPath(); c.roundRect(ex - R * 0.1, ey + R * 0.27 - m / 2, R * 0.2, m, R * 0.1); c.fill();
+    }
+
+    this.desenharRoupa(c, ex, ey, R, esp, t);
+
+    if (!mini && agora - this.coracaoEm < 1400) {
+      const f = (agora - this.coracaoEm) / 1400;
+      this.coracao(c, cx + R * 0.6 * (1 - enc) - lado * enc * R * 0.6, cy - R * (1.1 + 0.9 * f), R * 0.32 * (0.6 + 0.6 * f), 1 - f);
+    }
+    if (!mini && sonoAgora > 0.45 && est === PARADO) {
+      c.font = `bold ${R * 0.42}px sans-serif`;
+      for (let k = 0; k < 2; k++) {
+        const f = ((t * 0.35) + k * 0.5) % 1;
+        c.fillStyle = `rgba(255,255,255,${0.86 * (1 - f)})`;
+        c.fillText('z', ex - lado * enc * R * 0.4 + R * 0.5 * (1 - enc) + f * R * 0.3, ey - R * (0.9 + f * 0.7));
+      }
+    }
+    // bolinha de mensagem nova
+    if (this.novidade) {
+      const bx = cx - lado * enc * R * 0.55 + (1 - enc) * R * 0.75, by = cy - R * 0.8, pulso = 1 + 0.12 * Math.sin(t * 6);
+      c.fillStyle = '#fff'; c.beginPath(); c.arc(bx, by, R * 0.2 * pulso, 0, 2 * Math.PI); c.fill();
+      c.fillStyle = '#FF3B5C'; c.beginPath(); c.arc(bx, by, R * 0.14 * pulso, 0, 2 * Math.PI); c.fill();
+    }
+  }
+
+  coracao(c, x, y, k, alfa) {
+    c.fillStyle = `rgba(255,92,138,${alfa})`;
+    c.beginPath(); c.moveTo(x, y + k * 0.9);
+    c.bezierCurveTo(x - k * 1.6, y - k * 0.2, x - k * 0.7, y - k * 1.3, x, y - k * 0.4);
+    c.bezierCurveTo(x + k * 0.7, y - k * 1.3, x + k * 1.6, y - k * 0.2, x, y + k * 0.9);
+    c.fill();
+  }
+
+  /** Roupinhas (sempre em pé, presas acima dos olhos). */
+  desenharRoupa(c, ex, ey, R, esp, t) {
+    const roupa = this.roupa;
+    if (!roupa || roupa === 'nenhuma' || roupa === 'auto') return;
+    const topo = ey - R * 0.62;
+    c.save();
+    switch (roupa) {
+      case 'chapeu': {
+        const b = R * 0.40, hgt = R * 0.95, ax = ex + R * 0.1;
+        const q = new Path2D(); q.moveTo(ex - b, topo); q.lineTo(ex + b, topo); q.lineTo(ax, topo - hgt); q.closePath();
+        const g = c.createLinearGradient(ex - b, topo, ex + b, topo - hgt); g.addColorStop(0, '#F472B6'); g.addColorStop(1, '#FACC15');
+        c.fillStyle = g; c.fill(q);
+        c.save(); c.clip(q); c.strokeStyle = 'rgba(255,255,255,.78)'; c.lineWidth = R * 0.07;
+        for (let k = 1; k <= 3; k++) { c.beginPath(); c.moveTo(ex - b, topo - hgt * k / 4 + R * 0.12); c.lineTo(ex + b, topo - hgt * k / 4 - R * 0.12); c.stroke(); }
+        c.restore();
+        c.fillStyle = '#60A5FA'; c.beginPath(); c.arc(ax, topo - hgt, R * 0.12, 0, 2 * Math.PI); c.fill();
+        break;
+      }
+      case 'gorro': {
+        const b = R * 0.52;
+        c.fillStyle = '#DC2626';
+        c.beginPath(); c.moveTo(ex - b, topo);
+        c.bezierCurveTo(ex - b * 0.6, topo - R * 0.9, ex + b * 0.9, topo - R * 1.05, ex + b * 1.35, topo - R * 0.35);
+        c.lineTo(ex + b, topo); c.closePath(); c.fill();
+        c.fillStyle = '#fff';
+        c.beginPath(); c.roundRect(ex - b * 1.1, topo - R * 0.13, b * 2.2, R * 0.26, R * 0.13); c.fill();
+        c.beginPath(); c.arc(ex + b * 1.35, topo - R * 0.35, R * 0.14, 0, 2 * Math.PI); c.fill();
+        break;
+      }
+      case 'coroa': {
+        const b = R * 0.40, hgt = R * 0.45;
+        const g = c.createLinearGradient(ex, topo - hgt, ex, topo); g.addColorStop(0, '#FDE68A'); g.addColorStop(1, '#F59E0B');
+        c.fillStyle = g;
+        c.beginPath(); c.moveTo(ex - b, topo); c.lineTo(ex - b, topo - hgt); c.lineTo(ex - b * 0.5, topo - hgt * 0.45);
+        c.lineTo(ex, topo - hgt * 1.15); c.lineTo(ex + b * 0.5, topo - hgt * 0.45); c.lineTo(ex + b, topo - hgt); c.lineTo(ex + b, topo); c.closePath(); c.fill();
+        c.fillStyle = '#EF4444'; c.beginPath(); c.arc(ex, topo - hgt * 0.35, R * 0.06, 0, 2 * Math.PI); c.fill();
+        c.fillStyle = '#3B82F6';
+        for (const s of [-1, 1]) { c.beginPath(); c.arc(ex + s * b * 0.6, topo - hgt * 0.3, R * 0.05, 0, 2 * Math.PI); c.fill(); }
+        break;
+      }
+      case 'laco': {
+        const x = ex + R * 0.42, y = topo - R * 0.05, k = R * 0.26;
+        c.fillStyle = '#F472B6'; c.beginPath();
+        c.moveTo(x, y); c.lineTo(x - k * 1.2, y - k * 0.8); c.lineTo(x - k * 1.2, y + k * 0.8); c.closePath();
+        c.moveTo(x, y); c.lineTo(x + k * 1.2, y - k * 0.8); c.lineTo(x + k * 1.2, y + k * 0.8); c.closePath(); c.fill();
+        c.fillStyle = '#DB2777'; c.beginPath(); c.arc(x, y, k * 0.38, 0, 2 * Math.PI); c.fill();
+        break;
+      }
+      case 'flor': {
+        const x = ex - R * 0.45, y = topo, k = R * 0.13;
+        c.fillStyle = '#fff';
+        for (let i = 0; i < 5; i++) { const a = t * 0.4 + i * Math.PI * 2 / 5; c.beginPath(); c.arc(x + Math.cos(a) * k * 1.3, y + Math.sin(a) * k * 1.3, k, 0, 2 * Math.PI); c.fill(); }
+        c.fillStyle = '#FACC15'; c.beginPath(); c.arc(x, y, k * 0.9, 0, 2 * Math.PI); c.fill();
+        break;
+      }
+      case 'oculos': {
+        const w = esp * 0.5 + R * 0.16, hh = R * 0.26;
+        c.fillStyle = 'rgba(17,24,39,.94)';
+        for (const s of [-1, 1]) { const ox = ex + s * esp / 2; c.beginPath(); c.roundRect(ox - w / 2, ey - hh / 2, w, hh, hh * 0.45); c.fill(); }
+        c.strokeStyle = 'rgba(17,24,39,.94)'; c.lineWidth = R * 0.05;
+        c.beginPath(); c.moveTo(ex - esp / 2 + w / 2, ey - hh * 0.2); c.lineTo(ex + esp / 2 - w / 2, ey - hh * 0.2); c.stroke();
+        c.strokeStyle = 'rgba(255,255,255,.59)'; c.lineWidth = R * 0.035;
+        for (const s of [-1, 1]) { const ox = ex + s * esp / 2; c.beginPath(); c.moveTo(ox - w * 0.3, ey - hh * 0.1); c.lineTo(ox - w * 0.1, ey - hh * 0.32); c.stroke(); }
+        break;
+      }
+      case 'fones': {
+        const rr = R * 0.78;
+        c.strokeStyle = '#1F2937'; c.lineWidth = R * 0.1; c.lineCap = 'round';
+        c.beginPath(); c.ellipse(ex, ey - rr * 0.05, rr, rr, 0, 200 * Math.PI / 180, 340 * Math.PI / 180); c.stroke();
+        c.fillStyle = '#374151';
+        for (const s of [-1, 1]) { const ox = ex + s * rr * 0.92; c.beginPath(); c.roundRect(ox - R * 0.13, ey - R * 0.38, R * 0.26, R * 0.4, R * 0.1); c.fill(); }
+        break;
+      }
+    }
+    c.restore();
+  }
+}
+
+/** Ícones do app (mesmos desenhos do Icone.java, em SVG). */
+const ICONES = {
+  enviar: '<path d="M5 12h12M12 6l6 6-6 6" stroke-width="2.4"/>',
+  clipe: '<path d="M16.5 8.5l-7 7a2.5 2.5 0 01-3.5-3.5l7.5-7.5a4 4 0 015.7 5.7l-7.7 7.7a5.5 5.5 0 01-7.8-7.8L11 3.8"/>',
+  config: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/>',
+  fechar: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  mais: '<path d="M12 5v14M5 12h14"/>',
+  nova: '<path d="M4 20h4L19 9a2.8 2.8 0 00-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>',
+  parar: '<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>',
+  rede: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.8 2.6 14.2 0 17M12 3.5c-2.6 2.8-2.6 14.2 0 17"/>',
+  voltar: '<path d="M15 5l-7 7 7 7"/>',
+};
+
+export function icone(nome, tam = 20) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const s = document.createElementNS(ns, 'svg');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', tam); s.setAttribute('height', tam);
+  s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2');
+  s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round');
+  const tmp = new DOMParser().parseFromString(`<svg xmlns="${ns}">${ICONES[nome] || ''}</svg>`, 'image/svg+xml');
+  for (const n of [...tmp.documentElement.childNodes]) s.append(document.importNode(n, true));
+  return s;
+}

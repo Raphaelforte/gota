@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#181B29">
+<title>Gota</title>
+<link rel="icon" href="gota.svg">
+<link rel="stylesheet" href="estilo.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<main id="sem-acesso" class="painel" hidden>
+  <div class="centro-vazio">
+    <canvas id="gota-sem-acesso" class="gota-grande"></canvas>
+    <h2>Abra a Gota pelo atalho</h2>
+    <p class="fraco">Esta janela precisa da chave do computador. Clique na gotinha da borda da tela ou abra "Gota" no menu de aplicativos.</p>
+  </div>
+</main>
+
+<main id="painel" class="painel" hidden>
+  <header id="topo">
+    <canvas id="avatar" class="avatar"></canvas>
+    <div class="nomes"><div id="cab-nome"></div><div id="cab-estado"></div></div>
+    <button id="nova-conversa" class="redondo" title="Nova conversa"></button>
+    <button id="trazer-gota" class="redondo" title="Gotas de outros aparelhos"></button>
+    <button id="abrir-config" class="redondo" title="Configurações"></button>
+  </header>
+  <nav id="gotas" hidden></nav>
+  <div class="linha-div"></div>
+  <div id="pilulas"></div>
+  <div id="aprovacoes"></div>
+  <div id="mensagens"></div>
+  <div id="anexos"></div>
+  <form id="form-msg">
+    <textarea id="texto" rows="1" placeholder="Pergunte qualquer coisa…" maxlength="4000"></textarea>
+    <input id="arquivo" type="file" multiple hidden>
+    <button id="anexar" type="button" class="redondo r38" title="Anexar arquivo"></button>
+    <button id="enviar" class="enviar" type="submit" title="Enviar"></button>
+  </form>
+</main>
+
+<div id="config" class="fundo-modal" hidden>
+  <div class="modal">
+    <header class="modal-cab">
+      <button id="fechar-config" class="redondo" title="Fechar"></button>
+      <b>Configurações</b>
+    </header>
+    <nav id="abas">
+      <button data-aba="geral" class="aba ativa">Geral</button>
+      <button data-aba="contas" class="aba">Contas de IA</button>
+      <button data-aba="gotas" class="aba">Gotas</button>
+      <button data-aba="rede" class="aba">Rede</button>
+      <button data-aba="lembretes" class="aba">Lembretes</button>
+    </nav>
+    <div id="conteudo-config"></div>
+  </div>
+</div>
+
+<div id="aviso" hidden></div>
+</body>
+</html>
