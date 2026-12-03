@@ -6,7 +6,7 @@ set -e
 A=$(cd "$(dirname "$0")/.." && pwd); D=$A/dist; mkdir -p $D
 K=${GOTA_CHAVE:?defina GOTA_CHAVE}; U=${URL_BASE:?defina URL_BASE}
 V=$(cat $A/cerebro/VERSAO)
-tar czf $D/cerebro-$V.tar.gz -C $A/cerebro servidor.py integracoes.py email_contas.py email_recebidos.py mcp-filtro.py rede.py VERSAO
+tar czf $D/cerebro-$V.tar.gz -C $A/cerebro servidor.py integracoes.py email_contas.py email_recebidos.py mcp-filtro.py rede.py qr.py gota_servidor.py VERSAO
 SC=$(sha256sum $D/cerebro-$V.tar.gz | cut -d' ' -f1)
 CODE=$(grep -o 'android:versionCode="[0-9]*"' $A/app/AndroidManifest.xml | grep -o '[0-9]*')
 APP=''

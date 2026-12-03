@@ -1597,6 +1597,9 @@ AJUDA = """Comandos do aparelho:
 Para CRIAR lembrete ou rotina use o botão de ação lembrete (a pessoa toca para confirmar)."""
 CMDS = ('agenda', 'agendas', 'evento', 'evento-novo', 'evento-alterar', 'evento-apagar', 'contatos', 'lembretes', 'rede')
 a = sys.argv[1:]
+if a[:1] == ['servidor']:   # gota servidor …: este cérebro como servidor da Conta Gota (parear, convite, nome…)
+    os.environ.setdefault('GOTA_DIR', 'PASTA_GOTA'); os.environ.setdefault('GOTA_PORTA', 'PORTA_GOTA')
+    os.execvp('python3', ['python3', 'CODIGO_GOTA/gota_servidor.py'] + a[1:])
 if not a or a[0] not in CMDS:
     print(AJUDA); sys.exit(0 if not a or a[0] in ('ajuda', 'help') else 2)
 
@@ -2597,13 +2600,84 @@ def servir_v2(op, a, m):
     raise RuntimeError(f'operação desconhecida: {op} (atualize a Gota deste aparelho)')
 
 
+def salvar_gota(g):
+    nome = (g.get('nome') or '').strip()[:30]
+    if not nome:
+        return {'erro': 'Dê um nome para a gota'}
+    if g.get('provedor') not in CATALOGO:
+        return {'erro': 'Provedor inválido'}
+    lista = gotas()
+    atual = next((x for x in lista if x['id'] == g.get('id')), None)
+    novo = {'id': atual['id'] if atual else slug(nome), 'nome': nome,
+            'cor': g.get('cor') if g.get('cor') in CORES else 'azul', 'provedor': g['provedor'],
+            'modelo': (g.get('modelo') or '').strip()[:120], 'persona': (g.get('persona') or '').strip()[:2000],
+            'visivel': bool(g.get('visivel', True)),
+            'roupa': g.get('roupa') if g.get('roupa') in ROUPAS else 'auto',
+            'conta': g.get('conta') if any(c['id'] == g.get('conta') and c['provedor'] == g.get('provedor') for c in contas()) else ''}
+    # campos novos (tela nova e pelúcias); gotas antigas sem eles continuam iguais
+    for k, lim in (('papel', 30), ('pasta', 30), ('forma', 20), ('esforco', 10)):
+        v = str(g.get(k) if g.get(k) is not None else (atual or {}).get(k) or '').strip()[:lim]
+        if v:
+            novo[k] = v
+    if novo.get('forma') and novo['forma'] not in FORMAS:
+        novo.pop('forma')
+    if atual:
+        lista[lista.index(atual)] = novo
+    else:
+        lista.append(novo)
+    gravar_json(GOTAS, lista)
+    if REDE is not None:
+        REDE.atualizar_presenca()
+    log(f'gota salva: {novo["id"]} ({novo["provedor"]} {novo["modelo"]})')
+    return {'gota': novo}
+
+
+FORMAS = ['gota', 'nuvem', 'seixo', 'fantasma', 'agua-viva', 'polvo', 'circulo', 'estrela']
+
+
+def _extra_contas(a, m):
+    return {'contas': [info_conta(c) for c in contas()], 'provedores': provedores()}
+
+
+def _extra_login(a, m):
+    return iniciar_login(a.get('provedor'))
+
+
+def _extra_codigo(a, m):
+    return enviar_codigo(str(a.get('id', '')), str(a.get('codigo', '')))
+
+
+def _extra_status(a, m):
+    return status_login(str(a.get('id', '')), esperar=min(int(a.get('esperar') or 0), 15))
+
+
+def _extra_cancelar(a, m):
+    cancelar_login(str(a.get('id', '')))
+    return {'ok': True}
+
+
+def _extra_gotas_todas(a, m):
+    return {'gotas': [dict(x, pronta=gota_pronta(x)) for x in gotas()], 'cores': CORES, 'roupas': ROUPAS, 'formas': FORMAS,
+            'provedores': provedores()}
+
+
+def _extra_gota_salvar(a, m):
+    return salvar_gota(a.get('gota') or {})
+
+
+def _extra_modelos(a, m):
+    return {'modelos': modelos(str(a.get('provedor', '')))}
+
+
 def servir_extra(op, a, m):
     """Operações das telas novas (tópicos, biblioteca, uso, fluxos…): preenchidas mais abaixo."""
     f = _SERVIR_EXTRA.get(op)
     return f(a, m) if f else None
 
 
-_SERVIR_EXTRA = {}
+_SERVIR_EXTRA = {'contas': _extra_contas, 'contas_login': _extra_login, 'contas_codigo': _extra_codigo,
+                 'contas_status': _extra_status, 'contas_cancelar': _extra_cancelar, 'gotas_todas': _extra_gotas_todas,
+                 'gota_salvar': _extra_gota_salvar, 'modelos': _extra_modelos}
 ASSINATURA_PADRAO = R.ASSINATURA_S if R is not None else 150
 
 
@@ -3206,29 +3280,8 @@ class H(BaseHTTPRequestHandler):
             threading.Thread(target=resumo_semanal, daemon=True).start()
             return self._json(200, {'ok': True})
         if p == '/gotas/salvar':
-            g = d.get('gota') or {}
-            nome = (g.get('nome') or '').strip()[:30]
-            if not nome:
-                return self._json(400, {'erro': 'Dê um nome para a gota'})
-            if g.get('provedor') not in CATALOGO:
-                return self._json(400, {'erro': 'Provedor inválido'})
-            lista = gotas()
-            atual = next((x for x in lista if x['id'] == g.get('id')), None)
-            novo = {'id': atual['id'] if atual else slug(nome), 'nome': nome,
-                    'cor': g.get('cor') if g.get('cor') in CORES else 'azul', 'provedor': g['provedor'],
-                    'modelo': (g.get('modelo') or '').strip()[:120], 'persona': (g.get('persona') or '').strip()[:2000],
-                    'visivel': bool(g.get('visivel', True)),
-                    'roupa': g.get('roupa') if g.get('roupa') in ROUPAS else 'auto',
-                    'conta': g.get('conta') if any(c['id'] == g.get('conta') and c['provedor'] == g.get('provedor') for c in contas()) else ''}
-            if atual:
-                lista[lista.index(atual)] = novo
-            else:
-                lista.append(novo)
-            gravar_json(GOTAS, lista)
-            if REDE is not None:
-                REDE.atualizar_presenca()
-            log(f'gota salva: {novo["id"]} ({novo["provedor"]} {novo["modelo"]})')
-            return self._json(200, {'gota': novo})
+            r_ = salvar_gota(d.get('gota') or {})
+            return self._json(400 if r_.get('erro') else 200, r_)
         if p == '/gotas/apagar':
             lista = [x for x in gotas() if x['id'] != d.get('id')]
             if not lista:
