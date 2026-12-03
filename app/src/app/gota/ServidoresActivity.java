@@ -46,26 +46,15 @@ public class ServidoresActivity extends Activity {
     private final ExecutorService rede = Executors.newSingleThreadExecutor();
 
     private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
-    private AlertDialog.Builder dialogo() { return new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert); }
+    private AlertDialog.Builder dialogo() { return new AlertDialog.Builder(this, Ui.DIALOGO); }
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(FUNDO);
         lista = new LinearLayout(this);
         lista.setOrientation(LinearLayout.VERTICAL);
-        lista.setPadding(dp(22), dp(28), dp(22), dp(40));
-        FrameLayout centro = new FrameLayout(this);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.min(dp(560), getResources().getDisplayMetrics().widthPixels), -2);
-        lp.gravity = Gravity.CENTER_HORIZONTAL;
-        centro.addView(lista, lp);
-        sv.addView(centro);
-        sv.setOnApplyWindowInsetsListener((v, ins) -> {
-            android.graphics.Insets bs = ins.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.ime());
-            v.setPadding(bs.left, bs.top, bs.right, bs.bottom);
-            return android.view.WindowInsets.CONSUMED;
-        });
+        lista.setPadding(dp(16), dp(10), dp(16), dp(40));
+        ScrollView sv = Ui.tela(this, lista, 640);
         setContentView(sv);
         montarTopo();
         montar();
@@ -90,82 +79,24 @@ public class ServidoresActivity extends Activity {
     @Override
     protected void onDestroy() { super.onDestroy(); rede.shutdown(); }
 
-    // ---------- peças ----------
+    // ---------- peças (padrão da janela do PC: ver Ui) ----------
 
     private TextView texto(String s, float tam, boolean negrito, int cor) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(tam);
-        t.setTextColor(cor);
-        if (negrito) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        TextView t = Ui.texto(this, s, tam, negrito, cor == Color.WHITE ? Ui.TEXTO : cor);
         t.setPadding(0, dp(3), 0, dp(3));
         return t;
     }
 
-    private TextView titulo(String s) {
-        TextView t = texto(s, 13, true, TEXTO_2);
-        t.setAllCaps(true);
-        t.setLetterSpacing(0.08f);
-        t.setPadding(dp(4), dp(22), 0, dp(6));
-        return t;
-    }
+    private TextView titulo(String s) { return Ui.grupo(this, s); }
 
-    private GradientDrawable fundo(int cor, float raio) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(cor);
-        g.setCornerRadius(dp(raio));
-        return g;
-    }
+    private GradientDrawable fundo(int cor, float raio) { return Ui.fundo(this, cor, raio); }
 
-    private Button botao(String s, boolean principal, Runnable acao) {
-        Button bt = new Button(this);
-        bt.setText(s);
-        bt.setAllCaps(false);
-        bt.setTextSize(15);
-        bt.setTextColor(Color.WHITE);
-        GradientDrawable g;
-        if (principal) {
-            g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF6366F1, 0xFF3B82F6});
-            g.setCornerRadius(dp(24));
-        } else g = fundo(0xFF29292D, 24);
-        bt.setBackground(g);
-        bt.setStateListAnimator(null);
-        bt.setOnClickListener(v -> acao.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(50));
-        lp.topMargin = dp(10);
-        bt.setLayoutParams(lp);
-        return bt;
-    }
-
-    private TextView acao(String s, int cor, Runnable r) {
-        TextView t = texto(s, 13, true, cor);
-        t.setBackground(fundo(0xFF29292D, 14));
-        t.setPadding(dp(12), dp(6), dp(12), dp(6));
-        t.setOnClickListener(v -> r.run());
-        return t;
-    }
-
-    private LinearLayout cartao() {
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(fundo(CARTAO, 14));
-        l.setPadding(dp(14), dp(10), dp(14), dp(12));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = dp(8);
-        l.setLayoutParams(lp);
-        return l;
-    }
+    private TextView botao(String s, boolean principal, Runnable acao) { return Ui.botao(this, s, principal, acao); }
 
     private EditText campo(String dica, String valor) {
-        EditText e = new EditText(this);
-        e.setHint(dica);
-        e.setText(valor);
-        e.setTextColor(Color.WHITE);
-        e.setHintTextColor(TEXTO_2);
+        EditText e = Ui.campo(this, dica, valor);
         e.setSingleLine(true);
         e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        e.setBackground(fundo(0xFF29292D, 14));
-        e.setPadding(dp(14), dp(10), dp(14), dp(10));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(8);
         e.setLayoutParams(lp);
@@ -209,7 +140,7 @@ public class ServidoresActivity extends Activity {
         if (esperando != null) mostrarAviso(esperando, false);
         rede.submit(() -> {
             try { t.rodar(); }
-            catch (Exception e) { mostrarAviso("⚠️ " + msg(e), true); }
+            catch (Exception e) { mostrarAviso(msg(e), true); }
             finally { ocupado = false; }
         });
     }
@@ -225,24 +156,15 @@ public class ServidoresActivity extends Activity {
     // ---------- tela ----------
 
     private void montarTopo() {
-        LinearLayout topo = new LinearLayout(this);
-        topo.setGravity(Gravity.CENTER_VERTICAL);
-        topo.addView(new GotaView(this, true), new LinearLayout.LayoutParams(dp(56), dp(56)));
-        LinearLayout t = new LinearLayout(this);
-        t.setOrientation(LinearLayout.VERTICAL);
-        t.setPadding(dp(12), 0, 0, 0);
-        t.addView(texto("Servidores", 24, true, Color.WHITE));
-        t.addView(texto("Onde as suas gotas moram: este celular, um computador ou uma VPS.", 14, false, TEXTO_2));
-        topo.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout topo = Ui.topo(this, "Servidores", true);
+        topo.addView(Ui.botaoIcone(this, Icone.ATUALIZAR, "Atualizar", this::carregar));
         lista.addView(topo);
+        TextView sub = Ui.texto(this, "Onde as suas gotas moram: este celular, um computador ou uma VPS.", 13, false, Ui.TEXTO_2);
+        sub.setPadding(0, 0, 0, dp(2));
+        lista.addView(sub);
 
-        aviso = texto("", 14, false, VERDE);
-        aviso.setVisibility(View.GONE);
-        aviso.setBackground(fundo(CARTAO, 12));
-        aviso.setPadding(dp(14), dp(10), dp(14), dp(10));
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
-        alp.topMargin = dp(12);
-        lista.addView(aviso, alp);
+        aviso = Ui.aviso(this);
+        lista.addView(aviso, Ui.margem(-1, dp(12)));
 
         corpo = new LinearLayout(this);
         corpo.setOrientation(LinearLayout.VERTICAL);
@@ -260,40 +182,30 @@ public class ServidoresActivity extends Activity {
         montarLista();
     }
 
-    /** Cartão "Este celular": é servidor? bateria liberada? quantos estão olhando agora? */
+    /** "Este celular": é servidor? bateria liberada? quantos estão olhando agora? */
     private void montarEsteCelular() {
         corpo.addView(titulo("Este celular"));
-        LinearLayout k = cartao();
+        LinearLayout bl = Ui.bloco(this);
         boolean ligado = ServidorService.ligado(this);
         String nome = estado != null ? estado.optString("nome") : "";
-        k.addView(texto((nome.isEmpty() ? "Este celular" : nome), 16, true, Color.WHITE));
+        String desc;
         if (ligado) {
             int olhando = estado != null ? estado.optInt("olhando") : 0;
-            k.addView(texto("🟢 servidor ligado" + (olhando > 0 ? " · " + olhando + (olhando == 1 ? " aparelho olhando agora" : " aparelhos olhando agora") : ""), 13, true, VERDE));
-        } else k.addView(texto("⚪ servidor desligado: as gotas daqui só atendem quando o app está aberto ou a gotinha está na tela.", 13, false, TEXTO_2));
+            desc = "Servidor ligado" + (olhando > 0 ? " · " + olhando + (olhando == 1 ? " aparelho olhando agora" : " aparelhos olhando agora") : "")
+                    + ". Fica ligado e atende as conversas dos seus outros aparelhos.";
+        } else desc = "Desligado: as gotas daqui só atendem quando o app está aberto ou a gotinha está na tela.";
         if (estado != null) {
             String erro = estado.optString("erro");
-            if (!estado.optBoolean("na_conta")) k.addView(texto("Fora da Conta Gota: os outros aparelhos ainda não enxergam este celular.", 13, false, AMARELO));
-            else if (!erro.isEmpty()) k.addView(texto("⚠️ " + erro, 13, false, AMARELO));
+            if (!estado.optBoolean("na_conta")) desc += "\nFora da Conta Gota: os outros aparelhos ainda não enxergam este celular.";
+            else if (!erro.isEmpty()) desc += "\n" + erro;
         }
-        Switch s = new Switch(this);
-        s.setText("Este celular é servidor (fica ligado e atende as conversas dos seus outros aparelhos)");
-        s.setTextColor(Color.WHITE);
-        s.setTextSize(14);
-        s.setChecked(ligado);
-        s.setPadding(0, dp(10), 0, dp(4));
-        s.setOnCheckedChangeListener((v, on) -> ligarServidor(on));
-        k.addView(s);
-        corpo.addView(k);
-
-        if (ligado && !Linux.livreDaBateria(this)) {
-            LinearLayout b = cartao();
-            b.addView(texto("🔋 Para o servidor não dormir", 15, true, AMARELO));
-            b.addView(texto("Para o servidor não dormir, deixe a bateria da Gota como \"Sem restrição\". "
-                    + "Sem isso, o Android pausa a Gota com a tela apagada e os outros aparelhos não conseguem falar com ela.", 13, false, TEXTO_2));
-            b.addView(botao("Liberar a bateria", true, () -> Linux.pedirLiberacaoBateria(this)));
-            corpo.addView(b);
-        }
+        Ui.por(bl, Ui.linha(this, Ui.icone(this, Icone.CELULAR, Ui.TEXTO_2, 20), "Este celular é servidor" + (nome.isEmpty() ? "" : " · " + nome), desc,
+                Ui.chave(this, ligado, this::ligarServidor), null));
+        if (ligado && !Linux.livreDaBateria(this))
+            Ui.por(bl, Ui.linha(this, null, "Para o servidor não dormir",
+                    "Deixe a bateria da Gota como \"Sem restrição\". Sem isso, o Android pausa a Gota com a tela apagada.",
+                    Ui.botaoLinha(this, "Liberar", true, () -> Linux.pedirLiberacaoBateria(this)), null));
+        corpo.addView(bl);
     }
 
     private void ligarServidor(boolean on) {
@@ -304,19 +216,11 @@ public class ServidoresActivity extends Activity {
                 mostrarAviso(on ? "✓ Este celular agora é servidor." : "Servidor desligado. As gotas daqui não atendem mais os outros aparelhos.", false);
             } catch (Exception e) {
                 // cérebro antigo: o serviço continua mantendo a Gota acordada, só não dá para mudar o "aceita"
-                mostrarAviso(on ? "✓ Servidor ligado. (" + msg(e) + ")" : "⚠️ " + msg(e), !on);
+                mostrarAviso(on ? "✓ Servidor ligado. (" + msg(e) + ")" : msg(e), !on);
             }
             carregarAgora();
         });
         montar();
-    }
-
-    private static String emojiPlataforma(JSONObject s) {
-        JSONObject info = s.optJSONObject("servidor");
-        String p = info != null ? info.optString("plataforma") : "";
-        if (p.equals("vps")) return "☁️";
-        if (p.equals("linux") || p.equals("windows") || p.equals("mac") || p.equals("pc")) return "💻";
-        return "📱";   // android, ou aparelho antigo (antes dos servidores só havia celulares)
     }
 
     private static String nomePlataforma(JSONObject s) {
@@ -342,58 +246,108 @@ public class ServidoresActivity extends Activity {
 
     private void montarLista() {
         corpo.addView(titulo("Servidores da conta"));
-        if (servidores == null) { corpo.addView(texto(carregando ? "Carregando…" : "Não consegui carregar agora.", 14, false, TEXTO_2)); }
-        else {
+        LinearLayout bl = Ui.bloco(this);
+        if (servidores == null) {
+            TextView t = Ui.texto(this, carregando ? "Carregando…" : "Não consegui carregar agora.", 13.5f, false, Ui.TEXTO_2);
+            t.setPadding(dp(14), dp(14), dp(14), dp(14));
+            Ui.por(bl, t);
+        } else {
             String erro = servidores.optString("erro");
-            if (!erro.isEmpty()) corpo.addView(texto("⚠️ " + amigavel(erro), 13, false, AMARELO));
+            if (!erro.isEmpty()) {
+                TextView t = Ui.texto(this, amigavel(erro), 13, false, AMARELO);
+                t.setPadding(dp(14), dp(10), dp(14), dp(10));
+                Ui.por(bl, t);
+            }
             JSONArray l = servidores.optJSONArray("servidores");
             for (int i = 0; l != null && i < l.length(); i++) {
                 JSONObject s = l.optJSONObject(i);
-                if (s != null) corpo.addView(linhaServidor(s));
+                if (s != null) Ui.por(bl, linhaServidor(s));
             }
-            if (!servidores.optBoolean("conta") || !contaPronta()) {
-                LinearLayout k = cartao();
-                k.addView(texto("☁️ Entre na Conta Gota para juntar servidores", 15, true, Color.WHITE));
-                k.addView(texto("Com a conta, as gotas do seu computador, da sua VPS e dos seus outros celulares aparecem aqui, e as daqui aparecem lá.", 13, false, TEXTO_2));
-                k.addView(botao("Abrir a Conta Gota", false, () -> startActivity(new Intent(this, ContaActivity.class))));
-                corpo.addView(k);
-            }
+            if (!servidores.optBoolean("conta") || !contaPronta())
+                Ui.por(bl, Ui.linha(this, Ui.icone(this, Icone.NUVEM, Ui.TEXTO_2, 20), "Entre na Conta Gota para juntar servidores",
+                        "As gotas do seu computador, da VPS e dos outros celulares aparecem aqui, e as daqui aparecem lá.",
+                        Ui.botaoLinha(this, "Abrir", false, () -> startActivity(new Intent(this, ContaActivity.class))), null));
         }
-        corpo.addView(botao("+  Adicionar servidor", true, this::adicionar));
-        TextView at = acao("↻ Atualizar", ROXO, this::carregar);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.topMargin = dp(12);
-        corpo.addView(at, lp);
+        // "＋ Adicionar servidor" é a última linha da lista, como no PC
+        LinearLayout add = Ui.linha(this, Ui.icone(this, Icone.MAIS, Ui.TEXTO, 20), "Adicionar servidor", null, null, this::adicionar);
+        Ui.por(bl, add);
+        corpo.addView(bl);
     }
 
+    /** Uma linha por servidor: ícone da plataforma, nome (✓ = este), estado com bolinha, versão; ações no ⋮. */
     private View linhaServidor(JSONObject s) {
         String id = s.optString("id"), nome = s.optString("nome", "Servidor");
         boolean este = s.optBoolean("este") || id.equals("local");
         boolean online = este || s.optBoolean("online");
-        LinearLayout k = cartao();
-        k.addView(texto(emojiPlataforma(s) + " " + nome + (este ? " (este celular · Local)" : ""), 16, true, Color.WHITE));
+        JSONObject info = s.optJSONObject("servidor");
+        LinearLayout l = new LinearLayout(this);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setMinimumHeight(dp(60));
+        l.setPadding(dp(14), dp(9), dp(4), dp(9));
+        l.setBackground(Ui.toque(this, 0, 0));
+        l.addView(Ui.icone(this, este ? Icone.CELULAR : Ui.iconePlataforma(s), Ui.TEXTO_2, 20));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(12), 0, dp(6), 0);
+        LinearLayout l1 = new LinearLayout(this);
+        l1.setGravity(Gravity.CENTER_VERTICAL);
+        l1.addView(Ui.umaLinha(Ui.texto(this, nome, 14.5f, true, Ui.TEXTO)), new LinearLayout.LayoutParams(-2, -2, 0));
+        if (este) {
+            Icone ok = Ui.icone(this, Icone.CHECK, Ui.VERDE_T, 16);
+            ((LinearLayout.LayoutParams) ok.getLayoutParams()).leftMargin = dp(6);
+            l1.addView(ok);
+        }
+        String versao = info != null ? info.optString("versao") : "";
+        if (!versao.isEmpty()) {
+            TextView v = Ui.etiqueta(this, "v" + versao);
+            LinearLayout.LayoutParams lv = new LinearLayout.LayoutParams(-2, -2);
+            lv.leftMargin = dp(8);
+            l1.addView(v, lv);
+        }
+        col.addView(l1);
+        LinearLayout l2 = new LinearLayout(this);
+        l2.setGravity(Gravity.CENTER_VERTICAL);
+        l2.setPadding(0, dp(3), 0, 0);
+        View p = Ui.ponto(this, online ? Ui.VERDE : 0x66FFFFFF, 7);
+        ((LinearLayout.LayoutParams) p.getLayoutParams()).rightMargin = dp(6);
+        l2.addView(p);
         JSONArray gs = s.optJSONArray("gotas");
         int n = gs == null ? 0 : gs.length();
         String plat = nomePlataforma(s);
-        String linha = (online ? "🟢 online" : "⚪ " + haQuanto(s.optDouble("visto", 0)))
-                + (plat.isEmpty() ? "" : " · " + plat)
-                + " · " + (n == 1 ? "1 gota" : n + " gotas");
-        k.addView(texto(linha, 12, false, online ? VERDE : TEXTO_2));
-        if (s.optBoolean("trancado")) k.addView(texto("🔒 Trancado com outra frase de segurança.", 12, false, AMARELO));
-        else if (!este && s.optInt("v", 1) < 2) k.addView(texto("Versão antiga: só recebe pedidos. Atualize a Gota lá para o chat completo.", 12, false, TEXTO_2));
-        JSONObject info = s.optJSONObject("servidor");
-        if (!este && info != null && info.has("aceita") && !info.optBoolean("aceita"))
-            k.addView(texto("Não está aceitando conversas de outros aparelhos.", 12, false, AMARELO));
+        String linha = (este ? "este celular" : online ? "online" : haQuanto(s.optDouble("visto", 0)))
+                + (plat.isEmpty() || este ? "" : " · " + plat) + " · " + (n == 1 ? "1 gota" : n + " gotas");
+        l2.addView(Ui.umaLinha(Ui.texto(this, linha, 12.5f, false, Ui.TEXTO_2)));
+        col.addView(l2);
+        String obs = null;
+        if (s.optBoolean("trancado")) obs = "Trancado com outra frase de segurança.";
+        else if (!este && s.optInt("v", 1) < 2) obs = "Versão antiga: só recebe pedidos. Atualize a Gota lá para o chat completo.";
+        else if (!este && info != null && info.has("aceita") && !info.optBoolean("aceita")) obs = "Não está aceitando conversas de outros aparelhos.";
+        if (obs != null) {
+            TextView o = Ui.texto(this, obs, 12, false, AMARELO);
+            o.setPadding(0, dp(2), 0, 0);
+            col.addView(o);
+        }
+        l.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        Icone mais = Ui.botaoIcone(this, Icone.PONTOS, "Ações de " + nome, () -> {});
+        mais.setOnClickListener(v -> menuServidor(v, s, id, nome, este, online));
+        l.addView(mais);
+        l.setOnClickListener(v -> menuServidor(mais, s, id, nome, este, online));
+        return l;
+    }
 
-        LinearLayout acoes = new LinearLayout(this);
-        acoes.setPadding(0, dp(8), 0, 0);
-        LinearLayout.LayoutParams la = new LinearLayout.LayoutParams(-2, -2);
-        la.rightMargin = dp(8);
-        acoes.addView(acao("⚙️ Configurar", ROXO, () -> configurar(s, este)), la);
-        if (este || online) acoes.addView(acao("↻ Reiniciar", ROXO, () -> reiniciar(id, nome, este)), new LinearLayout.LayoutParams(la));
-        if (!este) acoes.addView(acao("Remover", VERMELHO, () -> remover(id, nome)), new LinearLayout.LayoutParams(la));
-        k.addView(acoes);
-        return k;
+    /** Menu do ⋮: Configurar, Reiniciar e Remover. */
+    private void menuServidor(View ancora, JSONObject s, String id, String nome, boolean este, boolean online) {
+        android.widget.PopupMenu pm = new android.widget.PopupMenu(this, ancora, Gravity.END);
+        pm.getMenu().add(0, 1, 0, "Configurar");
+        if (este || online) pm.getMenu().add(0, 2, 1, "Reiniciar");
+        if (!este) pm.getMenu().add(0, 3, 2, "Remover da conta");
+        pm.setOnMenuItemClickListener(it -> {
+            if (it.getItemId() == 1) configurar(s, este);
+            else if (it.getItemId() == 2) reiniciar(id, nome, este);
+            else remover(id, nome);
+            return true;
+        });
+        pm.show();
     }
 
     // ---------- carregar ----------
@@ -469,7 +423,7 @@ public class ServidoresActivity extends Activity {
         }
         String versao = info != null ? info.optString("versao") : "";
         TextView v = texto(versao.isEmpty() ? "" : "Versão do cérebro: " + versao, 12, false, TEXTO_2);
-        dialogo().setTitle("⚙️ " + (nomeAtual.isEmpty() ? "Servidor" : nomeAtual))
+        dialogo().setTitle((nomeAtual.isEmpty() ? "Servidor" : nomeAtual))
                 .setView(caixaDialogo(nome, dica, aceita, v))
                 .setPositiveButton("Salvar", (d, w) -> {
                     String novo = nome.getText().toString().trim();
@@ -500,8 +454,8 @@ public class ServidoresActivity extends Activity {
                     .setNegativeButton("Cancelar", null).show();
             return;
         }
-        String[] opcoes = {"📷 Ler o QR do servidor com a câmera", "⌨️ Colar o código do servidor", "☁️ Instalar numa VPS ou computador (convite)"};
-        dialogo().setTitle("+ Adicionar servidor")
+        String[] opcoes = {"Ler o QR do servidor com a câmera", "Colar o código do servidor", "Instalar numa VPS ou computador (convite)"};
+        dialogo().setTitle("Adicionar servidor")
                 .setItems(opcoes, (d, w) -> {
                     if (w == 0) lerQr();
                     else if (w == 1) colarCodigo();
@@ -512,7 +466,7 @@ public class ServidoresActivity extends Activity {
 
     /** Sem biblioteca de câmera: a câmera do próprio celular lê o QR e abre o link gota://parear, que cai aqui. */
     private void lerQr() {
-        dialogo().setTitle("📷 Ler o QR")
+        dialogo().setTitle("Ler o QR")
                 .setMessage("1. No servidor novo, mostre o QR: na janela da Gota do computador, em Servidores › Mostrar QR, "
                         + "ou no terminal com \"gota servidor parear\".\n\n"
                         + "2. Aponte a câmera do celular para o QR e toque no link que aparecer. A Gota abre e pede a sua confirmação.\n\n"
@@ -537,7 +491,7 @@ public class ServidoresActivity extends Activity {
                 if (t != null && pareceCodigo(t.toString())) e.setText(t.toString().trim());
             }
         } catch (Exception ignored) {}
-        dialogo().setTitle("⌨️ Código do servidor")
+        dialogo().setTitle("Código do servidor")
                 .setMessage("O código aparece embaixo do QR no servidor novo (vale 2 minutos).")
                 .setView(caixaDialogo(e))
                 .setPositiveButton("Adicionar", (d, w) -> {
@@ -569,7 +523,7 @@ public class ServidoresActivity extends Activity {
     private void convite() {
         EditText nome = campo("nome (ex.: Minha VPS)", "Minha VPS");
         nome.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
-        dialogo().setTitle("☁️ Instalar numa VPS ou computador")
+        dialogo().setTitle("Instalar numa VPS ou computador")
                 .setMessage("Gera um comando para rodar no terminal do servidor (Linux). Ele instala a Gota lá e já entra na sua conta.")
                 .setView(caixaDialogo(nome))
                 .setPositiveButton("Gerar comando", (d, w) -> {
@@ -589,7 +543,7 @@ public class ServidoresActivity extends Activity {
         TextView t = texto(cmd, 13, false, Color.WHITE);
         t.setTypeface(Typeface.MONOSPACE);
         t.setTextIsSelectable(true);
-        t.setBackground(fundo(0xFF29292D, 10));
+        t.setBackground(Ui.contorno(this, Ui.ELEVADO, 8));
         t.setPadding(dp(12), dp(10), dp(12), dp(10));
         TextView dica = texto("Vale 15 minutos e serve uma vez só. Pode rodar como root (a Gota cria um usuário isolado para ela) ou como um usuário comum."
                 + (local.isEmpty() ? "" : "\n\nJá tem a Gota instalada lá? Rode só:\n" + local), 12, false, TEXTO_2);
@@ -618,7 +572,7 @@ public class ServidoresActivity extends Activity {
         i.setData(null);   // não repetir a pergunta ao girar a tela / voltar
         i.setAction(null);
         if (c == null || c.trim().isEmpty()) {
-            mostrarAviso("⚠️ Esse link não tem um código de servidor. Gere outro QR no servidor.", true);
+            mostrarAviso("Esse link não tem um código de servidor. Gere outro QR no servidor.", true);
             return;
         }
         if (!Linux.pronto(this)) return;   // a tela já explica que a Gota está se instalando
