@@ -13,6 +13,8 @@ const est = { token: '', servidores: [], erroServ: '', conta: false, abas: [], a
   provedores: [], aba: 'geral', versao: '', computador: '', modelos: {}, cfgConv: {} };
 const chave = (s, g) => s + '/' + g;
 const PLAT = { android: '📱', linux: '💻', vps: '☁️' };
+const ICONE_PLAT = { android: 'celular', linux: 'computador', vps: 'nuvem' };
+const Reconhecedor = window.SpeechRecognition || window.webkitSpeechRecognition;
 
 // ---------- utilidades ----------
 
@@ -186,7 +188,7 @@ function desenharLista() {
   box.replaceChildren();
   let l = conversas();
   const total = l.reduce((s, c) => s + (c.nao_lidas || 0), 0);
-  $('#total-nl').textContent = total ? String(total) : '';
+  $('#total-nl').textContent = total ? String(total) : ''; $('#total-nl').hidden = !total;
   if (est.filtroServ !== 'todos') l = l.filter(c => c.s === est.filtroServ);
   if (est.filtro === 'nao-lidas') l = l.filter(c => c.nao_lidas);
   const q = est.busca.trim().toLowerCase();
@@ -198,7 +200,7 @@ function desenharLista() {
   // grupos: a pasta da gota (se tiver) ou o servidor
   const grupos = new Map();
   for (const c of l) {
-    const nome = c.pasta ? '📁 ' + c.pasta : (PLAT[c.plataforma] || '🌐') + ' ' + c.servidor_nome + (c.local ? ' (este)' : '');
+    const nome = c.pasta ? 'pasta:' + c.pasta : c.servidor_nome + (c.local ? ' (este)' : '') + '\u0000' + (c.pasta ? '' : c.plataforma || '');
     if (!grupos.has(nome)) grupos.set(nome, []);
     grupos.get(nome).push(c);
   }
@@ -207,7 +209,8 @@ function desenharLista() {
     const fechado = fechados.includes(nome);
     const nl = itens.reduce((s, c) => s + (c.nao_lidas || 0), 0);
     box.append(el('button', { class: 'grupo', onclick: () => { guardar('gota-grupos-fechados', fechado ? fechados.filter(x => x !== nome) : [...fechados, nome]); desenharLista(); } },
-      el('span', {}, (fechado ? '▸ ' : '▾ ') + nome), nl && fechado ? el('b', { class: 'selo-peq' }, String(nl)) : null));
+      el('span', {}, el('i', { class: 'seta-g' }, fechado ? '▸' : '▾'), icone(nome.startsWith('pasta:') ? 'pasta' : ICONE_PLAT[nome.split('\u0000')[1]] || 'rede', 14),
+        nome.startsWith('pasta:') ? nome.slice(6) : nome.split('\u0000')[0]), nl && fechado ? el('b', { class: 'selo-peq' }, String(nl)) : null));
     if (fechado) continue;
     for (const c of itens) box.append(itemConversa(c));
   }
@@ -375,12 +378,12 @@ function desenharMensagens(rolarFim) {
     const ultima = i === l.length - 1;
     if (m.de === 'sistema') { box.append(el('div', { class: 'sistema' }, '— ' + m.texto + ' —')); return; }
     if (m.de === 'eu') {
-      box.append(el('div', { class: 'msg eu' }, textoRico(m.texto),
+      box.append(el('div', { class: 'msg eu' }, acoesMsg(m), textoRico(m.texto),
         (m.anexos || []).length ? el('div', { class: 'pequeno' }, m.anexos.map(n => '📎 ' + n).join('  ')) : null,
         el('span', { class: 'hora' }, hora(m.t) + (m.origem && m.origem.startsWith('remoto:') ? ' · pelo ' + m.origem.slice(7) : ''))));
       return;
     }
-    box.append(el('div', { class: 'msg dela' + (m.erro ? ' erro' : '') }, m.titulo ? el('div', { class: 'titulo' }, m.titulo) : null,
+    box.append(el('div', { class: 'msg dela' + (m.erro ? ' erro' : '') }, acoesMsg(m), m.titulo ? el('div', { class: 'titulo' }, m.titulo) : null,
       textoRico(semMarcas(m.texto) || '(sem texto)'), el('span', { class: 'hora' }, hora(m.t))));
     for (const a of acoesDe(m.texto)) {
       const r = rotulo(a, !c.local); if (!r) continue;
@@ -411,12 +414,58 @@ function desenharPilulas() {
   const c = convAtual();
   const l = c && c.local ? est.pilulas : [];
   box.hidden = !l.length;
-  for (const p of l) box.append(el('button', { class: 'pilula', onclick: () => pilula(p) }, p.rotulo));
+  for (const p of l) box.append(el('button', { class: 'pilula', onclick: () => pilula(p) }, icone(iconePilula(p), 15), semEmoji(p.rotulo)));
 }
 
 async function pilula(p) {
   if (p.acao === 'uso') return mostrarVista('uso');
   if (p.texto) enviar(p.texto, p.rotulo);
+}
+
+/** Tira o emoji do começo de um rótulo (a interface usa os ícones de traço no lugar). */
+function semEmoji(t) { return String(t || '').replace(/^[\p{Extended_Pictographic}\u{FE0F}\u{200D}\s]+/u, '') || t; }
+function iconePilula(p) {
+  const r = (p.rotulo || '').toLowerCase();
+  return p.acao === 'uso' || r.includes('uso') ? 'uso' : r.includes('dia') ? 'dia' : r.includes('ideia') ? 'ideia' : r.includes('semana') || r.includes('agenda') ? 'calendario' : 'brilho';
+}
+
+/** Barra que aparece ao passar o mouse numa mensagem: copiar, responder citando e ouvir. */
+function acoesMsg(m) {
+  const texto = () => semMarcas(m.texto || '');
+  return el('span', { class: 'msg-acoes' },
+    el('button', { type: 'button', title: 'Copiar', onclick: async ev => { ev.stopPropagation(); try { await navigator.clipboard.writeText(texto()); aviso('Copiado.'); } catch { aviso('Não deu para copiar.'); } } }, icone('copiar', 15)),
+    el('button', { type: 'button', title: 'Responder citando', onclick: ev => { ev.stopPropagation(); citar(texto()); } }, icone('responder', 15)),
+    'speechSynthesis' in window ? el('button', { type: 'button', title: 'Ler em voz alta', onclick: ev => { ev.stopPropagation(); lerEmVozAlta(texto()); } }, icone('ouvir', 15)) : null);
+}
+
+function citar(t) {
+  est.citacao = t.replace(/\s+/g, ' ').slice(0, 280);
+  let c = $('#citacao-resp');
+  if (!c) { c = el('div', { id: 'citacao-resp', class: 'citacao-resp' }); $('#form-msg').before(c); }
+  c.replaceChildren(icone('responder', 14), el('span', {}, est.citacao), el('button', { type: 'button', title: 'Tirar a citação', onclick: () => { est.citacao = ''; c.remove(); } }, icone('fechar', 14)));
+  $('#texto').focus();
+}
+
+function lerEmVozAlta(t) {
+  const s = window.speechSynthesis;
+  if (s.speaking) { s.cancel(); return; }
+  const u = new SpeechSynthesisUtterance(t.replace(/[*_`#>|]/g, '').slice(0, 4000));
+  u.lang = 'pt-BR';
+  s.speak(u);
+}
+
+let ditado = null;
+/** Ditado pelo reconhecimento de voz do navegador (o texto vai para o campo; você revisa e envia). */
+function ditar() {
+  const b = $('#ditar');
+  if (ditado) { ditado.stop(); return; }
+  const r = new Reconhecedor();
+  r.lang = 'pt-BR'; r.interimResults = true; r.continuous = true;
+  const base = $('#texto').value ? $('#texto').value.replace(/\s*$/, ' ') : '';
+  r.onresult = ev => { $('#texto').value = base + [...ev.results].map(x => x[0].transcript).join(''); ajustarTexto(); };
+  r.onend = () => { ditado = null; b.classList.remove('ditando'); };
+  r.onerror = ev => { if (ev.error !== 'aborted' && ev.error !== 'no-speech') aviso('Ditado: ' + (ev.error === 'not-allowed' ? 'o microfone não foi liberado.' : ev.error)); };
+  try { r.start(); ditado = r; b.classList.add('ditando'); } catch (e) { aviso(e.message); }
 }
 
 // ---------- modelo e esforço por conversa ----------
@@ -618,7 +667,7 @@ function desenharTrilho() {
   const box = $('#trilho-itens'); box.replaceChildren();
   for (const it of ITENS.filter(i => i.id === 'gotas' || fixos.includes(i.id))) {
     const nl = it.id === 'gotas' ? conversas().reduce((s, c) => s + (c.nao_lidas || 0), 0) : 0;
-    box.append(el('button', { class: 'trilho-bt' + (est.vista === it.id ? ' ativo' : ''), title: it.nome, onclick: () => mostrarVista(it.id) },
+    box.append(el('button', { class: 'trilho-bt' + (est.vista === it.id ? ' ativo' : ''), 'data-dica': it.nome, 'aria-label': it.nome, onclick: () => mostrarVista(it.id) },
       el('span', { class: 'ic' }, icone(it.icone, 21)), el('small', {}, it.nome), nl ? el('b', { class: 'selo-peq' }, nl > 99 ? '99+' : String(nl)) : null));
   }
 }
@@ -1068,7 +1117,9 @@ function semAcesso() {
 async function iniciar() {
   for (const [id, ic] of [['nova-conversa', 'nova'], ['anexar', 'clipe'], ['fechar-config', 'voltar'], ['abrir-lista', 'menu'], ['abrir-lista2', 'menu']])
     $('#' + id).append(icone(ic, ic === 'clipe' ? 20 : 18));
-  $('#bt-mais .ic').append(icone('mais', 21)); $('#bt-config .ic').append(icone('config', 21));
+  $('#bt-mais .ic').append(icone('mais', 20)); $('#bt-config .ic').append(icone('config', 20));
+  for (const id of ['bt-mais', 'bt-config']) { const b = $('#' + id); b.dataset.dica = b.title; b.setAttribute('aria-label', b.title); b.removeAttribute('title'); }
+  if (Reconhecedor) { const m = el('button', { id: 'ditar', type: 'button', class: 'redondo r38', title: 'Ditar (fale e eu escrevo)' }, icone('mic', 18)); $('#enviar').before(m); m.addEventListener('click', ditar); }
   $('#enviar').append(icone('enviar', 20));
   const h = new URLSearchParams(location.hash.slice(1));
   const pedida = (h.get('conversa') || '').split('/');   // do mini chat do dock: abrir direto nessa conversa
@@ -1108,7 +1159,9 @@ $('#form-msg').addEventListener('submit', ev => {
   ev.preventDefault();
   const c = convAtual();
   if (c && est.ocupada[chave(c.s, c.g)] && c.v >= 2) { api('/servidores/parar', { servidor: c.s, gota: c.g }).catch(e => aviso(e.message)); return; }
-  const t = $('#texto').value; $('#texto').value = ''; ajustarTexto(); enviar(t);
+  let t = $('#texto').value; $('#texto').value = ''; ajustarTexto();
+  if (est.citacao && t.trim()) { t = '> ' + est.citacao + '\n\n' + t; est.citacao = ''; const q = $('#citacao-resp'); if (q) q.remove(); }
+  enviar(t);
 });
 function ajustarTexto() { const t = $('#texto'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 140) + 'px'; prontoParaEnviar(); }
 $('#texto').addEventListener('input', ajustarTexto);
