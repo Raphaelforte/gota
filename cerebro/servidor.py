@@ -4870,7 +4870,7 @@ ARQ_APP = {'index.html': 'text/html; charset=utf-8', 'app.js': 'text/javascript;
            'fluxos.html': 'text/html; charset=utf-8', 'fluxos-pagina.js': 'text/javascript; charset=utf-8', 'fluxos-pagina.css': 'text/css; charset=utf-8'}
 # só a tela de Fluxos (fluxos.html): servida também no celular, onde o app abre /app/fluxos.html#t=CHAVE numa WebView.
 # No Android o cérebro fica numa pasta só (sem app/): os arquivos vêm junto dele, na mesma pasta.
-ARQ_FLUXOS = {'fluxos.html', 'fluxos-pagina.js', 'fluxos-pagina.css', 'estilo.css', 'fluxos.css', 'telas.js', 'gota-desenho.js', 'rico.js', 'gota.svg'}
+ARQ_PAGINA_FLUXOS = {'fluxos.html', 'fluxos-pagina.js', 'fluxos-pagina.css', 'estilo.css', 'fluxos.css', 'telas.js', 'gota-desenho.js', 'rico.js', 'gota.svg'}
 ARQ_APP.update({f'pelucia/{f}-{t}.webp': 'image/webp' for f in ('gota', 'nuvem', 'seixo', 'fantasma', 'agua-viva', 'polvo', 'circulo', 'estrela')
                 for t in (128, 256, 512)})   # pelúcias pré-renderizadas (scripts/pelucia/pelucia.py)
 CSP_APP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
@@ -4896,7 +4896,7 @@ class H(BaseHTTPRequestHandler):
         if PC and self.path.split('?')[0] in ('/', '/app'):
             self.send_response(302); self.send_header('Location', '/app/'); self.send_header('Content-Length', '0'); self.end_headers()
             return
-        if self.path.startswith('/app/') and (PC or self.path.split('?')[0][5:] in ARQ_FLUXOS):
+        if self.path.startswith('/app/') and (PC or self.path.split('?')[0][5:] in ARQ_PAGINA_FLUXOS):
             nome = self.path.split('?')[0][5:] or 'index.html'
             pasta = APP_WEB if os.path.isdir(APP_WEB) else os.path.dirname(os.path.abspath(__file__))
             if nome in ARQ_APP and os.path.isfile(f'{pasta}/{nome}'):
