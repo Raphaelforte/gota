@@ -65,6 +65,7 @@ public class FalarActivity extends Activity {
         LinearLayout bts = new LinearLayout(this);
         bts.setGravity(Gravity.CENTER);
         bts.setBaselineAligned(false);
+        bts.setPadding(0, dp(10), 0, 0);
         // padrão do PC: principal claro (Falar), secundário com contorno (Abrir o chat), Fechar só texto; ícones de traço, sem emoji
         bts.addView(botao("Falar", Icone.MIC, 0, this::ouvir));
         botaoChat = botao("Abrir o chat", Icone.CHAT, 1, this::abrirChat);
@@ -110,7 +111,7 @@ public class FalarActivity extends Activity {
         b.setPadding(dp(icone >= 0 ? 14 : 16), 0, dp(16), 0);
         b.setOnClickListener(v -> acao.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(46));
-        lp.setMargins(dp(5), dp(10), dp(5), 0);
+        lp.setMargins(dp(5), 0, dp(5), 0);
         b.setLayoutParams(lp);
         return b;
     }
