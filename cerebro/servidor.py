@@ -2732,7 +2732,7 @@ def conversar(d, origem='app'):
 # ====================== rede v2: este cérebro como servidor de gotas (e cliente dos outros) ======================
 
 _assinantes, _trava_ass = {}, threading.Lock()      # aparelho -> até quando quer receber os eventos daqui
-TIPOS_REPASSE = ('trabalho', 'parcial', 'pronto', 'aprovar', 'aprovado', 'mensagem', 'conversa', 'lida', 'topico', 'fluxo')
+TIPOS_REPASSE = ('trabalho', 'parcial', 'pronto', 'aprovar', 'aprovado', 'mensagem', 'conversa', 'lida', 'topico', 'fluxo', 'msg', 'pergunta')
 _inicio = time.time()
 
 
@@ -2966,6 +2966,106 @@ def servir_extra(op, a, m):
 _SERVIR_EXTRA = {'contas': _extra_contas, 'contas_login': _extra_login, 'contas_codigo': _extra_codigo,
                  'contas_status': _extra_status, 'contas_cancelar': _extra_cancelar, 'contas_manter': _extra_manter, 'gotas_todas': _extra_gotas_todas,
                  'gota_salvar': _extra_gota_salvar, 'modelos': _extra_modelos}
+# ----- ações por mensagem (reagir, fixar, apagar) e "pergunta à parte" -----
+# A conversa fica em conversas/<gota>.jsonl; a mudança vale para todos os aparelhos que olham este servidor (evento "msg").
+
+def conversa_mudar(gid, mid, acao, valor=None):
+    """reagir: liga/desliga um emoji na mensagem · fixar: valor True/False · apagar: tira a mensagem do histórico."""
+    arq = _arq_conversa(gid)
+    mid = str(mid or '')
+    if acao not in ('reagir', 'fixar', 'apagar') or not mid or not os.path.exists(arq):
+        raise RuntimeError('mensagem não encontrada')
+    achada = None
+    with _trava_conv:
+        novas = []
+        for x in open(arq, errors='ignore').read().splitlines():
+            try:
+                m = json.loads(x)
+            except Exception:
+                novas.append(x)
+                continue
+            if m.get('id') != mid:
+                novas.append(x)
+                continue
+            achada = m
+            if acao == 'apagar':
+                continue
+            if acao == 'reagir':
+                e = str(valor or '').strip()[:16]
+                r = [y for y in (m.get('reacoes') or []) if isinstance(y, str)]
+                if e in r:
+                    r.remove(e)
+                elif e:
+                    r = (r + [e])[-8:]
+                if r:
+                    m['reacoes'] = r
+                else:
+                    m.pop('reacoes', None)
+            else:
+                if valor:
+                    m['fixada'] = True
+                else:
+                    m.pop('fixada', None)
+            novas.append(json.dumps(m, ensure_ascii=False))
+        if achada is None:
+            raise RuntimeError('mensagem não encontrada (pode já ter sido apagada)')
+        with open(arq + '.novo', 'w') as f:
+            f.write('\n'.join(novas) + ('\n' if novas else ''))
+        os.chmod(arq + '.novo', 0o600)
+        os.replace(arq + '.novo', arq)
+    apagada = acao == 'apagar'
+    publicar('msg', gota=gid, id=mid, msg=None if apagada else achada, apagada=apagada)
+    return {'ok': True, 'msg': None if apagada else achada, 'apagada': apagada}
+
+
+def _extra_msg(a, m):
+    return conversa_mudar(_gota_v2(a), a.get('id'), str(a.get('acao') or ''), a.get('valor'))
+
+
+_perguntas = {}   # id -> {gota, pergunta, estado: trabalhando|pronta|erro, resposta, t}
+
+
+def _extra_pergunta(a, m):
+    """Pergunta à parte: a gota responde numa sessão separada (não entra no chat nem no contexto dele)."""
+    gid = _gota_v2(a)
+    texto = str(a.get('texto') or '').strip()[:4000]
+    if not texto:
+        raise RuntimeError('pergunta vazia')
+    pid = _id_curto()
+    ctx = str(a.get('contexto') or '').strip()[:3000]
+    pedido = ('Pergunta rápida, à parte da conversa principal. Responda de forma curta e direta.\n'
+              + (f'Trecho da conversa para contexto:\n"""\n{ctx}\n"""\n\n' if ctx else '') + f'Pergunta: {texto}')
+    _perguntas[pid] = {'id': pid, 'gota': gid, 'pergunta': texto, 'estado': 'trabalhando', 'resposta': '', 't': time.time()}
+    for velho in sorted(_perguntas, key=lambda k: _perguntas[k]['t'])[:-30]:
+        _perguntas.pop(velho, None)
+
+    def rodar():
+        p = _perguntas.get(pid)
+        try:
+            r = rodar_sessao(gota(gid), 'parte', pedido, nova=True)
+            p.update(estado='pronta', resposta=str(r or '')[:20000])
+        except Exception as ex:
+            p.update(estado='erro', resposta=str(ex)[:300])
+        publicar('pergunta', gota=gid, id=pid, estado=p['estado'])
+    threading.Thread(target=rodar, daemon=True, name='pergunta-parte').start()
+    return {'id': pid, 'estado': 'trabalhando'}
+
+
+def _extra_pergunta_estado(a, m):
+    p = _perguntas.get(str(a.get('id') or ''))
+    if not p:
+        raise RuntimeError('essa pergunta não existe mais')
+    return dict(p)
+
+
+def _extra_habilidades(a, m):
+    return {'habilidades': [{k: h[k] for k in ('id', 'nome', 'descricao', 'texto')} for h in HABILIDADES]}
+
+
+_SERVIR_EXTRA.update({'msg': _extra_msg, 'pergunta': _extra_pergunta, 'pergunta_estado': _extra_pergunta_estado,
+                      'habilidades': _extra_habilidades})
+
+
 # ====================== telas novas: tópicos, biblioteca, uso, fluxos, CRM, e-mail e loja ======================
 # Tudo pelo /servidores/op (servir_extra): funciona igual neste cérebro ("local") e nos outros servidores da conta.
 
