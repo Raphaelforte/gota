@@ -27,7 +27,7 @@ import org.json.JSONObject;
  * A senha da conta vai para o servidor; a frase de segurança fica só no aparelho e tranca o pacote (ver Sincronia).
  */
 public class ContaActivity extends Activity {
-    private static final int FUNDO = 0xFF0F111B, CARTAO = 0xFF1A1E2C, TEXTO_2 = 0xFF9AA3B8, VERDE = 0xFF86EFAC, VERMELHO = 0xFFFCA5A5,
+    private static final int FUNDO = 0xFF171719, CARTAO = 0xFF212124, TEXTO_2 = 0xFF8E8E95, VERDE = 0xFF86EFAC, VERMELHO = 0xFFFCA5A5,
             AMARELO = 0xFFFDE68A, ROXO = 0xFF818CF8;
     private static final String SINCRONIZA = "Sincroniza: gotas, atalhos, preferências, conversas e memória.";
     private static final String NAO_SINCRONIZA = "Não sincroniza: logins do Claude/ChatGPT, integrações e e-mail: entre de novo em cada aparelho.";
@@ -117,7 +117,7 @@ public class ContaActivity extends Activity {
         if (principal) {
             g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF6366F1, 0xFF3B82F6});
             g.setCornerRadius(dp(24));
-        } else g = fundo(0xFF242A3D, 24);
+        } else g = fundo(0xFF29292D, 24);
         bt.setBackground(g);
         bt.setStateListAnimator(null);
         bt.setOnClickListener(v -> acao.run());
@@ -129,7 +129,7 @@ public class ContaActivity extends Activity {
 
     private TextView acao(String s, int cor, Runnable r) {
         TextView t = texto(s, 13, true, cor);
-        t.setBackground(fundo(0xFF242A3D, 14));
+        t.setBackground(fundo(0xFF29292D, 14));
         t.setPadding(dp(12), dp(6), dp(12), dp(6));
         t.setOnClickListener(v -> r.run());
         return t;
@@ -154,7 +154,7 @@ public class ContaActivity extends Activity {
         e.setSingleLine(true);
         e.setInputType(senha ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
                 : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-        e.setBackground(fundo(0xFF242A3D, 14));
+        e.setBackground(fundo(0xFF29292D, 14));
         e.setPadding(dp(14), dp(10), dp(14), dp(10));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(8);
@@ -252,7 +252,7 @@ public class ContaActivity extends Activity {
             boolean criar = i == 1;
             TextView t = texto(rot[i], 14, ativo, ativo ? Color.WHITE : TEXTO_2);
             t.setGravity(Gravity.CENTER);
-            t.setBackground(fundo(ativo ? 0xFF4F46E5 : CARTAO, 20));
+            t.setBackground(fundo(ativo ? 0xFF6D5EF0 : CARTAO, 20));
             t.setPadding(dp(11), dp(10), dp(11), dp(10));
             t.setOnClickListener(v -> { if (criando != criar) { criando = criar; mostrarAviso("", false); montar(); } });
             LinearLayout.LayoutParams lt = new LinearLayout.LayoutParams(0, -2, 1);
@@ -484,7 +484,7 @@ public class ContaActivity extends Activity {
                         14, false, este ? TEXTO_2 : Color.WHITE);
                 t.setPadding(dp(10), dp(8), dp(10), dp(8));
                 if (!este) {
-                    t.setBackground(fundo(0xFF242A3D, 12));
+                    t.setBackground(fundo(0xFF29292D, 12));
                     t.setOnClickListener(v -> pedirParaGota(a.optString("id"), nome, g.optString("id"), gnome, a.optBoolean("online")));
                 }
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);

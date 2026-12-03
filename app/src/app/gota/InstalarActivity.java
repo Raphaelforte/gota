@@ -19,7 +19,7 @@ import android.widget.TextView;
 
 /** A única tela da instalação: a gotinha "pensando", uma frase simples e a porcentagem. Nada técnico. */
 public class InstalarActivity extends Activity {
-    private static final int FUNDO = 0xFF0F111B, TEXTO_2 = 0xFF9AA3B8;
+    private static final int FUNDO = 0xFF171719, TEXTO_2 = 0xFF8E8E95;
     private final Handler h = new Handler(Looper.getMainLooper());
     private GotaView gota;
     private TextView titulo, frase, pct, detalhe;

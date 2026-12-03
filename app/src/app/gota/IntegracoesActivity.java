@@ -18,7 +18,7 @@ public class IntegracoesActivity extends Activity {
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(0xFF0F111B);
+        sv.setBackgroundColor(0xFF171719);
         lista = new LinearLayout(this);
         lista.setOrientation(LinearLayout.VERTICAL);
         lista.setPadding(dp(22), dp(28), dp(22), dp(40));

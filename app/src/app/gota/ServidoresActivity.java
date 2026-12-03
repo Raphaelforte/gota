@@ -33,7 +33,7 @@ import org.json.JSONObject;
  * Abre sozinha pelo link gota://parear?c=… (o QR que o servidor novo mostra).
  */
 public class ServidoresActivity extends Activity {
-    private static final int FUNDO = 0xFF0F111B, CARTAO = 0xFF1A1E2C, TEXTO_2 = 0xFF9AA3B8, VERDE = 0xFF86EFAC, VERMELHO = 0xFFFCA5A5,
+    private static final int FUNDO = 0xFF171719, CARTAO = 0xFF212124, TEXTO_2 = 0xFF8E8E95, VERDE = 0xFF86EFAC, VERMELHO = 0xFFFCA5A5,
             AMARELO = 0xFFFDE68A, ROXO = 0xFF818CF8;
     private static final String ANTIGO = "O cérebro desta Gota é de uma versão antiga e ainda não sabe fazer isso. Atualize o app e tente de novo.";
 
@@ -127,7 +127,7 @@ public class ServidoresActivity extends Activity {
         if (principal) {
             g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF6366F1, 0xFF3B82F6});
             g.setCornerRadius(dp(24));
-        } else g = fundo(0xFF242A3D, 24);
+        } else g = fundo(0xFF29292D, 24);
         bt.setBackground(g);
         bt.setStateListAnimator(null);
         bt.setOnClickListener(v -> acao.run());
@@ -139,7 +139,7 @@ public class ServidoresActivity extends Activity {
 
     private TextView acao(String s, int cor, Runnable r) {
         TextView t = texto(s, 13, true, cor);
-        t.setBackground(fundo(0xFF242A3D, 14));
+        t.setBackground(fundo(0xFF29292D, 14));
         t.setPadding(dp(12), dp(6), dp(12), dp(6));
         t.setOnClickListener(v -> r.run());
         return t;
@@ -164,7 +164,7 @@ public class ServidoresActivity extends Activity {
         e.setHintTextColor(TEXTO_2);
         e.setSingleLine(true);
         e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        e.setBackground(fundo(0xFF242A3D, 14));
+        e.setBackground(fundo(0xFF29292D, 14));
         e.setPadding(dp(14), dp(10), dp(14), dp(10));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(8);
@@ -589,7 +589,7 @@ public class ServidoresActivity extends Activity {
         TextView t = texto(cmd, 13, false, Color.WHITE);
         t.setTypeface(Typeface.MONOSPACE);
         t.setTextIsSelectable(true);
-        t.setBackground(fundo(0xFF242A3D, 10));
+        t.setBackground(fundo(0xFF29292D, 10));
         t.setPadding(dp(12), dp(10), dp(12), dp(10));
         TextView dica = texto("Vale 15 minutos e serve uma vez só. Pode rodar como root (a Gota cria um usuário isolado para ela) ou como um usuário comum."
                 + (local.isEmpty() ? "" : "\n\nJá tem a Gota instalada lá? Rode só:\n" + local), 12, false, TEXTO_2);

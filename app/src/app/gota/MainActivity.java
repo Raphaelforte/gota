@@ -38,7 +38,7 @@ import org.json.JSONObject;
 
 /** Configuração: permissões, ligar/desligar, criar e editar gotas, chaves dos provedores. */
 public class MainActivity extends Activity {
-    private static final int FUNDO = 0xFF0F111B, CARTAO = 0xFF1A1E2C, TEXTO_2 = 0xFF9AA3B8;
+    private static final int FUNDO = 0xFF171719, CARTAO = 0xFF212124, TEXTO_2 = 0xFF8E8E95;
     private LinearLayout lista;
     private final ExecutorService rede = Executors.newSingleThreadExecutor();
     private final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -160,7 +160,7 @@ public class MainActivity extends Activity {
         if (principal) {
             g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF6366F1, 0xFF3B82F6});
             g.setCornerRadius(dp(24));
-        } else g = fundo(0xFF242A3D, 24);
+        } else g = fundo(0xFF29292D, 24);
         bt.setBackground(g);
         bt.setStateListAnimator(null);
         bt.setOnClickListener(v -> acao.run());
@@ -309,7 +309,7 @@ public class MainActivity extends Activity {
             TextView t = texto(a[1], 13, ativo, ativo ? Color.WHITE : TEXTO_2);
             t.setGravity(Gravity.CENTER);
             t.setSingleLine(true);
-            t.setBackground(fundo(ativo ? 0xFF4F46E5 : CARTAO, 20));
+            t.setBackground(fundo(ativo ? 0xFF6D5EF0 : CARTAO, 20));
             t.setPadding(dp(11), dp(10), dp(11), dp(10));
             t.setOnClickListener(v -> { if (!a[0].equals(aba)) { aba = a[0]; montar(); } });
             LinearLayout.LayoutParams lt = new LinearLayout.LayoutParams(-2, -2, 1);

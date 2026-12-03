@@ -40,13 +40,13 @@ public class FalarActivity extends Activity {
         super.onCreate(b);
         setShowWhenLocked(true);
         setTurnScreenOn(true);
-        getWindow().setStatusBarColor(0xFF0F111B);
-        getWindow().setNavigationBarColor(0xFF0F111B);
+        getWindow().setStatusBarColor(0xFF171719);
+        getWindow().setNavigationBarColor(0xFF171719);
         boolean simples = Cerebro.prefs(this).getBoolean("simples", false);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.setBackgroundColor(0xFF0F111B);
+        col.setBackgroundColor(0xFF171719);
         col.setPadding(dp(24), dp(48), dp(24), dp(24));
         gota = new GotaView(this);
         gota.setCor(Gota.cores("azul"));

@@ -65,8 +65,8 @@ import org.json.JSONObject;
 public class FloatService extends Service {
     static boolean rodando = false;
 
-    private static final int FUNDO_1 = 0xFF181B29, FUNDO_2 = 0xFF0F111B, BOLHA_ELE = 0xFF242A3D, CAMPO = 0xFF1F2435;
-    private static final int TEXTO_2 = 0xFF9AA3B8;
+    private static final int FUNDO_1 = 0xFF1E1E21, FUNDO_2 = 0xFF171719, BOLHA_ELE = 0xFF29292D, CAMPO = 0xFF232326;
+    private static final int TEXTO_2 = 0xFF8E8E95;
 
     private final Handler h = new Handler(Looper.getMainLooper());
     private final ExecutorService rede = Executors.newCachedThreadPool();
@@ -1415,7 +1415,7 @@ public class FloatService extends Service {
             for (int i = 0; i < ops.size(); i++) {
                 final String o = ops.get(i);
                 String vis = o.replaceAll("\\s+[0-9a-f]{4}$", "");   // o código do pedido vai na mensagem, não precisa aparecer no botão
-                TextView b = botaoTexto(vis, 0xFF2E3550, () -> {});
+                TextView b = botaoTexto(vis, 0xFF303035, () -> {});
                 if (i == 0) {
                     GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{GotaViewMistura.escurecer(cg[0]), cg[1]});
                     d.setCornerRadius(dp(18));
@@ -1461,7 +1461,7 @@ public class FloatService extends Service {
             linha.setOrientation(LinearLayout.HORIZONTAL);
             linha.setGravity(Gravity.CENTER_VERTICAL);
             linha.addView(f, new LinearLayout.LayoutParams(-2, -2));
-            TextView parar = botaoTexto("⏹  Parar", 0xFF2E3550, null);
+            TextView parar = botaoTexto("⏹  Parar", 0xFF303035, null);
             parar.setTextSize(13);
             parar.setPadding(dp(14), dp(7), dp(14), dp(7));
             parar.setOnClickListener(v -> { v.setEnabled(false); v.setAlpha(0.5f); parar(); });
@@ -1514,7 +1514,7 @@ public class FloatService extends Service {
                 definirStatus("✎ corrigindo o rumo…");
                 enviarAgora(t, t, null, null, "/corrigir");
             });
-            TextView esperar = botaoTexto("Pôr na fila", 0xFF2E3550, () -> {
+            TextView esperar = botaoTexto("Pôr na fila", 0xFF303035, () -> {
                 tirarCorrigir();
                 String t = campo.getText().toString().trim();
                 if (t.isEmpty()) return;
@@ -1785,7 +1785,7 @@ public class FloatService extends Service {
             }
             if (etiqueta == null) {
                 etiqueta = new TextView(tela);
-                GradientDrawable d = fundo(0xF2181B29, 16);
+                GradientDrawable d = fundo(0xF21E1E21, 16);
                 d.setStroke(dp(1), Color.argb(40, 255, 255, 255));
                 etiqueta.setBackground(d);
                 etiqueta.setTextColor(Color.WHITE);

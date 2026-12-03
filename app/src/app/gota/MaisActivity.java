@@ -36,7 +36,7 @@ import org.json.JSONObject;
  * A edição detalhada de fluxos e do CRM fica na janela do computador / Gota na web.
  */
 public class MaisActivity extends Activity {
-    private static final int FUNDO = 0xFF0F111B, CARTAO = 0xFF1A1E2C, CARTAO_2 = 0xFF242A3D, TEXTO_2 = 0xFF9AA3B8, VERDE = 0xFF86EFAC,
+    private static final int FUNDO = 0xFF171719, CARTAO = 0xFF212124, CARTAO_2 = 0xFF29292D, TEXTO_2 = 0xFF8E8E95, VERDE = 0xFF86EFAC,
             VERMELHO = 0xFFFCA5A5, AMARELO = 0xFFFDE68A, LARANJA = 0xFFFDBA74, AZUL = 0xFF93C5FD, ROXO = 0xFF818CF8;
     private static final String ANTIGO = "O cérebro desse servidor é de uma versão antiga e ainda não tem esta tela. Atualize a Gota lá e tente de novo.";
     private static final String[][] ABAS = {{"topicos", "Tópicos"}, {"fluxos", "Fluxos"}, {"uso", "Uso"}, {"biblioteca", "Biblioteca"}, {"crm", "CRM"}};
@@ -172,7 +172,7 @@ public class MaisActivity extends Activity {
     private TextView pilula(String s, boolean ativo, Runnable r) {
         TextView t = texto(s, 13, ativo, ativo ? Color.WHITE : TEXTO_2);
         t.setSingleLine(true);
-        t.setBackground(fundo(ativo ? 0xFF4F46E5 : CARTAO, 18));
+        t.setBackground(fundo(ativo ? 0xFF6D5EF0 : CARTAO, 18));
         t.setPadding(dp(12), dp(8), dp(12), dp(8));
         t.setOnClickListener(v -> r.run());
         return t;
