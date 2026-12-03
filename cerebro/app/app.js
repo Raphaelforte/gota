@@ -752,28 +752,43 @@ async function mostrarAba(aba) {
   catch (e) { if (e instanceof SemAcesso) return semAcesso(); box.replaceChildren(el('p', { class: 'erro-txt' }, e.message)); }
 }
 
+/** Linha de opção no padrão das configurações: título e descrição à esquerda, controle à direita. */
+function opcao(titulo, desc, controle) {
+  return el('div', { class: 'opcao-linha' }, el('div', { class: 'opcao-txt' }, el('b', {}, titulo), desc ? el('small', {}, desc) : null), controle);
+}
+function alternador(ligado, aoMudar) {
+  const i = el('input', { type: 'checkbox', class: 'alternador', role: 'switch' }); i.checked = !!ligado;
+  i.addEventListener('change', () => aoMudar(i.checked));
+  return i;
+}
+
 async function abaGeral() {
   const c = await api('/config', {});
-  const nome = el('input', { value: c.nome || '', maxlength: 40, placeholder: 'Ex.: Raphael' });
-  const simples = el('input', { type: 'checkbox' }); simples.checked = !!c.simples;
+  const salvar = async extra => {
+    try { await api('/config', Object.assign({ nome: c.nome || '', simples: !!c.simples, estilo: c.estilo || '' }, extra)); Object.assign(c, extra); aviso('Salvo.'); }
+    catch (e) { aviso(e.message); }
+  };
+  const nome = el('input', { value: c.nome || '', maxlength: 40, placeholder: 'Ex.: Raphael', class: 'curto-cfg' });
+  nome.addEventListener('change', () => salvar({ nome: nome.value }));
   const estilo = el('textarea', { rows: 3, maxlength: 600, placeholder: 'Ex.: escrevo curto, sem emoji, trato todo mundo por você' }, c.estilo || '');
-  const notif = el('button', { class: 'secundario', onclick: async () => { const p = await Notification.requestPermission(); aviso(p === 'granted' ? 'Notificações ligadas.' : 'As notificações ficaram desligadas.'); } }, '🔔 Ligar notificações da janela');
-  const msg = el('span', { class: 'pequeno' });
+  estilo.addEventListener('change', () => salvar({ estilo: estilo.value }));
+  const notif = 'Notification' in window ? (Notification.permission === 'granted' ? el('span', { class: 'etiqueta verde' }, 'Ligadas')
+    : el('button', { class: 'secundario', onclick: async () => { const p = await Notification.requestPermission(); aviso(p === 'granted' ? 'Notificações ligadas.' : 'As notificações ficaram desligadas.'); mostrarAba('geral'); } }, 'Ligar')) : el('span', { class: 'fraco pequeno' }, 'indisponível');
   return [
-    el('label', {}, 'Como as gotas devem te chamar', nome),
-    el('label', {}, 'Seu jeito de escrever (para as gotas escreverem como você)', estilo),
-    el('label', {}, simples, 'Modo simples: respostas com palavras simples, um passo por vez'),
-    el('div', { class: 'linha' }, el('button', { class: 'principal', onclick: async () => {
-      try { await api('/config', { nome: nome.value, simples: simples.checked, estilo: estilo.value }); msg.textContent = 'Salvo.'; msg.className = 'pequeno bom-txt'; }
-      catch (e) { msg.textContent = e.message; msg.className = 'pequeno erro-txt'; }
-    } }, 'Salvar'), msg),
-    el('h3', {}, 'Avisos'),
-    el('p', { class: 'fraco pequeno' }, 'Com a janela fechada, lembretes e mensagens das gotas chegam como notificação do sistema.'),
-    'Notification' in window && Notification.permission !== 'granted' ? notif : null,
-    el('h3', {}, 'Barra lateral'),
-    el('p', { class: 'fraco pequeno' }, 'Em "Mais" (embaixo, na barra da esquerda) você fixa ou tira telas da barra.'),
-    el('h3', {}, 'Sobre'),
-    el('p', { class: 'fraco pequeno' }, `Gota para computador · cérebro ${est.versao || '?'} · ${est.computador || ''}`),
+    el('h2', { class: 'cfg-tit' }, 'Geral'),
+    el('h4', { class: 'cfg-sec' }, 'Você'),
+    el('div', { class: 'cfg-grupo' },
+      opcao('Como as gotas devem te chamar', 'Aparece nas saudações e nas mensagens.', nome),
+      opcao('Modo simples', 'Respostas com palavras simples, um passo por vez.', alternador(c.simples, v => salvar({ simples: v }))),
+      el('div', { class: 'opcao-linha empilha' }, el('div', { class: 'opcao-txt' }, el('b', {}, 'Seu jeito de escrever'), el('small', {}, 'As gotas escrevem rascunhos e respostas no seu estilo. Salva ao sair do campo.')), estilo)),
+    el('h4', { class: 'cfg-sec' }, 'Avisos'),
+    el('div', { class: 'cfg-grupo' },
+      opcao('Notificações da janela', 'Com a janela fechada, lembretes e mensagens das gotas chegam como notificação do sistema.', notif)),
+    el('h4', { class: 'cfg-sec' }, 'Barra lateral'),
+    el('div', { class: 'cfg-grupo' },
+      opcao('Telas fixadas', 'Em “Mais” (embaixo, na barra da esquerda) você fixa ou tira telas da barra.', el('button', { class: 'secundario', onclick: ev => { $('#config').hidden = true; menuMais({ currentTarget: $('#bt-mais') }); ev.stopPropagation(); } }, 'Abrir'))),
+    el('h4', { class: 'cfg-sec' }, 'Sobre'),
+    el('div', { class: 'cfg-grupo' }, opcao('Gota para computador', `cérebro ${est.versao || '?'} · ${est.computador || ''}`, null)),
   ];
 }
 
