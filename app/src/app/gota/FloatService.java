@@ -425,8 +425,15 @@ public class FloatService extends Service {
     private void eventoRemoto(String sid, JSONObject ev) {
         if (ev == null) return;
         Bolha b = bolhas.get(sid + "/" + ev.optString("gota"));
+        if (ev.optString("tipo").equals("aprovado")) {   // respondida em qualquer aparelho: some de todos
+            for (Bolha x : bolhas.values()) if (sid.equals(x.servidor)) x.aprovacaoResolvida(ev.optString("id"));
+            return;
+        }
+        if (b == null && ev.optString("tipo").equals("aprovar"))   // aprovação do servidor sem gota certa: a primeira de lá
+            for (Bolha x : bolhas.values()) if (sid.equals(x.servidor)) { b = x; break; }
         if (b == null) return;
         switch (ev.optString("tipo")) {
+            case "aprovar": b.pedirAprovacao(ev); break;
             case "conversa": b.conversa(ev.optJSONObject("msg")); break;
             case "lida": b.marcarNaoLidas(0); break;
             case "trabalho":
@@ -1861,8 +1868,33 @@ public class FloatService extends Service {
             depoisRemoto = null;
         };
 
+        /** Textos mandados deste painel há pouco: o eco "eu" que volta do cérebro não aparece duas vezes. */
+        final java.util.Map<String, Long> enviadosAqui = new java.util.HashMap<>();
+
+        void lembrarEnviado(String t) {
+            long agora = System.currentTimeMillis();
+            enviadosAqui.values().removeIf(x -> agora - x > 180000);
+            if (t != null) enviadosAqui.put(t.trim(), agora);
+        }
+
+        /** Alguém escreveu nesta conversa em outro aparelho (ou na janela do PC): aparece aqui também. */
+        void mensagemDeOutroAparelho(JSONObject m) {
+            String t = m.optString("texto").trim();
+            lembrarEnviado(null);
+            String semAnexo = t.replace("\n\n(com anexo)", "").trim();
+            if (enviadosAqui.remove(t) != null || enviadosAqui.remove(semAnexo) != null || (t.equals("(anexo)") && !enviadosAqui.isEmpty())) return;   // fui eu, deste painel
+            String origem = m.optString("origem");
+            if (!remota() && !origem.startsWith("remoto:")) return;   // gota daqui: o que veio do próprio app já está na tela
+            if (painel == null) return;   // a conversa aparece inteira quando o painel abrir
+            String de = origem.startsWith("remoto:") ? origem.substring(7) : origem.equals("app") ? "" : origem;
+            bolha((de.isEmpty() || de.equals("historico") ? "" : "Pelo " + de + ": ") + t, true);
+            if (!ocupado) estado(GotaView.PENSANDO);
+        }
+
         void enviarRemoto(int minha, View digitando, String mostrar, String texto, JSONArray ax, java.util.function.Consumer<String> depois) {
             final String sid = servidor, gid = g.id;
+            lembrarEnviado(texto);
+            if (mostrar != null) lembrarEnviado(mostrar);
             rede.submit(() -> {
                 String erro = null;
                 try {
@@ -1893,8 +1925,8 @@ public class FloatService extends Service {
                 String erro = null;
                 try {
                     JSONObject r = Cerebro.chamar(FloatService.this, "/servidores/historico",
-                            new JSONObject().put("servidor", sid).put("gota", gid).put("limite", 30), 60000, null);
-                    if (r.has("erro")) erro = r.optString("erro"); else l = r.optJSONArray("mensagens");
+                            new JSONObject().put("servidor", sid).put("gota", gid).put("limite", 40), 60000, null);
+                    if (r.has("erro")) erro = r.optString("erro"); else { l = r.optJSONArray("mensagens"); maisAntigas = r.optBoolean("mais"); }
                 } catch (Exception e) { erro = e.getMessage(); }
                 final JSONArray ms = l;
                 final String er = erro;
@@ -1902,14 +1934,82 @@ public class FloatService extends Service {
                     if (mensagens == null) return;
                     mensagens.removeView(carregando);
                     if (er != null) { bolha("Não consegui abrir a conversa: " + er, false); return; }
-                    int n = 0;
-                    for (int i = 0; ms != null && i < ms.length(); i++) {
-                        JSONObject m = ms.optJSONObject(i);
-                        if (m == null) continue;
-                        String de = m.optString("de");
-                        if (de.equals("eu") || de.equals("ela")) { bolha(m.optString("texto"), de.equals("eu")); n++; }
-                    }
-                    if (n == 0) bolha(saudacao(), false);
+                    int n = mostrarHistoricoRemoto(ms, false);
+                    if (n == 0 && !maisAntigas) bolha(saudacao(), false);
+                    rolagem.post(() -> rolagem.fullScroll(View.FOCUS_DOWN));
+                });
+            });
+        }
+
+        boolean maisAntigas = false;
+        double primeiraT = 0;
+        TextView botaoAntigas;
+
+        /** Põe as mensagens do outro servidor na tela (no fim, ou no começo quando são as mais antigas). */
+        int mostrarHistoricoRemoto(JSONArray ms, boolean noComeco) {
+            if (botaoAntigas != null) { mensagens.removeView(botaoAntigas); botaoAntigas = null; }
+            int antes = mensagens.getChildCount(), n = 0;
+            for (int i = 0; ms != null && i < ms.length(); i++) {
+                JSONObject m = ms.optJSONObject(i);
+                if (m == null) continue;
+                double tm = m.optDouble("t", 0);
+                if (tm > 0 && (primeiraT == 0 || tm < primeiraT)) primeiraT = tm;
+                String de = m.optString("de");
+                if (de.equals("eu") || de.equals("ela")) { bolha(m.optString("texto"), de.equals("eu")); n++; }
+                else if (de.equals("sistema") && !m.optString("texto").isEmpty()) { divisor(m.optString("texto")); n++; }
+            }
+            if (noComeco) {   // move o que acabou de entrar (no fim) para o topo, na mesma ordem
+                int depois = mensagens.getChildCount();
+                java.util.List<View> novas = new java.util.ArrayList<>();
+                for (int i = antes; i < depois; i++) novas.add(mensagens.getChildAt(i));
+                for (View v : novas) mensagens.removeView(v);
+                for (int i = 0; i < novas.size(); i++) mensagens.addView(novas.get(i), i);
+            }
+            if (maisAntigas) {
+                botaoAntigas = new TextView(tela);
+                botaoAntigas.setText("Carregar mensagens mais antigas");
+                botaoAntigas.setTextColor(0xB3FFFFFF);
+                botaoAntigas.setTextSize(13);
+                botaoAntigas.setGravity(Gravity.CENTER);
+                botaoAntigas.setPadding(dp(10), dp(10), dp(10), dp(6));
+                botaoAntigas.setOnClickListener(v -> carregarAntigas());
+                mensagens.addView(botaoAntigas, 0, new LinearLayout.LayoutParams(-1, -2));
+            }
+            return n;
+        }
+
+        void divisor(String t) {
+            TextView d = new TextView(tela);
+            d.setText(t);
+            d.setTextColor(0x80FFFFFF);
+            d.setTextSize(11.5f);
+            d.setGravity(Gravity.CENTER);
+            d.setPadding(dp(8), dp(10), dp(8), dp(2));
+            mensagens.addView(d, new LinearLayout.LayoutParams(-1, -2));
+        }
+
+        void carregarAntigas() {
+            if (botaoAntigas == null) return;
+            botaoAntigas.setText("Carregando…");
+            botaoAntigas.setEnabled(false);
+            final String sid = servidor, gid = g.id;
+            final double antes = primeiraT;
+            rede.submit(() -> {
+                JSONArray l = null;
+                boolean mais = false;
+                try {
+                    JSONObject r = Cerebro.chamar(FloatService.this, "/servidores/historico",
+                            new JSONObject().put("servidor", sid).put("gota", gid).put("limite", 40).put("antes", antes), 60000, null);
+                    l = r.optJSONArray("mensagens");
+                    mais = r.optBoolean("mais");
+                } catch (Exception ignored) {}
+                final JSONArray ms = l;
+                final boolean m2 = mais;
+                h.post(() -> {
+                    if (mensagens == null) return;
+                    if (ms == null) { if (botaoAntigas != null) { botaoAntigas.setText("Não consegui carregar. Toque para tentar de novo"); botaoAntigas.setEnabled(true); } return; }
+                    maisAntigas = m2;
+                    mostrarHistoricoRemoto(ms, true);
                 });
             });
         }
@@ -1936,8 +2036,17 @@ public class FloatService extends Service {
 
         /** Mensagem nova na conversa desta gota no cérebro (aviso "conversa"). */
         void conversa(JSONObject m) {
-            if (m == null || !"ela".equals(m.optString("de"))) return;
+            if (m == null) return;
+            if ("eu".equals(m.optString("de"))) { mensagemDeOutroAparelho(m); return; }
+            if (!"ela".equals(m.optString("de"))) return;
             String texto = m.optString("texto");
+            if (!remota() && m.optString("origem").startsWith("remoto:") && painel != null) {   // resposta a quem escreveu de outro aparelho
+                bolha(texto, false);
+                if (painelAberto) { lida(); return; }
+                marcarNaoLidas(naoLidas + 1);
+                gota.splat();
+                return;
+            }
             if (remota() && esperaRemota == null && ocupado) { chegouAntes = texto; return; }   // chegou antes do "aceito"
             if (remota() && esperaRemota != null) {   // a resposta do que foi mandado daqui
                 View d = esperaRemota;
@@ -2132,7 +2241,16 @@ public class FloatService extends Service {
             mostrarCartao();
             if (aprovacoes.isEmpty()) estado(GotaView.PENSANDO);
             etiqueta(resposta.equals("permitir") ? "Permitido" : resposta.equals("negar") ? "Negado" : "Ok, responda no terminal", 3000);
-            rede.submit(() -> { try { Cerebro.chamar(FloatService.this, "/aprovacao", new JSONObject().put("id", id).put("resposta", resposta), 15000, null); } catch (Exception ignored) {} });
+            final String sid = servidor;
+            rede.submit(() -> {
+                try {
+                    if (sid == null) Cerebro.chamar(FloatService.this, "/aprovacao", new JSONObject().put("id", id).put("resposta", resposta), 15000, null);
+                    else {   // aprovação de outro servidor: vale a primeira resposta, de qualquer aparelho
+                        JSONObject r = Cerebro.chamar(FloatService.this, "/servidores/aprovar", new JSONObject().put("servidor", sid).put("id", id).put("resposta", resposta), 30000, null);
+                        if (!r.optBoolean("ok", true)) h.post(() -> etiqueta("Já tinha sido respondida em outro aparelho", 4000));
+                    }
+                } catch (Exception ignored) {}
+            });
         }
 
         // ----- mensagens que chegam sozinhas (reunião transcrita, resumo da semana…) -----

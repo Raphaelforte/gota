@@ -430,6 +430,7 @@ public class MainActivity extends Activity {
             for (int k = 0; gs != null && k < gs.length(); k++) {
                 JSONObject o = gs.optJSONObject(k);
                 if (o == null || o.optString("id").isEmpty()) continue;
+                if (o.has("espelhada") && !o.optBoolean("espelhada")) continue;   // de outro aparelho: só as que a pessoa adicionou
                 Item it = new Item();
                 it.g = Gota.de(o);
                 it.resumo = o;
@@ -466,6 +467,7 @@ public class MainActivity extends Activity {
             listaConversas.addView(linhaConversa(it));
             mostradas++;
         }
+        if (Sincronia.logado(this)) listaConversas.addView(linhaAdicionarEspelho());
         if (mostradas == 0)
             listaConversas.addView(texto(gotas.isEmpty() ? "Nenhuma gota ainda. Toque em ＋ para criar."
                     : filtroLista.equals("naolidas") ? "Nenhuma conversa não lida." : "Nada encontrado com \"" + buscaLista + "\".", 13.5f, false, Ui.TEXTO_2),
@@ -537,6 +539,21 @@ public class MainActivity extends Activity {
             lp.leftMargin = dp(6);
             l1.addView(pp, lp);
         }
+        if (it.servidor != null) {   // espelho: selo com o aparelho onde a gota mora
+            LinearLayout selo = new LinearLayout(this);
+            selo.setGravity(Gravity.CENTER_VERTICAL);
+            selo.setPadding(dp(5), 0, dp(6), 0);
+            GradientDrawable sd = Ui.fundo(this, Color.TRANSPARENT, 5);
+            sd.setStroke(dp(1), 0x33FFFFFF);
+            selo.setBackground(sd);
+            Icone si = Ui.icone(this, it.plataforma, Ui.TEXTO_3, 11);
+            ((LinearLayout.LayoutParams) si.getLayoutParams()).rightMargin = dp(3);
+            selo.addView(si);
+            selo.addView(Ui.umaLinha(Ui.texto(this, it.grupo, 10.5f, false, Ui.TEXTO_3)));
+            LinearLayout.LayoutParams ls = new LinearLayout.LayoutParams(-2, -2, 0);
+            ls.leftMargin = dp(6);
+            l1.addView(selo, ls);
+        }
         l1.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         JSONObject ult = res == null ? null : res.optJSONObject("ultima");
         TextView hora = Ui.texto(this, ult == null ? "" : Ui.hora(ult.optDouble("t", 0)), 12, false, nl > 0 ? Ui.ROXO : Ui.TEXTO_3);
@@ -574,7 +591,10 @@ public class MainActivity extends Activity {
         Gota g = it.g;
         if (it.servidor != null) {
             Ui.dialogo(this).setTitle(g.nome + " · " + it.grupo)
-                    .setItems(new String[]{"Abrir a conversa"}, (d, w) -> abrirConversa(it.servidor + "/" + g.id)).show();
+                    .setItems(new String[]{"Abrir a conversa", "Tirar da lista"}, (d, w) -> {
+                        if (w == 0) abrirConversa(it.servidor + "/" + g.id);
+                        else espelhoMudar("/espelhadas/remover", it.servidor, g.id, "Tirei da lista. A conversa continua no " + it.grupo + ".", false);
+                    }).show();
             return;
         }
         String[] ops = {"Abrir a conversa", "Editar", g.visivel ? "Esconder da tela" : "Mostrar na tela"};
@@ -584,6 +604,120 @@ public class MainActivity extends Activity {
                     else if (w == 1) editar(g);
                     else { g.visivel = !g.visivel; salvar(g, true); }
                 }).show();
+    }
+
+    // ----- gotas de outros aparelhos (espelhos): a MESMA conversa, que mora no aparelho de origem -----
+
+    private View linhaAdicionarEspelho() {
+        LinearLayout l = new LinearLayout(this);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setMinimumHeight(dp(56));
+        l.setPadding(dp(10), dp(8), dp(8), dp(8));
+        l.setBackground(Ui.toque(this, 0, 8));
+        FrameLayout av = new FrameLayout(this);
+        GradientDrawable d = Ui.circulo(Color.TRANSPARENT);
+        d.setStroke(dp(1), Ui.BORDA);
+        av.setBackground(d);
+        av.addView(Ui.icone(this, Icone.MAIS, Ui.TEXTO_2, 18), new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
+        LinearLayout.LayoutParams la = new LinearLayout.LayoutParams(dp(38), dp(38));
+        la.rightMargin = dp(14);
+        l.addView(av, la);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.addView(Ui.texto(this, "Adicionar gota de outro aparelho", 14, true, Ui.TEXTO_2));
+        col.addView(Ui.umaLinha(Ui.texto(this, "A mesma conversa, ao vivo, em todos os aparelhos", 12.5f, false, Ui.TEXTO_3)));
+        l.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        l.setOnClickListener(x -> adicionarEspelho());
+        return l;
+    }
+
+    /** Passo 1: escolher o aparelho. Passo 2: escolher a gota de lá. Ela entra na lista como espelho (não é cópia). */
+    private void adicionarEspelho() {
+        List<JSONObject> outros = new ArrayList<>();
+        for (int i = 0; servidoresLista != null && i < servidoresLista.length(); i++) {
+            JSONObject s = servidoresLista.optJSONObject(i);
+            if (s != null && !s.optString("id").equals("local") && !s.optBoolean("trancado")) outros.add(s);
+        }
+        if (outros.isEmpty()) {
+            Ui.dialogo(this).setTitle("Adicionar gota de outro aparelho")
+                    .setMessage("Nenhum outro aparelho na sua Conta Gota ainda. Entre na mesma conta no outro aparelho (ou adicione um servidor) e tente de novo.")
+                    .setPositiveButton("Ok", null).show();
+            return;
+        }
+        String[] nomes = new String[outros.size()];
+        for (int i = 0; i < nomes.length; i++) {
+            JSONObject s = outros.get(i);
+            int n = s.optJSONArray("gotas") == null ? 0 : s.optJSONArray("gotas").length();
+            nomes[i] = s.optString("nome", "Aparelho") + "\n" + (s.optInt("v", 1) < 2 ? "versão antiga: atualize a Gota de lá"
+                    : (s.optBoolean("online") ? "ligado agora" : "offline") + " · " + n + (n == 1 ? " gota" : " gotas"));
+        }
+        Ui.dialogo(this).setTitle("De qual aparelho?")
+                .setItems(nomes, (d, w) -> {
+                    JSONObject s = outros.get(w);
+                    if (s.optInt("v", 1) < 2) {
+                        Toast.makeText(this, "Esse aparelho tem uma versão antiga da Gota: atualize lá para espelhar as gotas.", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    escolherGotaEspelho(s);
+                }).setNegativeButton("Cancelar", null).show();
+    }
+
+    private void escolherGotaEspelho(JSONObject s) {
+        final String sid = s.optString("id"), snome = s.optString("nome", "Aparelho");
+        Toast.makeText(this, "Buscando as gotas do " + snome + "…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            JSONArray gs = s.optJSONArray("gotas");
+            String erro = null;
+            try {
+                JSONObject r = Cerebro.chamar(this, "/servidores/gotas", new JSONObject().put("servidor", sid), 40000, null);
+                if (r.optJSONArray("gotas") != null) gs = r.optJSONArray("gotas");
+                else if (r.has("erro")) erro = r.optString("erro");
+            } catch (Exception e) { erro = e.getMessage(); }
+            final JSONArray lista = gs;
+            final String er = erro;
+            runOnUiThread(() -> {
+                if (lista == null || lista.length() == 0) {
+                    Ui.dialogo(this).setTitle(snome).setMessage(er != null ? "Não consegui ver as gotas de lá: " + er : "Nenhuma gota nesse aparelho.")
+                            .setPositiveButton("Ok", null).show();
+                    return;
+                }
+                java.util.Set<String> ja = new java.util.HashSet<>();
+                for (int k = 0; k < s.optJSONArray("gotas").length(); k++) {
+                    JSONObject o = s.optJSONArray("gotas").optJSONObject(k);
+                    if (o != null && o.optBoolean("espelhada")) ja.add(o.optString("id"));
+                }
+                String[] itens = new String[lista.length()];
+                for (int i = 0; i < itens.length; i++) {
+                    JSONObject g = lista.optJSONObject(i);
+                    String sub = g.optString("papel");
+                    if (sub.isEmpty()) sub = g.optString("provedor");
+                    itens[i] = g.optString("nome") + (ja.contains(g.optString("id")) ? "  (já na lista)" : "") + (sub.isEmpty() ? "" : "\n" + sub);
+                }
+                Ui.dialogo(this).setTitle("Gotas do " + snome)
+                        .setItems(itens, (d, w) -> {
+                            JSONObject g = lista.optJSONObject(w);
+                            espelhoMudar("/espelhadas/adicionar", sid, g.optString("id"), g.optString("nome") + " do " + snome + " está na sua lista.", true);
+                        }).setNegativeButton("Voltar", (d, w) -> adicionarEspelho()).show();
+            });
+        }, "espelho").start();
+    }
+
+    private void espelhoMudar(String rota, String sid, String gid, String ok, boolean abrir) {
+        new Thread(() -> {
+            String erro = null;
+            try {
+                JSONObject r = Cerebro.chamar(this, rota, new JSONObject().put("servidor", sid).put("gota", gid), 40000, null);
+                if (r.has("erro")) erro = r.optString("erro");
+            } catch (Exception e) { erro = e.getMessage(); }
+            final String er = erro;
+            runOnUiThread(() -> {
+                Toast.makeText(this, er != null ? er : ok, Toast.LENGTH_LONG).show();
+                if (er == null) {
+                    carregarServidoresLista();
+                    if (abrir) abrirConversa(sid + "/" + gid);
+                }
+            });
+        }, "espelho").start();
     }
 
     /** Abre o chat da gota por cima (no dock). */
