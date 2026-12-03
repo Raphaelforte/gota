@@ -37,7 +37,7 @@ import org.json.JSONObject;
  */
 public class MaisActivity extends Activity {
     private static final int FUNDO = 0xFF171719, CARTAO = 0xFF212124, CARTAO_2 = 0xFF29292D, TEXTO_2 = 0xFF8E8E95, VERDE = 0xFF86EFAC,
-            VERMELHO = 0xFFFCA5A5, AMARELO = 0xFFFDE68A, LARANJA = 0xFFFDBA74, AZUL = 0xFF93C5FD, ROXO = 0xFF818CF8;
+            VERMELHO = 0xFFFCA5A5, AMARELO = 0xFFFDE68A, LARANJA = 0xFFFDBA74, AZUL = 0xFFC4B5FD, ROXO = 0xFF818CF8;   // AZUL: violeta claro ("trabalhando"), sem azul na interface
     private static final String ANTIGO = "O cérebro desse servidor é de uma versão antiga e ainda não tem esta tela. Atualize a Gota lá e tente de novo.";
     private static final String[][] ABAS = {{"topicos", "Tópicos"}, {"fluxos", "Fluxos"}, {"uso", "Uso"}, {"biblioteca", "Biblioteca"}, {"crm", "CRM"}};
     private static final Pattern MARCAS = Pattern.compile("\\[\\[(gota|op[çc][õo]es):.*?\\]\\]", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
@@ -53,50 +53,27 @@ public class MaisActivity extends Activity {
     private final Runnable atualizarTopico = () -> { if (topicoAberto != null && !isFinishing()) abrirTopico(topicoAberto, false); };
 
     private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
-    private AlertDialog.Builder dialogo() { return new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert); }
+    private AlertDialog.Builder dialogo() { return new AlertDialog.Builder(this, Ui.DIALOGO); }
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         if (b != null) { aba = b.getString("aba", aba); serv = b.getString("serv", serv); }
         else if (getIntent().getStringExtra("aba") != null) aba = getIntent().getStringExtra("aba");
-        ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(FUNDO);
         lista = new LinearLayout(this);
         lista.setOrientation(LinearLayout.VERTICAL);
-        lista.setPadding(dp(18), dp(24), dp(18), dp(40));
-        FrameLayout centro = new FrameLayout(this);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.min(dp(640), getResources().getDisplayMetrics().widthPixels), -2);
-        lp.gravity = Gravity.CENTER_HORIZONTAL;
-        centro.addView(lista, lp);
-        sv.addView(centro);
-        sv.setOnApplyWindowInsetsListener((v, ins) -> {
-            android.graphics.Insets bs = ins.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.ime());
-            v.setPadding(bs.left, bs.top, bs.right, bs.bottom);
-            return android.view.WindowInsets.CONSUMED;
-        });
-        setContentView(sv);
+        lista.setPadding(dp(16), dp(10), dp(16), dp(40));
+        setContentView(Ui.tela(this, lista, 680));
 
-        LinearLayout topo = new LinearLayout(this);
-        topo.setGravity(Gravity.CENTER_VERTICAL);
-        topo.addView(new GotaView(this, true), new LinearLayout.LayoutParams(dp(52), dp(52)));
-        LinearLayout t = new LinearLayout(this);
-        t.setOrientation(LinearLayout.VERTICAL);
-        t.setPadding(dp(12), 0, 0, 0);
-        t.addView(texto("✨ Mais", 24, true, Color.WHITE));
-        t.addView(texto("Tópicos, fluxos, uso, biblioteca e clientes.", 14, false, TEXTO_2));
-        topo.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-        lista.addView(topo);
+        lista.addView(Ui.topo(this, "Mais", true));
 
         seletor = new LinearLayout(this);
-        lista.addView(rolavel(seletor), margemTopo(-1, dp(12)));
+        lista.addView(rolavel(seletor), margemTopo(-1, dp(4)));
         abasView = new LinearLayout(this);
-        lista.addView(rolavel(abasView), margemTopo(-1, dp(8)));
+        abasView.setOrientation(LinearLayout.VERTICAL);
+        lista.addView(abasView, margemTopo(-1, dp(6)));
 
-        aviso = texto("", 14, false, VERDE);
-        aviso.setVisibility(View.GONE);
-        aviso.setBackground(fundo(CARTAO, 12));
-        aviso.setPadding(dp(14), dp(10), dp(14), dp(10));
+        aviso = Ui.aviso(this);
         lista.addView(aviso, margemTopo(-1, dp(10)));
 
         corpo = new LinearLayout(this);
@@ -129,38 +106,19 @@ public class MaisActivity extends Activity {
         super.onBackPressed();
     }
 
-    // ---------- peças ----------
+    // ---------- peças (padrão da janela do PC: ver Ui) ----------
 
     private TextView texto(String s, float tam, boolean negrito, int cor) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(tam);
-        t.setTextColor(cor);
-        if (negrito) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        t.setPadding(0, dp(3), 0, dp(3));
+        TextView t = Ui.texto(this, s, tam, negrito, cor == Color.WHITE ? Ui.TEXTO : cor);
+        t.setPadding(0, dp(2), 0, dp(2));
         return t;
     }
 
-    private TextView titulo(String s) {
-        TextView t = texto(s, 13, true, TEXTO_2);
-        t.setAllCaps(true);
-        t.setLetterSpacing(0.08f);
-        t.setPadding(dp(4), dp(20), 0, dp(4));
-        return t;
-    }
+    private TextView titulo(String s) { return Ui.grupo(this, s); }
 
-    private GradientDrawable fundo(int cor, float raio) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(cor);
-        g.setCornerRadius(dp(raio));
-        return g;
-    }
+    private GradientDrawable fundo(int cor, float raio) { return Ui.fundo(this, cor, raio); }
 
-    private LinearLayout.LayoutParams margemTopo(int largura, int topo) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(largura, -2);
-        lp.topMargin = topo;
-        return lp;
-    }
+    private LinearLayout.LayoutParams margemTopo(int largura, int topo) { return Ui.margem(largura, topo); }
 
     private HorizontalScrollView rolavel(LinearLayout dentro) {
         HorizontalScrollView r = new HorizontalScrollView(this);
@@ -169,11 +127,14 @@ public class MaisActivity extends Activity {
         return r;
     }
 
+    /** Chip com contorno; o escolhido fica com fundo elevado e texto claro (sem azul nem roxo cheio). */
     private TextView pilula(String s, boolean ativo, Runnable r) {
-        TextView t = texto(s, 13, ativo, ativo ? Color.WHITE : TEXTO_2);
+        TextView t = Ui.texto(this, s, 13, ativo, ativo ? Ui.TEXTO : Ui.TEXTO_2);
         t.setSingleLine(true);
-        t.setBackground(fundo(ativo ? 0xFF6D5EF0 : CARTAO, 18));
-        t.setPadding(dp(12), dp(8), dp(12), dp(8));
+        GradientDrawable g = Ui.fundo(this, ativo ? Ui.ELEVADO : 0x00000000, 8);
+        g.setStroke(Math.max(1, dp(1)), ativo ? 0x33FFFFFF : Ui.BORDA);
+        t.setBackground(g);
+        t.setPadding(dp(11), dp(6), dp(11), dp(6));
         t.setOnClickListener(v -> r.run());
         return t;
     }
@@ -184,30 +145,15 @@ public class MaisActivity extends Activity {
         l.addView(t, lp);
     }
 
-    private Button botao(String s, boolean principal, Runnable acao) {
-        Button bt = new Button(this);
-        bt.setText(s);
-        bt.setAllCaps(false);
-        bt.setTextSize(15);
-        bt.setTextColor(Color.WHITE);
-        GradientDrawable g;
-        if (principal) {
-            g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF6366F1, 0xFF3B82F6});
-            g.setCornerRadius(dp(24));
-        } else g = fundo(CARTAO_2, 24);
-        bt.setBackground(g);
-        bt.setStateListAnimator(null);
-        bt.setOnClickListener(v -> acao.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(48));
-        lp.topMargin = dp(10);
-        bt.setLayoutParams(lp);
-        return bt;
-    }
+    private TextView botao(String s, boolean principal, Runnable acao) { return Ui.botao(this, s, principal, acao); }
 
+    /** Ação pequena com contorno (Rodar, Desligar, Apagar…): a cor só no texto. */
     private TextView acao(String s, int cor, Runnable r) {
-        TextView t = texto(s, 13, true, cor);
-        t.setBackground(fundo(CARTAO_2, 14));
-        t.setPadding(dp(12), dp(6), dp(12), dp(6));
+        TextView t = Ui.texto(this, s, 13, true, cor == ROXO ? Ui.TEXTO : cor);
+        GradientDrawable g = Ui.fundo(this, 0x00000000, 8);
+        g.setStroke(Math.max(1, dp(1)), 0x29FFFFFF);
+        t.setBackground(g);
+        t.setPadding(dp(11), dp(5), dp(11), dp(5));
         t.setOnClickListener(v -> r.run());
         return t;
     }
@@ -224,23 +170,53 @@ public class MaisActivity extends Activity {
         return l;
     }
 
+    /** Bloco com contorno fino (usado pelos Fluxos e por avisos isolados). */
     private LinearLayout cartao() {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(fundo(CARTAO, 14));
+        l.setBackground(Ui.contorno(this, CARTAO, 10));
         l.setPadding(dp(14), dp(10), dp(14), dp(12));
         l.setLayoutParams(margemTopo(-1, dp(8)));
         return l;
     }
 
+    /** Linha plana para pôr num bloco (Ui.bloco + Ui.por): fios finos entre as linhas, sem cartões empilhados. */
+    private LinearLayout linhaBloco() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setMinimumHeight(dp(52));
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setPadding(dp(14), dp(9), dp(14), dp(9));
+        return l;
+    }
+
+    /** Bloco de linhas já posto no corpo. */
+    private LinearLayout bloco() {
+        LinearLayout b = Ui.bloco(this);
+        corpo.addView(b, margemTopo(-1, dp(4)));
+        return b;
+    }
+
+    /** Linha de tabela compacta: rótulo à esquerda e valores alinhados à direita. */
+    private LinearLayout linhaTabela(String rotulo, int corRotulo, String... valores) {
+        LinearLayout l = new LinearLayout(this);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setMinimumHeight(dp(44));
+        l.setPadding(dp(14), dp(6), dp(14), dp(6));
+        l.addView(Ui.umaLinha(Ui.texto(this, rotulo, 14, false, corRotulo)), new LinearLayout.LayoutParams(0, -2, 1));
+        for (int i = 0; i < valores.length; i++) {
+            TextView v = Ui.texto(this, valores[i], 13, i == valores.length - 1, i == valores.length - 1 ? Ui.TEXTO : Ui.TEXTO_2);
+            v.setGravity(Gravity.END);
+            v.setSingleLine(true);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(i == valores.length - 1 ? 84 : 72), -2);
+            lp.leftMargin = dp(6);
+            l.addView(v, lp);
+        }
+        return l;
+    }
+
     private EditText campo(String dica, boolean multilinha) {
-        EditText e = new EditText(this);
-        e.setHint(dica);
-        e.setTextColor(Color.WHITE);
-        e.setHintTextColor(TEXTO_2);
-        e.setTextSize(15);
-        e.setBackground(fundo(CARTAO_2, 14));
-        e.setPadding(dp(14), dp(10), dp(14), dp(10));
+        EditText e = Ui.campo(this, dica, null);
         if (multilinha) {
             e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
             e.setMinLines(3);
@@ -330,7 +306,7 @@ public class MaisActivity extends Activity {
                 runOnUiThread(() -> {
                     if (g != geracao || isFinishing()) return;
                     corpo.removeAllViews();
-                    corpo.addView(texto("⚠️ " + m, 14, false, AMARELO), margemTopo(-1, dp(14)));
+                    corpo.addView(texto(m, 14, false, AMARELO), margemTopo(-1, dp(14)));
                     corpo.addView(botao("Tentar de novo", false, this::carregarAba));
                 });
             }
@@ -347,7 +323,7 @@ public class MaisActivity extends Activity {
                 JSONObject r = t.rodar();
                 mostrarAviso(pronto == null ? "" : pronto, false);
                 runOnUiThread(() -> { if (!isFinishing()) { if (depois != null) depois.usar(r); else carregarAba(); } });
-            } catch (Exception e) { mostrarAviso("⚠️ " + amigavel(e.getMessage()), true); }
+            } catch (Exception e) { mostrarAviso(amigavel(e.getMessage()), true); }
         }).start();
     }
 
@@ -388,26 +364,37 @@ public class MaisActivity extends Activity {
         for (int i = 0; i < servidores.length(); i++) {
             JSONObject s = servidores.optJSONObject(i);
             String id = s.optString("id");
-            JSONObject info = s.optJSONObject("servidor");
-            String p = info != null ? info.optString("plataforma") : "";
-            String ic = p.equals("vps") ? "☁️" : p.equals("android") || p.isEmpty() ? "📱" : "💻";
             String nome = id.equals("local") ? "Este celular" : s.optString("nome", "Servidor");
-            porPilula(seletor, pilula(ic + " " + nome, id.equals(serv), () -> {
+            boolean on = id.equals(serv);
+            LinearLayout c = new LinearLayout(this);
+            c.setGravity(Gravity.CENTER_VERTICAL);
+            GradientDrawable g = Ui.fundo(this, on ? Ui.ELEVADO : 0x00000000, 8);
+            g.setStroke(Math.max(1, dp(1)), on ? 0x33FFFFFF : Ui.BORDA);
+            c.setBackground(g);
+            c.setPadding(dp(9), dp(5), dp(11), dp(5));
+            Icone ic = Ui.icone(this, Ui.iconePlataforma(s), on ? Ui.TEXTO : Ui.TEXTO_2, 16);
+            ((LinearLayout.LayoutParams) ic.getLayoutParams()).rightMargin = dp(6);
+            c.addView(ic);
+            c.addView(Ui.texto(this, nome, 13, on, on ? Ui.TEXTO : Ui.TEXTO_2));
+            c.setOnClickListener(v -> {
                 if (id.equals(serv)) return;
                 serv = id;
                 topicoAberto = null;
                 mostrarAviso("", false);
                 desenharSeletor();
                 carregarAba();
-            }));
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.rightMargin = dp(6);
+            seletor.addView(c, lp);
         }
     }
 
     private void desenharAbas() {
         abasView.removeAllViews();
-        for (String[] a : ABAS) porPilula(abasView, pilula(a[1], a[0].equals(aba), () -> {
-            if (a[0].equals(aba) && topicoAberto == null) return;
-            aba = a[0];
+        abasView.addView(Ui.abasComFio(this, ABAS, aba, id -> {
+            if (id.equals(aba) && topicoAberto == null) return;
+            aba = id;
             topicoAberto = null;
             mostrarAviso("", false);
             desenharAbas();
@@ -420,7 +407,7 @@ public class MaisActivity extends Activity {
         h.removeCallbacks(atualizarTopico);
         carregando();
         switch (aba) {
-            case "fluxos": buscar("fluxos", null, 75_000, this::desenharFluxos); break;
+            case "fluxos": abrirFluxos(); break;   // a aba Fluxos mora toda na seção "Fluxos" abaixo (fácil de trocar)
             case "uso": carregarUso(); break;
             case "biblioteca": buscar("biblioteca", bibArgs(), 75_000, this::desenharBiblioteca); break;
             case "crm": buscar("crm", null, 75_000, this::desenharCrm); break;
@@ -455,7 +442,7 @@ public class MaisActivity extends Activity {
 
     // ---------- Tópicos ----------
 
-    private static final String[][] GRUPOS = {{"precisa erro", "🙋 Precisa de você"}, {"trabalhando", "⏳ Trabalhando"},
+    private static final String[][] GRUPOS = {{"precisa erro", "Precisa de você"}, {"trabalhando", "Trabalhando"},
             {"espera", "🕒 Em espera"}, {"pronto", "✅ Pronto"}, {"concluido", "📦 Concluído"}};
 
     private static String nomeEstado(String e) {
@@ -482,8 +469,14 @@ public class MaisActivity extends Activity {
 
     private void desenharTopicos(JSONObject r) {
         corpo.removeAllViews();
-        corpo.addView(texto("Delegue uma tarefa e volte depois para a resposta. Cada tópico roda numa conversa separada da gota.", 13, false, TEXTO_2), margemTopo(-1, dp(10)));
-        corpo.addView(botao("+  Novo tópico", true, this::novoTopico));
+        LinearLayout cab = new LinearLayout(this);
+        cab.setGravity(Gravity.CENTER_VERTICAL);
+        TextView d = texto("Delegue uma tarefa e volte depois para a resposta. Cada tópico roda numa conversa separada da gota.", 13, false, Ui.TEXTO_2);
+        cab.addView(d, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView novo = Ui.botaoLinha(this, "＋ Novo tópico", true, this::novoTopico);
+        ((LinearLayout.LayoutParams) novo.getLayoutParams()).leftMargin = dp(10);
+        cab.addView(novo);
+        corpo.addView(cab, margemTopo(-1, dp(12)));
         JSONArray l = r.optJSONArray("topicos");
         if (l == null || l.length() == 0) {
             corpo.addView(texto("Nenhum tópico ainda. Ex.: \"pesquise 3 opções de notebook até R$ 4 mil e compare\".", 14, false, TEXTO_2), margemTopo(-1, dp(14)));
@@ -497,19 +490,38 @@ public class MaisActivity extends Activity {
                 if (t != null && (" " + g[0] + " ").contains(" " + t.optString("estado") + " ")) doGrupo.add(t);
             }
             if (doGrupo.isEmpty()) continue;
-            corpo.addView(titulo(g[1] + " (" + doGrupo.size() + ")"));
+            corpo.addView(titulo(g[1] + "  " + doGrupo.size()));
+            LinearLayout bl = bloco();
             for (JSONObject t : doGrupo) {
                 String est = t.optString("estado");
                 if (est.equals("trabalhando") || est.equals("espera")) algumTrabalhando = true;
-                LinearLayout k = cartao();
-                k.addView(texto((t.optBoolean("lido", true) ? "" : "● ") + t.optString("titulo", "Tópico"), 15, true, Color.WHITE));
-                k.addView(texto(t.optString("gota_nome", t.optString("gota")) + " · " + nomeEstado(est) + " · " + quando(t.optDouble("atualizado", 0)),
-                        12, false, corEstado(est)));
-                String ult = est.equals("trabalhando") ? "⏳ trabalhando…" : est.equals("espera") ? "🕒 na fila" : t.optString("ultima");
-                if (!ult.isEmpty()) k.addView(texto(curto(semMarcas(ult), 140), 13, false, TEXTO_2));
+                LinearLayout k = new LinearLayout(this);
+                k.setGravity(Gravity.CENTER_VERTICAL);
+                k.setMinimumHeight(dp(56));
+                k.setPadding(dp(14), dp(9), dp(12), dp(9));
+                k.setBackground(Ui.toque(this, 0, 0));
+                View p = Ui.ponto(this, corEstado(est), 8);
+                ((LinearLayout.LayoutParams) p.getLayoutParams()).rightMargin = dp(12);
+                k.addView(p);
+                LinearLayout col = new LinearLayout(this);
+                col.setOrientation(LinearLayout.VERTICAL);
+                LinearLayout l1 = new LinearLayout(this);
+                l1.setGravity(Gravity.CENTER_VERTICAL);
+                boolean naoLido = !t.optBoolean("lido", true);
+                l1.addView(Ui.umaLinha(Ui.texto(this, t.optString("titulo", "Tópico"), 14.5f, naoLido, Ui.TEXTO)), new LinearLayout.LayoutParams(0, -2, 1));
+                TextView q = Ui.texto(this, quando(t.optDouble("atualizado", 0)), 12, false, naoLido ? Ui.ROXO : Ui.TEXTO_3);
+                q.setPadding(dp(8), 0, 0, 0);
+                l1.addView(q);
+                col.addView(l1);
+                String ult = est.equals("trabalhando") ? "trabalhando…" : est.equals("espera") ? "na fila" : t.optString("ultima");
+                String sub = t.optString("gota_nome", t.optString("gota")) + " · " + nomeEstado(est) + (ult.isEmpty() || ult.equals(nomeEstado(est)) ? "" : " · " + curto(semMarcas(ult), 120));
+                TextView s = Ui.umaLinha(Ui.texto(this, sub, 12.5f, false, Ui.TEXTO_2));
+                s.setPadding(0, dp(2), 0, 0);
+                col.addView(s);
+                k.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
                 String id = t.optString("id");
                 k.setOnClickListener(v -> abrirTopico(id, true));
-                corpo.addView(k);
+                Ui.por(bl, k);
             }
         }
         // enquanto alguma gota trabalha, atualiza a lista sozinha
@@ -551,7 +563,7 @@ public class MaisActivity extends Activity {
                     if (mostrarCarregando) {
                         corpo.removeAllViews();
                         corpo.addView(acao("‹ Tópicos", ROXO, () -> { topicoAberto = null; carregarAba(); }), margemTopo(-2, dp(12)));
-                        corpo.addView(texto("⚠️ " + m, 14, false, AMARELO));
+                        corpo.addView(texto(m, 14, false, AMARELO));
                     } else h.postDelayed(atualizarTopico, 6000);
                 });
             }
@@ -576,7 +588,7 @@ public class MaisActivity extends Activity {
             boolean eu = de.equals("eu"), sistema = de.equals("sistema");
             TextView b = texto(semMarcas(txt), 14, false, sistema ? TEXTO_2 : m.optBoolean("erro") ? VERMELHO : Color.WHITE);
             b.setTextIsSelectable(true);
-            b.setBackground(fundo(eu ? 0xFF312E81 : CARTAO, 14));
+            b.setBackground(eu ? fundo(CARTAO_2, 12) : Ui.contorno(this, CARTAO, 12));
             b.setPadding(dp(12), dp(8), dp(12), dp(8));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
             lp.topMargin = dp(8);
@@ -591,7 +603,7 @@ public class MaisActivity extends Activity {
             }
         }
         if (ocupado) {
-            corpo.addView(texto(est.equals("espera") ? "🕒 Na fila: começa quando outro tópico terminar." : "⏳ Trabalhando…", 14, false, AZUL), margemTopo(-1, dp(10)));
+            corpo.addView(texto(est.equals("espera") ? "Na fila: começa quando outro tópico terminar." : "Trabalhando…", 14, false, AZUL), margemTopo(-1, dp(10)));
             h.postDelayed(atualizarTopico, 4000);
         } else {
             if (!opcoes.isEmpty()) {
@@ -625,6 +637,11 @@ public class MaisActivity extends Activity {
     }
 
     // ---------- Fluxos ----------
+    // Tudo da aba Fluxos fica aqui (abrirFluxos e o que ele usa). Para trocar a aba por outra tela (ex.: uma WebView),
+    // basta mudar abrirFluxos(): o resto da MaisActivity não depende destes métodos.
+
+    private void abrirFluxos() { buscar("fluxos", null, 75_000, this::desenharFluxos); }
+
 
     private static final String[] DIAS = {"Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"};
 
@@ -824,7 +841,7 @@ public class MaisActivity extends Activity {
                 runOnUiThread(() -> { if (g == geracao) desenharDias(r); });
             } catch (Exception e) {
                 String m = amigavel(e.getMessage());
-                runOnUiThread(() -> { if (g == geracao) { blocoDias.removeAllViews(); blocoDias.addView(texto("⚠️ " + m, 14, false, AMARELO)); } });
+                runOnUiThread(() -> { if (g == geracao) { blocoDias.removeAllViews(); blocoDias.addView(texto(m, 14, false, AMARELO)); } });
             }
         }).start();
         new Thread(() -> {
@@ -833,7 +850,7 @@ public class MaisActivity extends Activity {
                 runOnUiThread(() -> { if (g == geracao) desenharPlanos(r.optJSONArray("planos")); });
             } catch (Exception e) {
                 String m = amigavel(e.getMessage());
-                runOnUiThread(() -> { if (g == geracao) { blocoPlanos.removeAllViews(); blocoPlanos.addView(texto("⚠️ " + m, 14, false, AMARELO)); } });
+                runOnUiThread(() -> { if (g == geracao) { blocoPlanos.removeAllViews(); blocoPlanos.addView(texto(m, 14, false, AMARELO)); } });
             }
         }).start();
     }
@@ -841,28 +858,45 @@ public class MaisActivity extends Activity {
     private void desenharPlanos(JSONArray ps) {
         blocoPlanos.removeAllViews();
         if (ps == null || ps.length() == 0) { blocoPlanos.addView(texto("Nenhuma conta do Claude ou do ChatGPT conectada nesse servidor.", 14, false, TEXTO_2)); return; }
+        LinearLayout bl = Ui.bloco(this);
+        blocoPlanos.addView(bl);
         for (int i = 0; i < ps.length(); i++) {
             JSONObject c = ps.optJSONObject(i);
             if (c == null) continue;
-            LinearLayout k = cartao();
-            k.addView(texto(c.optString("conta"), 15, true, Color.WHITE));
+            LinearLayout k = linhaBloco();
+            k.addView(Ui.umaLinha(Ui.texto(this, c.optString("conta"), 14, true, Ui.TEXTO)));
             JSONArray its = c.optJSONArray("itens");
             if (its == null || its.length() == 0) k.addView(texto("sem dados", 13, false, TEXTO_2));
             for (int j = 0; its != null && j < its.length(); j++) {
                 JSONObject it = its.optJSONObject(j);
                 int pct = Math.max(0, Math.min(100, it.optInt("pct")));
                 String renova = it.optString("renova");
-                k.addView(texto(it.optString("nome") + ": " + pct + "%" + (renova.isEmpty() ? "" : " · renova " + renova), 13, false,
-                        pct >= 90 ? VERMELHO : pct >= 70 ? AMARELO : Color.WHITE));
-                ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
-                pb.setMax(100);
-                pb.setProgress(pct);
-                pb.setProgressTintList(android.content.res.ColorStateList.valueOf(pct >= 90 ? 0xFFF87171 : pct >= 70 ? 0xFFFBBF24 : 0xFF6366F1));
-                k.addView(pb, new LinearLayout.LayoutParams(-1, dp(10)));
+                LinearLayout l = new LinearLayout(this);
+                l.setGravity(Gravity.CENTER_VERTICAL);
+                l.setPadding(0, dp(6), 0, dp(2));
+                l.addView(Ui.umaLinha(Ui.texto(this, it.optString("nome") + (renova.isEmpty() ? "" : " · renova " + renova), 12.5f, false, Ui.TEXTO_2)),
+                        new LinearLayout.LayoutParams(0, -2, 1));
+                l.addView(Ui.texto(this, pct + "%", 13, true, pct >= 90 ? VERMELHO : pct >= 70 ? AMARELO : Ui.TEXTO));
+                k.addView(l);
+                k.addView(barra(pct, pct >= 90 ? 0xFFF87171 : pct >= 70 ? 0xFFFBBF24 : 0xFFBDBDC2), new LinearLayout.LayoutParams(-1, dp(4)));
             }
             if (!c.optString("obs").isEmpty()) k.addView(texto("(" + c.optString("obs") + ")", 12, false, TEXTO_2));
-            blocoPlanos.addView(k);
+            Ui.por(bl, k);
         }
+    }
+
+    /** Barra fina de porcentagem (trilho elevado + preenchimento). */
+    private View barra(int pct, int cor) {
+        FrameLayout f = new FrameLayout(this);
+        f.setBackground(fundo(CARTAO_2, 2));
+        View v = new View(this);
+        v.setBackground(fundo(cor, 2));
+        f.addView(v, new FrameLayout.LayoutParams(0, -1));
+        f.addOnLayoutChangeListener((x, l, t, r, b, ol, ot, or, ob) -> {
+            int w = Math.round((r - l) * pct / 100f);
+            if (v.getLayoutParams().width != w) { v.getLayoutParams().width = w; v.post(v::requestLayout); }
+        });
+        return f;
     }
 
     private void desenharDias(JSONObject r) {
@@ -877,21 +911,28 @@ public class MaisActivity extends Activity {
             max = Math.max(max, d.optInt("msgs"));
         }
         blocoDias.addView(titulo("Últimos 30 dias"));
-        LinearLayout k = cartao();
-        k.addView(texto(msgs + (msgs == 1 ? " mensagem" : " mensagens") + " · " + String.format(new Locale("pt", "BR"), "%,d", tokens) + " tokens"
-                + (custo > 0 ? " · US$ " + String.format(Locale.ROOT, "%.2f", custo) : ""), 15, true, Color.WHITE));
+        LinearLayout bl = Ui.bloco(this);
+        blocoDias.addView(bl);
+        // números em destaque, lado a lado (como o topo da tela Uso do PC)
+        LinearLayout nums = new LinearLayout(this);
+        nums.setPadding(dp(14), dp(12), dp(14), dp(10));
+        nums.addView(numero(custo > 0 ? "US$ " + String.format(Locale.ROOT, "%.2f", custo) : "—", "custo"), new LinearLayout.LayoutParams(0, -2, 1));
+        nums.addView(numero(String.valueOf(msgs), msgs == 1 ? "mensagem" : "mensagens"), new LinearLayout.LayoutParams(0, -2, 1));
+        nums.addView(numero(compacto(tokens), "tokens"), new LinearLayout.LayoutParams(0, -2, 1));
+        Ui.por(bl, nums);
         // barrinhas por dia (altura = mensagens)
+        LinearLayout graf = linhaBloco();
         LinearLayout barras = new LinearLayout(this);
         barras.setGravity(Gravity.BOTTOM);
         for (int i = 0; dias != null && i < dias.length(); i++) {
             int n = dias.optJSONObject(i).optInt("msgs");
             View b = new View(this);
-            b.setBackground(fundo(n > 0 ? 0xFF6366F1 : CARTAO_2, 2));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Math.max(dp(2), dp(70) * n / max), 1);
+            b.setBackground(fundo(n > 0 ? 0xFFBDBDC2 : CARTAO_2, 2));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, Math.max(dp(2), dp(64) * n / max), 1);
             lp.setMargins(dp(1), 0, dp(1), 0);
             barras.addView(b, lp);
         }
-        k.addView(barras, margemTopo(-1, dp(8)));
+        graf.addView(barras, new LinearLayout.LayoutParams(-1, dp(66)));
         if (dias != null && dias.length() > 0) {
             LinearLayout datas = new LinearLayout(this);
             TextView a = texto(dataCurta(dias.optJSONObject(0).optString("dia")), 11, false, TEXTO_2);
@@ -899,34 +940,60 @@ public class MaisActivity extends Activity {
             z.setGravity(Gravity.END);
             datas.addView(a, new LinearLayout.LayoutParams(0, -2, 1));
             datas.addView(z, new LinearLayout.LayoutParams(0, -2, 1));
-            k.addView(datas);
+            graf.addView(datas);
         }
-        blocoDias.addView(k);
+        Ui.por(bl, graf);
 
         JSONArray ps = r.optJSONArray("provedores");
         if (ps != null && ps.length() > 0) {
             blocoDias.addView(titulo("Por provedor"));
+            LinearLayout t = Ui.bloco(this);
+            blocoDias.addView(t);
+            Ui.por(t, cabecalhoTabela("Provedor", "Msgs", "Tokens", "Custo"));
             for (int i = 0; i < ps.length(); i++) {
                 JSONObject p = ps.optJSONObject(i);
-                LinearLayout c = cartao();
-                c.addView(texto(p.optString("nome", p.optString("provedor")), 15, true, Color.WHITE));
                 double cu = p.optDouble("custo", 0);
-                c.addView(texto(p.optInt("msgs") + " mensagens · " + String.format(new Locale("pt", "BR"), "%,d", p.optLong("tin") + p.optLong("tout")) + " tokens"
-                        + (cu > 0 ? " · US$ " + String.format(Locale.ROOT, "%.2f", cu) : ""), 13, false, TEXTO_2));
-                blocoDias.addView(c);
+                Ui.por(t, linhaTabela(p.optString("nome", p.optString("provedor")), Ui.TEXTO, String.valueOf(p.optInt("msgs")),
+                        compacto(p.optLong("tin") + p.optLong("tout")), cu > 0 ? "US$ " + String.format(Locale.ROOT, "%.2f", cu) : "—"));
             }
         }
         JSONArray gs = r.optJSONArray("gotas");
         if (gs != null && gs.length() > 0) {
             blocoDias.addView(titulo("Por gota"));
-            LinearLayout c = cartao();
+            LinearLayout t = Ui.bloco(this);
+            blocoDias.addView(t);
             for (int i = 0; i < Math.min(gs.length(), 12); i++) {
                 JSONObject g = gs.optJSONObject(i);
-                c.addView(texto(g.optString("nome") + " · " + g.optInt("msgs") + " mensagens", 14, false, Color.WHITE));
+                Ui.por(t, linhaTabela(g.optString("nome"), Ui.TEXTO, g.optInt("msgs") + " msgs"));
             }
-            blocoDias.addView(c);
         }
         if (msgs == 0) blocoDias.addView(texto("Ainda sem uso registrado nesse servidor (a contagem começou nesta versão).", 13, false, TEXTO_2));
+    }
+
+    private LinearLayout numero(String valor, String rotulo) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.addView(Ui.umaLinha(Ui.texto(this, valor, 19, true, Ui.TEXTO)));
+        l.addView(Ui.texto(this, rotulo, 12, false, Ui.TEXTO_2));
+        return l;
+    }
+
+    private LinearLayout cabecalhoTabela(String rotulo, String... cols) {
+        LinearLayout l = linhaTabela(rotulo, Ui.TEXTO_3, cols);
+        l.setMinimumHeight(dp(34));
+        for (int i = 0; i < l.getChildCount(); i++) {
+            TextView t = (TextView) l.getChildAt(i);
+            t.setTextColor(Ui.TEXTO_3);
+            t.setTextSize(11.5f);
+            t.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        }
+        return l;
+    }
+
+    private static String compacto(long n) {
+        if (n >= 1_000_000) return String.format(Locale.ROOT, "%.1f mi", n / 1e6).replace('.', ',');
+        if (n >= 10_000) return (n / 1000) + " mil";
+        return String.format(new Locale("pt", "BR"), "%,d", n);
     }
 
     private static String dataCurta(String iso) {
@@ -935,47 +1002,58 @@ public class MaisActivity extends Activity {
 
     // ---------- Biblioteca ----------
 
-    private static final String[][] TIPOS = {{"", "Tudo", "🗂️"}, {"imagem", "Imagens", "🖼️"}, {"documento", "Documentos", "📄"},
-            {"planilha", "Planilhas", "📊"}, {"audio", "Áudios", "🎵"}, {"video", "Vídeos", "🎬"}, {"codigo", "Código", "💻"}, {"outro", "Outros", "📎"}};
+    private static final String[][] TIPOS = {{"", "Tudo"}, {"imagem", "Imagens"}, {"documento", "Documentos"},
+            {"planilha", "Planilhas"}, {"audio", "Áudios"}, {"video", "Vídeos"}, {"codigo", "Código"}, {"outro", "Outros"}};
 
     private JSONObject bibArgs() {
         try { return new JSONObject().put("tipo", bibTipo).put("busca", bibBusca); } catch (Exception e) { return new JSONObject(); }
     }
 
-    private static String iconeTipo(String t) {
-        for (String[] x : TIPOS) if (x[0].equals(t) && !t.isEmpty()) return x[2];
-        return "📎";
+    /** Ícone de traço do tipo de arquivo. */
+    private static int iconeTipo(String t) {
+        switch (t) {
+            case "imagem": case "video": return Icone.IMAGEM;
+            case "planilha": return Icone.USO;
+            case "audio": return Icone.SOM;
+            case "codigo": return Icone.TECLADO;
+            case "documento": return Icone.DOCUMENTO;
+            default: return Icone.CLIPE;
+        }
     }
 
     private void desenharBiblioteca(JSONObject r) {
         corpo.removeAllViews();
-        corpo.addView(texto("Os arquivos que as gotas criaram ou receberam. Toque para abrir ou compartilhar.", 13, false, TEXTO_2), margemTopo(-1, dp(10)));
+        corpo.addView(texto("Os arquivos que as gotas criaram ou receberam. Toque para abrir ou compartilhar.", 13, false, TEXTO_2), margemTopo(-1, dp(12)));
         JSONObject cont = r.optJSONObject("contagem");
         LinearLayout tipos = new LinearLayout(this);
         for (String[] t : TIPOS) {
             int n = t[0].isEmpty() ? r.optInt("total") : cont == null ? 0 : cont.optInt(t[0]);
             if (n == 0 && !t[0].isEmpty() && !t[0].equals(bibTipo)) continue;
-            porPilula(tipos, pilula(t[2] + " " + t[1] + " " + n, t[0].equals(bibTipo), () -> { bibTipo = t[0]; carregarAba(); }));
+            porPilula(tipos, pilula(t[1] + "  " + n, t[0].equals(bibTipo), () -> { bibTipo = t[0]; carregarAba(); }));
         }
         corpo.addView(rolavel(tipos), margemTopo(-1, dp(8)));
-        EditText busca = campo("Buscar pelo nome…", false);
-        busca.setText(bibBusca);
-        busca.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        busca.setOnEditorActionListener((v, a, ev) -> { bibBusca = busca.getText().toString().trim(); carregarAba(); return true; });
-        corpo.addView(busca);
+        EditText[] be = new EditText[1];
+        LinearLayout busca = Ui.busca(this, "Buscar pelo nome…", be);
+        be[0].setText(bibBusca);
+        be[0].setOnEditorActionListener((v, a, ev) -> { bibBusca = be[0].getText().toString().trim(); carregarAba(); return true; });
+        corpo.addView(busca, margemTopo(-1, dp(10)));
         JSONArray l = r.optJSONArray("arquivos");
         if (l == null || l.length() == 0) {
             corpo.addView(texto(bibBusca.isEmpty() ? "Nenhum arquivo ainda." : "Nada encontrado com \"" + bibBusca + "\".", 14, false, TEXTO_2), margemTopo(-1, dp(12)));
             return;
         }
+        corpo.addView(new View(this), new LinearLayout.LayoutParams(1, dp(8)));
+        LinearLayout bl = bloco();
         for (int i = 0; i < Math.min(l.length(), 200); i++) {
             JSONObject a = l.optJSONObject(i);
             if (a == null) continue;
-            LinearLayout k = cartao();
-            k.addView(texto(iconeTipo(a.optString("tipo")) + " " + a.optString("nome"), 14, true, Color.WHITE));
-            k.addView(texto(a.optString("origem") + " · " + tamanho(a.optLong("tamanho")) + " · " + quando(a.optDouble("t", 0)), 12, false, TEXTO_2));
-            k.setOnClickListener(v -> abrirArquivo(a.optString("caminho"), a.optString("nome")));
-            corpo.addView(k);
+            View ic = Ui.icone(this, iconeTipo(a.optString("tipo")), Ui.TEXTO_2, 20);
+            LinearLayout k = Ui.linha(this, ic, a.optString("nome"),
+                    a.optString("origem") + " · " + tamanho(a.optLong("tamanho")) + " · " + quando(a.optDouble("t", 0)), null,
+                    () -> abrirArquivo(a.optString("caminho"), a.optString("nome")));
+            Ui.umaLinha((TextView) ((LinearLayout) k.getChildAt(1)).getChildAt(0));
+            Ui.umaLinha((TextView) ((LinearLayout) k.getChildAt(1)).getChildAt(1));
+            Ui.por(bl, k);
         }
         if (l.length() > 200) corpo.addView(texto("Mostrando os 200 mais recentes. Use a busca para achar os outros.", 12, false, TEXTO_2));
     }
@@ -1001,15 +1079,15 @@ public class MaisActivity extends Activity {
                 java.io.File ff = f;
                 String tipo = Acoes.tipo(f);
                 android.media.MediaScannerConnection.scanFile(this, new String[]{f.getPath()}, new String[]{tipo}, (cam, uri) -> runOnUiThread(() -> {
-                    if (uri == null) { mostrarAviso("⚠️ O Android não achou o arquivo.", true); return; }
+                    if (uri == null) { mostrarAviso("O Android não achou o arquivo.", true); return; }
                     Intent ver = new Intent(Intent.ACTION_VIEW).setDataAndType(uri, tipo).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     Intent env = new Intent(Intent.ACTION_SEND).setType(tipo).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     Intent esc = Intent.createChooser(ver, ff.getName()).putExtra(Intent.EXTRA_INITIAL_INTENTS, new android.os.Parcelable[]{
                             Intent.createChooser(env, "Compartilhar")}).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     try { startActivity(esc); }
-                    catch (Exception e) { mostrarAviso("⚠️ Não achei um app para abrir esse arquivo.", true); }
+                    catch (Exception e) { mostrarAviso("Não achei um app para abrir esse arquivo.", true); }
                 }));
-            } catch (Exception e) { mostrarAviso("⚠️ Não consegui abrir: " + amigavel(e.getMessage()), true); }
+            } catch (Exception e) { mostrarAviso("Não consegui abrir: " + amigavel(e.getMessage()), true); }
         }).start();
     }
 
@@ -1048,16 +1126,21 @@ public class MaisActivity extends Activity {
     private void desenharCrm(JSONObject r) {
         corpo.removeAllViews();
         corpo.addView(texto("Clientes e pagamentos que as gotas anotam. Para editar ou importar, use a janela da Gota no computador ou a Gota na web "
-                + "(ou peça para a gota).", 13, false, TEXTO_2), margemTopo(-1, dp(10)));
+                + "(ou peça para a gota).", 13, false, TEXTO_2), margemTopo(-1, dp(12)));
         JSONObject res = r.optJSONObject("resumo");
         if (res != null) {
-            LinearLayout k = cartao();
-            k.addView(texto("💰 Recebido no mês: " + reais(res.optDouble("recebido_mes", 0)), 15, true, VERDE));
-            k.addView(texto("A receber: " + reais(res.optDouble("a_receber", 0)), 14, false, Color.WHITE));
+            LinearLayout bl = bloco();
+            ((LinearLayout.LayoutParams) bl.getLayoutParams()).topMargin = dp(10);
+            LinearLayout nums = new LinearLayout(this);
+            nums.setPadding(dp(14), dp(12), dp(14), dp(10));
+            nums.addView(numero(reais(res.optDouble("recebido_mes", 0)), "recebido no mês"), new LinearLayout.LayoutParams(0, -2, 1));
+            nums.addView(numero(reais(res.optDouble("a_receber", 0)), "a receber"), new LinearLayout.LayoutParams(0, -2, 1));
             double atr = res.optDouble("atrasado", 0);
-            if (atr > 0) k.addView(texto("Atrasado: " + reais(atr), 14, true, VERMELHO));
-            k.addView(texto(res.optInt("clientes") + " clientes · " + res.optInt("leads") + " em negociação", 13, false, TEXTO_2));
-            corpo.addView(k);
+            LinearLayout na = numero(reais(atr), "atrasado");
+            if (atr > 0) ((TextView) na.getChildAt(0)).setTextColor(VERMELHO);
+            nums.addView(na, new LinearLayout.LayoutParams(0, -2, 1));
+            Ui.por(bl, nums);
+            Ui.por(bl, linhaTabela(res.optInt("clientes") + " clientes · " + res.optInt("leads") + " em negociação", Ui.TEXTO_2));
         }
         JSONArray cl = r.optJSONArray("clientes");
         java.util.Map<String, String> nomes = new java.util.HashMap<>();
@@ -1078,18 +1161,19 @@ public class MaisActivity extends Activity {
             return a.optString("vencimento").compareTo(b.optString("vencimento"));
         });
         if (!abertos.isEmpty()) {
-            corpo.addView(titulo("Pagamentos em aberto"));
+            corpo.addView(titulo("Pagamentos em aberto  " + abertos.size()));
+            LinearLayout bl = bloco();
+            Ui.por(bl, cabecalhoTabela("Descrição", "Vence", "Valor"));
             for (JSONObject p : abertos) {
                 boolean atrasado = p.optString("estado_visto").equals("atrasado");
-                LinearLayout k = cartao();
                 String quem = nomes.getOrDefault(p.optString("cliente"), "");
-                k.addView(texto(p.optString("descricao", "Pagamento") + (quem.isEmpty() ? "" : " · " + quem), 14, true, Color.WHITE));
                 double v = 0;
                 try { v = Double.parseDouble(p.optString("valor", "0")); } catch (Exception ignored) {}
                 String venc = p.optString("vencimento");
-                k.addView(texto(reais(v) + (venc.length() >= 10 ? " · vence " + venc.substring(8, 10) + "/" + venc.substring(5, 7) : "")
-                        + (atrasado ? " · atrasado" : ""), 13, false, atrasado ? VERMELHO : TEXTO_2));
-                corpo.addView(k);
+                LinearLayout k = linhaTabela(p.optString("descricao", "Pagamento") + (quem.isEmpty() ? "" : " · " + quem), Ui.TEXTO,
+                        venc.length() >= 10 ? venc.substring(8, 10) + "/" + venc.substring(5, 7) : "—", reais(v));
+                if (atrasado) ((TextView) k.getChildAt(1)).setTextColor(VERMELHO);
+                Ui.por(bl, k);
             }
         }
         JSONArray etapas = r.optJSONArray("etapas");
@@ -1105,18 +1189,20 @@ public class MaisActivity extends Activity {
                 if (c != null && c.optString("etapa", "lead").equals(et)) doGrupo.add(c);
             }
             if (doGrupo.isEmpty()) continue;
-            corpo.addView(titulo(nomeEtapa(et) + " (" + doGrupo.size() + ")"));
+            corpo.addView(titulo(nomeEtapa(et) + "  " + doGrupo.size()));
+            LinearLayout bl = bloco();
             for (JSONObject c : doGrupo) {
-                LinearLayout k = cartao();
-                k.addView(texto(c.optString("nome") + (c.optString("empresa").isEmpty() ? "" : " · " + c.optString("empresa")), 14, true, Color.WHITE));
                 String contato = (c.optString("telefone") + "  " + c.optString("email")).trim();
-                if (!contato.isEmpty()) k.addView(texto(contato, 12, false, TEXTO_2));
                 String notas = c.optString("notas");
-                if (!notas.isEmpty()) {
-                    k.addView(texto(curto(notas, 120), 12, false, TEXTO_2));
-                    k.setOnClickListener(v -> dialogo().setTitle(c.optString("nome")).setMessage(notas).setPositiveButton("Fechar", null).show());
-                }
-                corpo.addView(k);
+                String sub = contato.isEmpty() ? curto(notas, 90) : contato;
+                TextView inicial = Ui.texto(this, c.optString("nome", "?").isEmpty() ? "?" : c.optString("nome").substring(0, 1).toUpperCase(Locale.ROOT), 13, true, Ui.TEXTO);
+                inicial.setGravity(Gravity.CENTER);
+                inicial.setBackground(Ui.circulo(CARTAO_2));
+                inicial.setLayoutParams(new LinearLayout.LayoutParams(dp(30), dp(30)));
+                LinearLayout k = Ui.linha(this, inicial, c.optString("nome") + (c.optString("empresa").isEmpty() ? "" : " · " + c.optString("empresa")), sub,
+                        notas.isEmpty() ? null : Ui.icone(this, Icone.SETA, Ui.TEXTO_3, 16),
+                        notas.isEmpty() ? null : () -> dialogo().setTitle(c.optString("nome")).setMessage(notas).setPositiveButton("Fechar", null).show());
+                Ui.por(bl, k);
             }
         }
     }
