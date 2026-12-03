@@ -677,6 +677,7 @@ public class FloatService extends Service {
             for (int k = 0; k < gs.length(); k++) {
                 JSONObject o = gs.optJSONObject(k);
                 if (o == null || o.optString("id").isEmpty() || !o.optBoolean("visivel", true)) continue;
+                if (!local && o.has("espelhada") && !o.optBoolean("espelhada")) continue;   // de outro aparelho: só as adicionadas
                 if (local) {   // as daqui já estão na tela: só o contador de não lidas
                     Bolha b = bolhas.get(o.optString("id"));
                     if (b != null && !b.painelAberto && o.has("nao_lidas")) b.marcarNaoLidas(o.optInt("nao_lidas"));

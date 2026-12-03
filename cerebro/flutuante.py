@@ -583,8 +583,8 @@ class Gotinha(Gtk.Application):
                 if sid != 'local' and (not self.remotas or not s.get('online') or int(s.get('v') or 1) < 2):
                     continue
                 for g in s.get('gotas') or []:
-                    if not g.get('id') or g.get('visivel') is False:
-                        continue
+                    if not g.get('id') or g.get('visivel') is False or (sid != 'local' and g.get('espelhada') is False):
+                        continue   # de outro aparelho: só as adicionadas (espelhos)
                     l.append({'s': sid, 'g': g['id'], 'nome': g.get('nome') or 'Gota', 'cor': g.get('cor') or 'azul',
                               'roupa': g.get('roupa') or 'auto', 'forma': g.get('forma') or 'gota',
                               'nao_lidas': int(g.get('nao_lidas') or 0), 'servidor_nome': s.get('nome') or ''})
