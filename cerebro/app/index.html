@@ -11,7 +11,7 @@
 <script type="module" src="app.js"></script>
 </head>
 <body>
-<main id="sem-acesso" class="painel" hidden>
+<main id="sem-acesso" class="painel-vazio" hidden>
   <div class="centro-vazio">
     <canvas id="gota-sem-acesso" class="gota-grande"></canvas>
     <h2>Abra a Gota pelo atalho</h2>
@@ -19,40 +19,82 @@
   </div>
 </main>
 
-<main id="painel" class="painel" hidden>
-  <header id="topo">
-    <canvas id="avatar" class="avatar"></canvas>
-    <div class="nomes"><div id="cab-nome"></div><div id="cab-estado"></div></div>
-    <button id="nova-conversa" class="redondo" title="Nova conversa"></button>
-    <button id="trazer-gota" class="redondo" title="Gotas de outros aparelhos"></button>
-    <button id="abrir-config" class="redondo" title="Configurações"></button>
-  </header>
-  <nav id="gotas" hidden></nav>
-  <div class="linha-div"></div>
-  <div id="pilulas"></div>
-  <div id="aprovacoes"></div>
-  <div id="mensagens"></div>
-  <div id="anexos"></div>
-  <form id="form-msg">
-    <textarea id="texto" rows="1" placeholder="Pergunte qualquer coisa…" maxlength="4000"></textarea>
-    <input id="arquivo" type="file" multiple hidden>
-    <button id="anexar" type="button" class="redondo r38" title="Anexar arquivo"></button>
-    <button id="enviar" class="enviar" type="submit" title="Enviar"></button>
-  </form>
-</main>
+<div id="app" hidden>
+  <!-- barra lateral de ícones -->
+  <nav id="trilho">
+    <div id="trilho-itens"></div>
+    <div class="trilho-fim">
+      <button id="bt-mais" class="trilho-bt" title="Mais"><span class="ic"></span><small>Mais</small></button>
+      <button id="bt-config" class="trilho-bt" title="Configurações"><span class="ic"></span><small>Ajustes</small></button>
+    </div>
+  </nav>
+
+  <!-- lista de conversas (gotas de todos os servidores) -->
+  <aside id="lateral">
+    <div class="lateral-cab">
+      <button id="servidor-menu" class="servidor-bt" title="Servidores"><span id="servidor-nome">Todos os servidores</span> ▾</button>
+      <button id="nova-gota" class="redondo pequeno-r" title="Nova gota">＋</button>
+    </div>
+    <input id="busca" type="search" placeholder="Buscar conversa…" autocomplete="off">
+    <div id="filtros">
+      <button data-filtro="todos" class="filtro ativo">Todos</button>
+      <button data-filtro="nao-lidas" class="filtro">Não lidas <b id="total-nl"></b></button>
+    </div>
+    <div id="lista-conversas"></div>
+  </aside>
+
+  <!-- área principal -->
+  <section id="principal">
+    <div id="abas-conversa"></div>
+
+    <div id="vista-gotas" class="vista">
+      <header id="topo">
+        <button id="abrir-lista" class="redondo" title="Conversas"></button>
+        <canvas id="avatar" class="avatar"></canvas>
+        <div class="nomes"><div id="cab-nome"></div><div id="cab-estado"></div></div>
+        <select id="sel-modelo" title="Modelo desta conversa"></select>
+        <select id="sel-esforco" title="Esforço desta conversa">
+          <option value="">Normal</option><option value="rapido">Rápido</option><option value="profundo">Profundo</option>
+        </select>
+        <button id="nova-conversa" class="redondo" title="Nova conversa"></button>
+      </header>
+      <div class="linha-div"></div>
+      <div id="pilulas"></div>
+      <div id="aprovacoes"></div>
+      <div id="mensagens"></div>
+      <div id="anexos"></div>
+      <form id="form-msg">
+        <textarea id="texto" rows="1" placeholder="Pergunte qualquer coisa…" maxlength="4000"></textarea>
+        <input id="arquivo" type="file" multiple hidden>
+        <button id="anexar" type="button" class="redondo r38" title="Anexar arquivo"></button>
+        <button id="enviar" class="enviar" type="submit" title="Enviar"></button>
+      </form>
+    </div>
+
+    <div id="vista-outra" class="vista" hidden>
+      <header class="vista-cab"><button id="abrir-lista2" class="redondo" title="Conversas"></button><h2 id="vista-titulo"></h2><div id="vista-acoes"></div></header>
+      <div id="vista-conteudo"></div>
+    </div>
+  </section>
+</div>
+
+<div id="menu-flutuante" hidden></div>
 
 <div id="config" class="fundo-modal" hidden>
   <div class="modal">
     <header class="modal-cab">
       <button id="fechar-config" class="redondo" title="Fechar"></button>
       <b>Configurações</b>
+      <input id="busca-config" type="search" placeholder="Buscar nas configurações…" autocomplete="off">
     </header>
     <nav id="abas">
       <button data-aba="geral" class="aba ativa">Geral</button>
       <button data-aba="contas" class="aba">Contas de IA</button>
       <button data-aba="gotas" class="aba">Gotas</button>
-      <button data-aba="rede" class="aba">Rede</button>
+      <button data-aba="servidores" class="aba">Servidores</button>
+      <button data-aba="rede" class="aba">Conta Gota</button>
       <button data-aba="lembretes" class="aba">Lembretes</button>
+      <button data-aba="novidades" class="aba">Novidades e ajuda</button>
     </nav>
     <div id="conteudo-config"></div>
   </div>

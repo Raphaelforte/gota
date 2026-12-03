@@ -476,7 +476,30 @@ def _id(c, pasta_t, uid):
     return f'{c["id"]}{"t" if pasta_t else ""}-{int(uid)}'
 
 
+_PASTAS_CACHE = {}   # conta -> nomes das pastas no servidor (a tela de e-mail usa o índice no ID: 1p3-2345)
+
+
+def _pasta_indice(c, i):
+    l = _PASTAS_CACHE.get(c['id'])
+    if not l:
+        m = imap(c)
+        try:
+            l = _PASTAS_CACHE[c['id']] = [n for n, _, _ in pastas(m)]
+        finally:
+            try: m.logout()
+            except Exception: pass
+    if not 0 <= i < len(l):
+        raise Erro('Essa pasta não existe mais. Atualize a lista de e-mails.')
+    return l[i]
+
+
 def _abrir_id(mid):
+    rp = re.fullmatch(r'\s*(\d+)p(\d+)-(\d+)\s*', str(mid))
+    if rp:
+        c = next((x for x in contas() if x['id'] == rp.group(1)), None)
+        if not c:
+            raise Erro('Essa conta de e-mail não existe mais.')
+        return c, _pasta_indice(c, int(rp.group(2))), rp.group(3), False
     r = re.fullmatch(r'\s*(\d+)(t?)-(\d+)\s*', str(mid))
     if not r:
         raise Erro(f'ID de e-mail inválido: {mid} (use o ID que aparece entre colchetes, ex.: 1-2345)')
@@ -656,6 +679,40 @@ def ler(mid):
     if anexos:
         linhas.append('Anexos: ' + '; '.join(anexos))
     return '\n'.join(linhas) + '\n\n' + (t or '(sem texto)')
+
+
+def caixa(conta=None, pasta=0, dias=14, maximo=60, busca=''):
+    """Para a tela de E-mail: pastas da conta e os e-mails de uma delas (estruturado, mais novos primeiro).
+    pasta: índice na lista de pastas (0 = a caixa de entrada)."""
+    c = achar_conta(conta) or contas()[0]
+    m = imap(c)
+    try:
+        ps = pastas(m)
+        ordem = sorted(range(len(ps)), key=lambda k: (ps[k][0].upper() != 'INBOX', 0))
+        nomes = [ps[k][0] for k in ordem]
+        _PASTAS_CACHE[c['id']] = nomes
+        legs = [ps[k][1] for k in ordem]
+        i = pasta if 0 <= pasta < len(nomes) else 0
+        _ok(m.select(_q(nomes[i]), readonly=True), 'a pasta')
+        crit = ['SINCE', _data_imap(dias)]
+        t, crit_b = (busca or '').strip(), None
+        if t:
+            lit, q = _literal_ou_q(t)
+            if lit is not None:
+                m.literal = lit
+                crit = crit + ['TEXT']
+            else:
+                crit = crit + ['TEXT', q]
+        uids = _ok(m.uid('SEARCH', 'CHARSET', 'UTF-8', *crit) if t else m.uid('SEARCH', None, *crit), 'a busca')[0].split()
+        l = _cabecalhos(m, c, False, [u.decode() for u in uids[-maximo:]])
+    finally:
+        try: m.logout()
+        except Exception: pass
+    for x in l:
+        x['id'] = f'{c["id"]}p{i}-{x["uid"]}' if i else x['id']
+        x['conta'] = c['id']
+    return {'conta': c['id'], 'email': c['email'], 'modo': c.get('modo', 'ler'), 'pasta': i,
+            'pastas': [{'i': k, 'nome': legs[k]} for k in range(len(nomes))], 'itens': l}
 
 
 def listar_pastas(conta=None):
