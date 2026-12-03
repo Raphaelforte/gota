@@ -640,7 +640,17 @@ public class MaisActivity extends Activity {
     // Tudo da aba Fluxos fica aqui (abrirFluxos e o que ele usa). Para trocar a aba por outra tela (ex.: uma WebView),
     // basta mudar abrirFluxos(): o resto da MaisActivity não depende destes métodos.
 
-    private void abrirFluxos() { buscar("fluxos", null, 75_000, this::desenharFluxos); }
+    /** A aba Fluxos abre o editor em canvas (o mesmo do computador) numa WebView; a lista fica embaixo como resumo. */
+    private void abrirFluxos() {
+        startActivity(new android.content.Intent(this, FluxosActivity.class));
+        buscar("fluxos", null, 75_000, this::desenharFluxos);
+    }
+
+    /** Ícone do fluxo para a lista nativa: "ic:nome:cor" é ícone de traço do editor, não texto. */
+    private static String iconeFluxo(JSONObject f) {
+        String i = f.optString("icone", "");
+        return i.isEmpty() || i.startsWith("ic:") ? "" : i + " ";
+    }
 
 
     private static final String[] DIAS = {"Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"};
@@ -705,7 +715,8 @@ public class MaisActivity extends Activity {
     private void desenharFluxos(JSONObject r) {
         corpo.removeAllViews();
         corpo.addView(texto("Fluxos são rotinas em etapas: uma gota faz, você aprova e a gota avisa. Rodam sozinhos no horário ou quando você mandar. "
-                + "Para montar ou editar as etapas, use a janela da Gota no computador ou a Gota na web.", 13, false, TEXTO_2), margemTopo(-1, dp(10)));
+                + "Para montar ou editar as etapas, abra o editor.", 13, false, TEXTO_2), margemTopo(-1, dp(10)));
+        corpo.addView(botao("Abrir o editor de fluxos", true, () -> startActivity(new android.content.Intent(this, FluxosActivity.class))));
         JSONArray modelos = r.optJSONArray("modelos");
         corpo.addView(botao("+  Novo fluxo a partir de um modelo", true, () -> escolherModelo(modelos)));
         JSONArray fs = r.optJSONArray("fluxos");
@@ -720,7 +731,7 @@ public class MaisActivity extends Activity {
             String id = f.optString("id");
             boolean ativo = f.optBoolean("ativo", true), roda = rod.contains(id);
             LinearLayout k = cartao();
-            k.addView(texto(f.optString("icone", "🔀") + " " + f.optString("nome", "Fluxo"), 16, true, ativo ? Color.WHITE : TEXTO_2));
+            k.addView(texto(iconeFluxo(f) + f.optString("nome", "Fluxo"), 16, true, ativo ? Color.WHITE : TEXTO_2));
             k.addView(texto(gatilho(f.optJSONObject("gatilho")) + (ativo ? "" : " · desligado"), 12, false, ativo ? AZUL : TEXTO_2));
             k.addView(texto(etapas(f.optJSONArray("etapas")), 15, false, Color.WHITE));
             String ult = quando(f.optDouble("ultimo", 0));
@@ -749,7 +760,7 @@ public class MaisActivity extends Activity {
                 JSONObject e = ex.optJSONObject(i);
                 if (e == null) continue;
                 LinearLayout k = cartao();
-                k.addView(texto(e.optString("icone", "🔀") + " " + e.optString("nome"), 14, true, Color.WHITE));
+                k.addView(texto(iconeFluxo(e) + e.optString("nome"), 14, true, Color.WHITE));
                 k.addView(texto(nomeExecucao(e.optString("estado")) + " · " + quando(e.optDouble("inicio", 0))
                         + (e.optString("motivo").isEmpty() ? "" : " · " + e.optString("motivo")), 12, false, TEXTO_2));
                 k.setOnClickListener(v -> verExecucao(e));
@@ -778,7 +789,7 @@ public class MaisActivity extends Activity {
         t.setTextIsSelectable(true);
         ScrollView sv = new ScrollView(this);
         sv.addView(caixaDialogo(t));
-        dialogo().setTitle(e.optString("icone", "🔀") + " " + e.optString("nome") + " · " + nomeExecucao(e.optString("estado")))
+        dialogo().setTitle(iconeFluxo(e) + e.optString("nome") + " · " + nomeExecucao(e.optString("estado")))
                 .setView(sv).setPositiveButton("Fechar", null).show();
     }
 
@@ -789,7 +800,7 @@ public class MaisActivity extends Activity {
             JSONObject m = modelos.optJSONObject(i);
             if (m == null || m.optString("modelo").equals("branco")) continue;   // em branco: só dá para montar no computador/web
             ms.add(m);
-            nomes.add(m.optString("icone") + " " + m.optString("nome") + "\n" + m.optString("descricao"));
+            nomes.add(iconeFluxo(m) + m.optString("nome") + "\n" + m.optString("descricao"));
         }
         if (ms.isEmpty()) { mostrarAviso("⚠️ Esse servidor não mandou modelos de fluxo.", true); return; }
         dialogo().setTitle("Escolha um modelo")
@@ -804,7 +815,7 @@ public class MaisActivity extends Activity {
         nome.setText(m.optString("nome"));
         TextView info = texto(gatilho(m.optJSONObject("gatilho")) + "\n" + etapas(m.optJSONArray("etapas"))
                 + "\n\nOs textos das etapas (ex.: o endereço do monitor de preço) se ajustam na janela do computador ou na Gota na web.", 13, false, TEXTO_2);
-        dialogo().setTitle(m.optString("icone") + " Novo fluxo")
+        dialogo().setTitle(iconeFluxo(m) + "Novo fluxo")
                 .setView(caixaDialogo(nome, texto("Gota que faz as etapas", 13, false, TEXTO_2), sp, info))
                 .setPositiveButton("Criar", (d, w) -> {
                     try {
