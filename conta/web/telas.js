@@ -1232,59 +1232,142 @@ function importarCsv() {
     }, 'principal')]);
 }
 
-// ---------- Loja: apps, gotas prontas e habilidades ----------
+// ---------- Loja: apps por categoria, gotas prontas, habilidades e "Seus apps" ----------
+
+const tomApp = n => { let x = 0; for (const ch of n) x = (x * 31 + ch.charCodeAt(0)) % 360; return `hsl(${x} 55% 42%)`; };
+const logoApp = a => h('span', { class: 'app-logo', style: 'background:' + tomApp(a.nome) }, a.nome.trim().slice(0, 1).toUpperCase());
+const EST_APP = { conectada: ['Conectado', 'verde'], login: ['Precisa entrar', 'laranja'], erro: ['Com erro', 'vermelha'] };
+
+/** Linha compacta: logo, nome com selo, descrição e "＋ Conectar" com contorno (ou o estado). */
+function linhaApp(a) {
+  return h('div', { class: 'app-linha' }, logoApp(a),
+    h('span', { class: 'app-txt' }, h('b', {}, a.nome, a.verificado ? h('span', { class: 'verif', title: 'Oficial: ' + a.verificado }, C.icone('check', 11)) : null), h('small', {}, a.descricao || '')),
+    a.conectada ? h('button', { class: 'etiqueta verde etq-bt', title: 'Ver em Seus apps', onclick: () => { T.lojaAba = 'seus'; C.recarregar(); } }, 'Conectado')
+      : a.suportado === false ? h('small', { class: 'fraco' }, a.motivo || 'não suportado aqui') : botao('＋ Conectar', () => conectarApp(a), 'secundario'));
+}
 
 async function telaLoja() {
   acoes(seletorServidor());
   const r = await op('loja');
-  const abas = h('div', { class: 'abas-tela' }, ...[['apps', 'Apps', 'loja'], ['gotas', 'Gotas prontas', 'gotas'], ['habilidades', 'Habilidades', 'brilho'], ['custom', 'Adicionar personalizado', 'mais']].map(([a, n, ic]) =>
-    h('button', { class: 'aba-sub' + (T.lojaAba === a ? ' sel' : ''), onclick: () => { T.lojaAba = a; C.recarregar(); } }, C.icone(ic, 15), n)));
-  const nos = [abas];
+  const ir = (aba, cat = null) => () => { T.lojaAba = aba; T.lojaCat = cat; C.recarregar(); };
+  const prontasInst = (r.gotas_prontas || []).filter(g => g.instalada);
+  const nSeus = (r.conectadas || []).length + prontasInst.length;
+  const lado = navLado(
+    navItem('loja', 'Apps', null, T.lojaAba === 'apps', ir('apps')),
+    navItem('gotas', 'Gotas prontas', null, T.lojaAba === 'gotas', ir('gotas')),
+    navItem('brilho', 'Habilidades', null, T.lojaAba === 'habilidades', ir('habilidades')),
+    navItem('check', 'Seus apps', nSeus, T.lojaAba === 'seus', ir('seus'), 'Apps conectados e gotas prontas instaladas'),
+    ...(r.conectadas || []).slice(0, 8).map(x => h('button', { class: 'lado-bt lado-sub', title: x.nome + ' · ' + (EST_APP[x.estado] || [x.estado])[0], onclick: ir('seus') },
+      h('i', { class: 'ponto-est ' + ((EST_APP[x.estado] || [])[1] || '') }), h('span', { class: 'lado-txt' }, x.nome),
+      x.estado !== 'conectada' ? h('span', { class: 'lado-n' }, (EST_APP[x.estado] || [x.estado])[0]) : null)),
+    navItem('mais', 'Adicionar personalizado', null, T.lojaAba === 'custom', ir('custom')));
+  const tit = (t, sub) => h('div', { class: 'loja-tit' }, h('h2', {}, t), sub ? h('p', { class: 'fraco' }, sub) : null);
+  const nos = [];
+
   if (T.lojaAba === 'apps') {
-    if (!r.integracoes) return [abas, vazio('As integrações não estão disponíveis neste servidor.')];
-    const busca = h('input', { type: 'search', placeholder: 'Buscar no catálogo (Notion, Canva, Stripe…)' });
-    const grade = h('div', { class: 'lista-apps' });
-    // linhas compactas: inicial colorida, nome e descrição, e o botão com contorno à direita
-    const tom = n => { let x = 0; for (const ch of n) x = (x * 31 + ch.charCodeAt(0)) % 360; return `hsl(${x} 55% 42%)`; };
-    const desenhar = itens => grade.replaceChildren(...itens.map(a => h('div', { class: 'app-linha' },
-      h('span', { class: 'app-logo', style: 'background:' + tom(a.nome) }, a.nome.trim().slice(0, 1).toUpperCase()),
-      h('span', { class: 'app-txt' }, h('b', {}, a.nome, a.verificado ? h('span', { class: 'verif', title: 'Oficial: ' + a.verificado }, C.icone('check', 11)) : null), h('small', {}, a.descricao || '')),
-      a.conectada ? h('span', { class: 'etiqueta verde' }, 'Conectado') : a.suportado === false ? h('small', { class: 'fraco' }, a.motivo || 'não suportado aqui') : botao('＋ Conectar', () => conectarApp(a), 'secundario'))));
-    busca.addEventListener('change', async () => {
-      if (!busca.value.trim()) return desenhar(r.apps);
-      grade.replaceChildren(h('p', { class: 'fraco' }, 'Buscando…'));
-      try { desenhar((await op('loja_buscar', { q: busca.value })).itens || []); } catch (e) { grade.replaceChildren(h('p', { class: 'erro-txt' }, e.message)); }
-    });
-    desenhar(r.apps);
-    nos.push(busca, grade);
-    if (r.conectadas.length) nos.push(h('div', { class: 'secao' }, h('h3', {}, 'Conectados'), ...r.conectadas.map(x => h('div', { class: 'fraco pequeno' }, x.nome + ' · ' + (x.estado || '')))));
+    nos.push(tit('Apps', 'Conecte as ferramentas e os serviços com que suas gotas trabalham.'));
+    if (!r.integracoes) nos.push(vazio('As integrações não estão disponíveis neste servidor.'));
+    else {
+      const busca = h('input', { type: 'search', class: 'loja-busca', placeholder: 'Buscar no catálogo (Notion, Canva, Stripe…)' });
+      const corpo = h('div', {});
+      const cats = (r.categorias && r.categorias.length ? r.categorias : ['Outros']);
+      const porCat = c => r.apps.filter(a => (a.categoria || 'Outros') === c);
+      const secoes = () => {
+        if (T.lojaCat) {   // "Ver tudo" de uma categoria
+          const l = porCat(T.lojaCat);
+          return corpo.replaceChildren(h('button', { class: 'link voltar-cat', onclick: ir('apps') }, C.icone('voltar', 14), 'Todos os apps'),
+            h('div', { class: 'cat-cab' }, h('h3', {}, T.lojaCat, h('span', { class: 'fraco' }, String(l.length)))), h('div', { class: 'lista-apps' }, ...l.map(linhaApp)));
+        }
+        const usadas = cats.concat(r.apps.map(a => a.categoria || 'Outros').filter(c => !cats.includes(c)));
+        corpo.replaceChildren(...[...new Set(usadas)].map(c => [c, porCat(c)]).filter(([, l]) => l.length).map(([c, l]) =>
+          h('section', { class: 'cat-secao' }, h('div', { class: 'cat-cab' }, h('h3', {}, c, h('span', { class: 'fraco' }, String(l.length))),
+            l.length > 6 ? h('button', { class: 'link ver-tudo', onclick: ir('apps', c) }, 'Ver tudo', C.icone('seta', 13)) : null),
+          h('div', { class: 'lista-apps' }, ...l.slice(0, 6).map(linhaApp)))));
+      };
+      busca.addEventListener('change', async () => {
+        if (!busca.value.trim()) return secoes();
+        corpo.replaceChildren(h('p', { class: 'fraco' }, 'Buscando…'));
+        try {
+          const itens = (await op('loja_buscar', { q: busca.value })).itens || [];
+          corpo.replaceChildren(h('div', { class: 'cat-cab' }, h('h3', {}, 'Resultados', h('span', { class: 'fraco' }, String(itens.length)))),
+            itens.length ? h('div', { class: 'lista-apps' }, ...itens.map(linhaApp)) : vazio('Nada no catálogo com esse nome.', 'Tente outra palavra ou adicione uma integração personalizada.'));
+        } catch (e) { corpo.replaceChildren(h('p', { class: 'erro-txt' }, e.message)); }
+      });
+      secoes();
+      nos.push(h('div', { class: 'loja-barra' }, busca, h('button', { class: 'principal', onclick: ir('custom') }, '＋ Adicionar personalizado')), corpo);
+    }
   }
   if (T.lojaAba === 'gotas') {
-    nos.push(h('p', { class: 'fraco pequeno' }, 'Gotas com papel e jeito prontos. Depois de instalar, dá para mudar tudo em Ajustes › Gotas.'),
-      h('div', { class: 'grade' }, ...r.gotas_prontas.map(g => h('div', { class: 'cartao' }, h('div', { class: 'linha-topo' }, C.bolinha(g.cor, 40, g.roupa, g.forma), h('h4', {}, g.nome, h('em', { class: 'papel' }, g.papel))),
-        h('p', { class: 'fraco pequeno' }, g.descricao),
-        g.instalada ? h('span', { class: 'etiqueta verde' }, 'Instalada') : botao('Instalar', async () => { await op('loja_instalar', { tipo: 'gota', id: g.id }); C.aviso(`A ${g.nome} chegou!`); await C.atualizarServidores(); C.recarregar(); }, 'principal')))));
+    nos.push(tit('Gotas prontas', 'Gotas com papel e jeito prontos. Depois de instalar, dá para mudar tudo em Ajustes › Gotas.'),
+      h('div', { class: 'lista-apps' }, ...r.gotas_prontas.map(g => h('div', { class: 'app-linha' }, C.bolinha(g.cor, 34, g.roupa, g.forma),
+        h('span', { class: 'app-txt' }, h('b', {}, g.nome, h('span', { class: 'fraco papel-loja' }, g.papel)), h('small', { title: g.descricao }, g.descricao)),
+        g.instalada ? h('span', { class: 'etiqueta verde' }, 'Instalada')
+          : botao('＋ Instalar', async () => { await op('loja_instalar', { tipo: 'gota', id: g.id }); C.aviso(`A ${g.nome} chegou!`); await C.atualizarServidores(); C.recarregar(); }, 'secundario')))));
   }
   if (T.lojaAba === 'habilidades') {
-    nos.push(h('p', { class: 'fraco pequeno' }, 'Habilidades são jeitos de trabalhar que você liga em cada gota.'),
-      h('div', { class: 'grade' }, ...r.habilidades.map(hb => h('div', { class: 'cartao' }, h('h4', {}, hb.icone + ' ' + hb.nome), h('p', { class: 'fraco pequeno' }, hb.descricao),
+    nos.push(tit('Habilidades', 'Jeitos de trabalhar que você liga em cada gota.'),
+      h('div', { class: 'grade' }, ...r.habilidades.map(hb => h('div', { class: 'cartao' }, h('h4', {}, hb.nome), h('p', { class: 'fraco pequeno' }, hb.descricao),
         h('div', { class: 'abas-tela' }, ...r.gotas.map(g => h('button', { class: 'chip-op' + (hb.em.includes(g.id) ? ' sel' : ''), title: hb.em.includes(g.id) ? 'Tirar desta gota' : 'Ligar nesta gota',
           onclick: async () => { try { await op('loja_instalar', { tipo: 'habilidade', id: hb.id, gota: g.id }); C.recarregar(); } catch (e) { C.aviso(e.message); } } }, (hb.em.includes(g.id) ? '✓ ' : '') + g.nome)))))));
+  }
+  if (T.lojaAba === 'seus') {
+    nos.push(tit('Seus apps', 'O que está conectado neste servidor e o que cada gota pode fazer com cada app.'));
+    const cs = r.conectadas || [];
+    if (!cs.length && !prontasInst.length) nos.push(vazio('Nada conectado ainda.', 'Conecte um app em Apps ou instale uma gota pronta: eles aparecem aqui com o estado de cada um.'));
+    if (cs.length) nos.push(h('div', { class: 'cat-cab' }, h('h3', {}, 'Apps conectados', h('span', { class: 'fraco' }, String(cs.length)))),
+      h('div', { class: 'lista-seus' }, ...cs.map(x => {
+        const [nomeEst, corEst] = EST_APP[x.estado] || [x.estado || '—', ''];
+        const nG = Object.keys(x.gotas || {}).length;
+        return h('div', { class: 'app-linha' }, logoApp(x),
+          h('span', { class: 'app-txt' }, h('b', {}, x.nome, x.verificado ? h('span', { class: 'verif', title: 'Oficial: ' + x.verificado }, C.icone('check', 11)) : null),
+            h('small', { title: x.erro || '' }, x.erro || [x.ferramentas ? x.ferramentas + ' ferramentas' : '', nG ? `${nG} gota${nG > 1 ? 's' : ''} com acesso` : 'nenhuma gota com acesso'].filter(Boolean).join(' · '))),
+          h('span', { class: 'etiqueta ' + corEst }, nomeEst),
+          x.estado !== 'conectada' ? botao('Entrar de novo', () => gerenciarApp(x, 'relogar'), 'secundario') : null,
+          botao('Gerenciar', () => gerenciarApp(x, null, r.gotas), 'secundario'));
+      })));
+    if (prontasInst.length) nos.push(h('div', { class: 'cat-cab' }, h('h3', {}, 'Gotas prontas instaladas', h('span', { class: 'fraco' }, String(prontasInst.length)))),
+      h('div', { class: 'lista-seus' }, ...prontasInst.map(g => h('div', { class: 'app-linha' }, C.bolinha(g.cor, 34, g.roupa, g.forma),
+        h('span', { class: 'app-txt' }, h('b', {}, g.nome, h('span', { class: 'fraco papel-loja' }, g.papel)), h('small', {}, 'Mude o jeito dela em Ajustes › Gotas.')),
+        h('span', { class: 'etiqueta verde' }, 'Instalada')))));
   }
   if (T.lojaAba === 'custom') {
     const nome = h('input', { placeholder: 'Ex.: Meu sistema' }), url = h('input', { placeholder: 'https://… (servidor MCP remoto)' });
     const cabN = h('input', { placeholder: 'Authorization', value: 'Authorization' }), cabV = h('input', { placeholder: 'Token ou chave (opcional)', type: 'password' });
     const cmd = h('input', { placeholder: 'ou um comando local: npx -y pacote-mcp' }), env = h('textarea', { rows: 2, placeholder: 'Variáveis (uma por linha): CHAVE=valor' });
-    nos.push(h('div', { class: 'cartao', style: 'max-width:560px' }, h('h4', {}, 'Integração personalizada (MCP)'),
-      h('p', { class: 'fraco pequeno' }, 'Conecte qualquer servidor MCP pelo endereço ou por um comando. As gotas Claude/ChatGPT passam a usar as ferramentas dele (só leitura até você liberar "Lê e age").'),
+    nos.push(tit('Adicionar personalizado', 'Conecte qualquer servidor MCP pelo endereço ou por um comando. As gotas Claude/ChatGPT passam a usar as ferramentas dele (só leitura até você liberar "Lê e age").'),
+      h('div', { class: 'cartao', style: 'max-width:560px' },
       campo('Nome', nome), campo('Endereço (URL)', url), h('div', { class: 'linha' }, campo('Cabeçalho', cabN), campo('Valor', cabV)), campo('Comando', cmd), campo('Variáveis', env),
       h('div', { class: 'linha' }, botao('Adicionar', async () => {
         const x = await op('loja_conectar', { custom: { nome: nome.value, url: url.value, cabecalho_nome: cabN.value, cabecalho_valor: cabV.value, comando: cmd.value, env: env.value } });
         if (x.abrir) C.abrir({ url: x.abrir });
-        C.aviso('Integração adicionada.'); T.lojaAba = 'apps'; C.recarregar();
+        C.aviso('Integração adicionada.'); T.lojaAba = 'seus'; C.recarregar();
       }, 'principal'))));
   }
-  return nos;
+  return h('div', { class: 'tela-lado' }, h('div', { class: 'tela-lado-in' }, lado, h('div', { class: 'lado-corpo loja-corpo' }, ...nos)));
+}
+
+/** Seus apps › Gerenciar: o que cada gota pode fazer, entrar de novo e desconectar. */
+async function gerenciarApp(x, acao, gotas = []) {
+  const fazer = (ac, extra = {}) => op('loja_gerenciar', Object.assign({ id: x.id, acao: ac }, extra));
+  if (acao === 'relogar') {
+    try { const r = await fazer('relogar'); if (r.abrir) { C.abrir({ url: r.abrir }); C.aviso('Termine o login no navegador.'); } } catch (e) { C.aviso(e.message); }
+    return;
+  }
+  const MODOS = [['nao', 'Sem acesso'], ['ler', 'Só lê'], ['agir', 'Lê e age']];
+  const linhas = gotas.map(g => h('div', { class: 'opcao-linha' }, h('span', { class: 'opcao-txt' }, h('b', {}, g.nome)),
+    h('select', { class: 'curto-cfg', onchange: async ev => { try { await fazer('permissao', { gota: g.id, modo: ev.target.value }); C.aviso('Salvo.'); } catch (e) { C.aviso(e.message); } } },
+      ...MODOS.map(([k, n]) => h('option', { value: k, selected: ((x.gotas || {})[g.id] || 'nao') === k }, n)))));
+  const fechar = dialogo(x.nome, [
+    h('p', { class: 'fraco pequeno' }, [(EST_APP[x.estado] || [x.estado])[0], x.ferramentas ? x.ferramentas + ' ferramentas' : '', x.resumo].filter(Boolean).join(' · ')),
+    x.erro ? h('p', { class: 'erro-txt pequeno' }, x.erro) : null,
+    h('div', { class: 'cfg-sec' }, 'O que cada gota pode fazer'),
+    linhas.length ? h('div', { class: 'cfg-grupo' }, ...linhas) : h('p', { class: 'fraco pequeno' }, 'Nenhuma gota deste servidor usa integrações.')].filter(Boolean), [
+    x.estado !== 'conectada' ? botao('Entrar de novo', () => gerenciarApp(x, 'relogar')) : null,
+    botao('Desconectar', async () => {
+      if (!confirm(`Desconectar ${x.nome}? As gotas deixam de usar este app.`)) return;
+      await fazer('remover'); fechar(); C.aviso(`${x.nome} desconectado.`); C.recarregar();
+    }, 'link perigo-txt'),
+    botao('Pronto', () => { fechar(); C.recarregar(); }, 'principal')].filter(Boolean));
 }
 
 async function conectarApp(a) {

@@ -85,6 +85,23 @@ DIRETOS = [
 ]
 _DIR = {f'oficial/{a}': (b, c, d, e) for a, b, c, d, e in DIRETOS}
 
+# Categorias da Loja (seções com "Ver tudo"), pelo nome mostrado; o que não estiver aqui cai em "Outros"
+CATEGORIAS = ['Produtividade', 'Vendas e finanças', 'Marketing', 'Documentos e design', 'Comunicação e reuniões', 'Automação', 'Dev e dados', 'Outros']
+_CAT = {
+    'Produtividade': ('Airtable', 'Linear', 'monday.com', 'Jira e Confluence', 'Todoist', 'Basecamp', 'ClickUp', 'Miro', 'Cal.com'),
+    'Vendas e finanças': ('Stripe', 'PayPal', 'Paddle', 'Mercado Pago', 'Square', 'Pipedrive', 'Attio', 'Close'),
+    'Marketing': ('Mailchimp', 'Klaviyo', 'Semrush', 'Similarweb', 'Ahrefs', 'Buffer', 'beehiiv', 'Bitly', 'Typeform', 'Jotform'),
+    'Documentos e design': ('Notion', 'Craft', 'PandaDoc', 'Gamma', 'Dropbox', 'Canva', 'Figma', 'HeyGen', 'WordPress.com', 'Wix', 'Webflow'),
+    'Comunicação e reuniões': ('Intercom', 'Chatfuel', 'Fireflies', 'Fathom', 'Granola', 'Otter.ai'),
+    'Automação': ('Zapier', 'Make', 'IFTTT'),
+    'Dev e dados': ('GitHub', 'GitLab', 'Vercel', 'Supabase', 'Sentry', 'Apify', 'Exa', 'PostHog', 'Amplitude'),
+}
+_CAT_DE = {n.lower(): c for c, ns in _CAT.items() for n in ns}
+
+
+def categoria(nome):
+    return _CAT_DE.get(str(nome or '').strip().lower(), 'Outros')
+
 LEITURA = re.compile(r'^(get|list|search|read|fetch|query|find|retrieve|describe|view|show|lookup|count|check|export|download|'
                      r'whoami|me|info|status|preview|analy[sz]e|summar)', re.I)
 
@@ -294,13 +311,16 @@ def buscar(q):
     # os do Google Cloud (googleapis) exigem um projeto próprio no Google Cloud: não dá para o usuário comum conectar
     itens = [i for i in itens if not str(i.get('registro', '')).startswith('com.googleapis.')]
     itens.sort(key=lambda i: not i['suportado'])   # estável: destaques continuam na frente
+    for i in itens:
+        i['categoria'] = categoria(i['nome'])
     return itens[:60]
 
 
 def destaques():
     conect = {x.get('registro') for x in ler()}
-    return [{'registro': f'oficial/{a}', 'nome': b, 'descricao': c, 'verificado': e, 'conectada': f'oficial/{a}' in conect} for a, b, c, d, e in DIRETOS] + [{'registro': n, 'nome': t, 'descricao': d, 'verificado': verificado(n), 'conectada': n in conect,
-             'icone': tem_icone(n)} for n, t, d in DESTAQUES]
+    return [{'registro': f'oficial/{a}', 'nome': b, 'descricao': c, 'verificado': e, 'conectada': f'oficial/{a}' in conect,
+             'categoria': categoria(b)} for a, b, c, d, e in DIRETOS] + [{'registro': n, 'nome': t, 'descricao': d, 'verificado': verificado(n), 'conectada': n in conect,
+             'icone': tem_icone(n), 'categoria': categoria(t)} for n, t, d in DESTAQUES]
 
 
 def _campos(s):

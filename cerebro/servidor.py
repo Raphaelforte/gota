@@ -4479,7 +4479,28 @@ def _extra_loja(a, m):
     prontas = [dict(x, instalada=(x['nome'], x['papel']) in ids) for x in GOTAS_PRONTAS]
     habs = [dict(h, em=[gid for gid, p in personas.items() if f'[Habilidade: {h["nome"]}]' in p]) for h in HABILIDADES]
     return {'apps': apps, 'conectadas': conectadas, 'gotas_prontas': prontas, 'habilidades': habs,
+            'categorias': list(getattr(I, 'CATEGORIAS', [])) if I is not None else [],
             'gotas': [{'id': g['id'], 'nome': g['nome'], 'cor': g.get('cor', 'azul')} for g in gs], 'integracoes': I is not None}
+
+
+def _extra_loja_gerenciar(a, m):
+    """Seus apps: desconectar, entrar de novo (login vencido) ou mudar o que cada gota pode fazer com o app."""
+    if I is None:
+        raise RuntimeError('as integrações não estão disponíveis neste servidor')
+    iid, acao = str(a.get('id') or ''), str(a.get('acao') or '')
+    x = I.pegar(iid)
+    if not x:
+        raise RuntimeError('integração não encontrada')
+    if acao == 'remover':
+        I.remover(iid)
+        log(f'integração removida: {x["nome"]}')
+        return {'ok': True}
+    if acao == 'relogar':
+        return {'abrir': I.relogar(iid)}
+    if acao == 'permissao':
+        I.permissao(iid, str(a.get('gota') or ''), str(a.get('modo') or 'nao'))
+        return {'ok': True}
+    raise RuntimeError('ação inválida')
 
 
 def _extra_loja_buscar(a, m):
@@ -4541,7 +4562,7 @@ _SERVIR_EXTRA.update({
     'email_caixa': _extra_email_caixa, 'email_ler': _extra_email_ler, 'email_etiquetar': _extra_email_etiquetar,
     'email_ia': _extra_email_ia, 'email_ia_estado': _extra_email_ia_estado, 'email_responder': _extra_email_responder, 'email_mover': _extra_email_mover,
     'loja': _extra_loja, 'loja_buscar': _extra_loja_buscar, 'loja_detalhe': _extra_loja_detalhe,
-    'loja_conectar': _extra_loja_conectar, 'loja_instalar': _extra_loja_instalar,
+    'loja_conectar': _extra_loja_conectar, 'loja_instalar': _extra_loja_instalar, 'loja_gerenciar': _extra_loja_gerenciar,
 })
 
 

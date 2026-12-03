@@ -61,3 +61,23 @@
 .bib-nome { display:flex; align-items:center; gap:9px; min-width:0; }
 .sem-quebra { white-space:nowrap; }
 .tabela .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
+
+/* ---------- Loja: título, busca, seções por categoria com "Ver tudo" e Seus apps ---------- */
+.loja-tit h2 { margin:2px 0 0; font-size:20px; font-weight:600; letter-spacing:-.01em; }
+.loja-tit p { margin:3px 0 14px; font-size:13px; }
+.loja-barra { display:flex; gap:8px; align-items:center; }
+.loja-busca { flex:1; margin:0; min-width:180px; }
+.loja-barra .principal { white-space:nowrap; }
+.cat-cab { display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin:22px 0 2px; }
+.cat-cab h3 { font-size:14px; font-weight:600; margin:0; display:flex; gap:8px; align-items:baseline; }
+.cat-cab h3 span { font-weight:400; font-size:12.5px; }
+.ver-tudo, .voltar-cat { display:inline-flex; align-items:center; gap:3px; border:0; background:none; padding:0; color:var(--fraco); font-size:12.5px; }
+.ver-tudo:hover, .voltar-cat:hover { color:var(--texto); }
+.voltar-cat { margin-top:14px; gap:5px; }
+.loja-corpo .lista-apps { margin-top:4px; grid-template-columns:repeat(auto-fill, minmax(290px, 1fr)); }
+.lista-seus { display:flex; flex-direction:column; margin-top:4px; }
+.lista-seus .app-linha { gap:10px; }
+.lista-seus .app-linha .etiqueta { flex-shrink:0; }
+.lista-apps canvas, .lista-seus canvas { flex-shrink:0; }
+.etq-bt { border:0; cursor:pointer; font:inherit; font-size:11px; }
+.papel-loja { font-weight:400; font-size:12px; }
