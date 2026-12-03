@@ -629,16 +629,19 @@ function importarCsv() {
 async function telaLoja() {
   acoes(seletorServidor());
   const r = await op('loja');
-  const abas = h('div', { class: 'abas-tela' }, ...[['apps', '🧩 Apps'], ['gotas', '💧 Gotas prontas'], ['habilidades', '✨ Habilidades'], ['custom', '＋ Adicionar personalizado']].map(([a, n]) =>
-    h('button', { class: 'chip-op' + (T.lojaAba === a ? ' sel' : ''), onclick: () => { T.lojaAba = a; C.recarregar(); } }, n)));
+  const abas = h('div', { class: 'abas-tela' }, ...[['apps', 'Apps', 'loja'], ['gotas', 'Gotas prontas', 'gotas'], ['habilidades', 'Habilidades', 'brilho'], ['custom', 'Adicionar personalizado', 'mais']].map(([a, n, ic]) =>
+    h('button', { class: 'aba-sub' + (T.lojaAba === a ? ' sel' : ''), onclick: () => { T.lojaAba = a; C.recarregar(); } }, C.icone(ic, 15), n)));
   const nos = [abas];
   if (T.lojaAba === 'apps') {
     if (!r.integracoes) return [abas, vazio('As integrações não estão disponíveis neste servidor.')];
     const busca = h('input', { type: 'search', placeholder: 'Buscar no catálogo (Notion, Canva, Stripe…)' });
-    const grade = h('div', { class: 'grade' });
-    const desenhar = itens => grade.replaceChildren(...itens.map(a => h('div', { class: 'cartao' }, h('h4', {}, a.nome, a.verificado ? h('span', { class: 'etiqueta azul', title: 'Oficial: ' + a.verificado }, '✓') : null),
-      h('p', { class: 'fraco pequeno corta3' }, a.descricao || ''),
-      a.conectada ? h('span', { class: 'etiqueta verde' }, 'Conectado') : a.suportado === false ? h('small', { class: 'fraco' }, a.motivo || 'não suportado aqui') : botao('Conectar', () => conectarApp(a), 'principal'))));
+    const grade = h('div', { class: 'lista-apps' });
+    // linhas compactas: inicial colorida, nome e descrição, e o botão com contorno à direita
+    const tom = n => { let x = 0; for (const ch of n) x = (x * 31 + ch.charCodeAt(0)) % 360; return `hsl(${x} 55% 42%)`; };
+    const desenhar = itens => grade.replaceChildren(...itens.map(a => h('div', { class: 'app-linha' },
+      h('span', { class: 'app-logo', style: 'background:' + tom(a.nome) }, a.nome.trim().slice(0, 1).toUpperCase()),
+      h('span', { class: 'app-txt' }, h('b', {}, a.nome, a.verificado ? h('span', { class: 'verif', title: 'Oficial: ' + a.verificado }, C.icone('check', 11)) : null), h('small', {}, a.descricao || '')),
+      a.conectada ? h('span', { class: 'etiqueta verde' }, 'Conectado') : a.suportado === false ? h('small', { class: 'fraco' }, a.motivo || 'não suportado aqui') : botao('＋ Conectar', () => conectarApp(a), 'secundario'))));
     busca.addEventListener('change', async () => {
       if (!busca.value.trim()) return desenhar(r.apps);
       grade.replaceChildren(h('p', { class: 'fraco' }, 'Buscando…'));
@@ -646,7 +649,7 @@ async function telaLoja() {
     });
     desenhar(r.apps);
     nos.push(busca, grade);
-    if (r.conectadas.length) nos.push(h('div', { class: 'secao' }, h('h3', {}, 'Conectados'), ...r.conectadas.map(x => h('div', { class: 'fraco pequeno' }, '🧩 ' + x.nome + ' · ' + (x.estado || '')))));
+    if (r.conectadas.length) nos.push(h('div', { class: 'secao' }, h('h3', {}, 'Conectados'), ...r.conectadas.map(x => h('div', { class: 'fraco pequeno' }, x.nome + ' · ' + (x.estado || '')))));
   }
   if (T.lojaAba === 'gotas') {
     nos.push(h('p', { class: 'fraco pequeno' }, 'Gotas com papel e jeito prontos. Depois de instalar, dá para mudar tudo em Ajustes › Gotas.'),

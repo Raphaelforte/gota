@@ -566,3 +566,15 @@ input.alternador::after { content:''; position:absolute; top:2px; left:2px; widt
 input.alternador:checked { background:#3b82f6; }
 input.alternador:checked::after { transform:translateX(14px); }
 input.alternador:focus { box-shadow:0 0 0 3px rgba(59,130,246,.3); }
+/* sub-abas das telas (Loja, CRM…) e lista compacta de apps */
+.aba-sub { display:inline-flex; align-items:center; gap:6px; border:0; background:none; color:var(--fraco); border-radius:var(--raio-s); padding:6px 10px; font-size:13px; }
+.aba-sub:hover { background:var(--vidro); color:var(--texto); }
+.aba-sub.sel { background:var(--ativo); color:var(--texto); }
+.lista-apps { display:grid; grid-template-columns:repeat(auto-fill, minmax(330px, 1fr)); gap:2px 18px; margin-top:12px; }
+.app-linha { display:flex; align-items:center; gap:11px; padding:9px 4px; border-bottom:1px solid var(--linha); min-width:0; }
+.app-logo { width:34px; height:34px; border-radius:9px; display:grid; place-items:center; font-weight:700; font-size:15px; color:#fff; flex-shrink:0; box-shadow:inset 0 0 0 1px rgba(255,255,255,.12); }
+.app-txt { flex:1; min-width:0; display:flex; flex-direction:column; }
+.app-txt b { font-weight:500; display:flex; align-items:center; gap:5px; }
+.app-txt small { color:var(--fraco); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.verif { display:inline-grid; place-items:center; width:14px; height:14px; border-radius:50%; background:#3b82f6; color:#fff; }
+.app-linha .secundario { white-space:nowrap; }
