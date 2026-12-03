@@ -938,7 +938,10 @@ async function abaServidores() {
           : s.na_rede ? 'versão antiga: só pedidos (atualize a Gota de lá)' : 'sem a rede de gotas ligada')),
       v2 && s.online ? el('button', { class: 'secundario', onclick: () => configServidor(s, det) }, 'Configurar') : null), det);
     out.push(cart);
-    if (foco === s.id && v2 && s.online) configServidor(s, det);
+    if (foco === s.id) {
+      if (v2 && s.online) configServidor(s, det);
+      setTimeout(() => cart.scrollIntoView({ block: 'start', behavior: 'smooth' }), 150);   // veio do menu "Configurações do servidor"
+    }
   }
   if (est.servidores.length < 2) out.push(el('p', { class: 'fraco pequeno' }, 'Nenhum outro servidor ainda.'));
   return out;

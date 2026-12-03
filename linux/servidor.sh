@@ -150,6 +150,8 @@ if [ -n "$CONVITE" ]; then
   diga "Entrando na sua Conta Gota com o convite…"
   GOTA_DIR="$DADOS" GOTA_PORTA="$PORTA" python3 "$CODIGO/gota_servidor.py" convite "$CONVITE" ${NOME:+--nome "$NOME"} \
     || erro "O convite não funcionou. Gere outro no app e rode: $BIN/gota servidor convite CODIGO"
+elif GOTA_DIR="$DADOS" GOTA_PORTA="$PORTA" python3 "$CODIGO/gota_servidor.py" 2>/dev/null | grep -q '^Conta Gota: [🟢🟡]'; then
+  diga "Atualizado. Este servidor continua na sua Conta Gota."
 else
   diga "Instalado. Para pôr este servidor na sua Conta Gota, rode: $BIN/gota servidor parear  (e leia o QR com o app)"
 fi

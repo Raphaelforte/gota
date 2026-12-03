@@ -2662,7 +2662,10 @@ def conversar(d, origem='app'):
         if PC:
             msg = msg.replace('toque na engrenagem ⚙️ aqui em cima', 'clique em ⚙️ Configurações (embaixo, à esquerda)') \
                      .replace('toque na engrenagem ⚙️', 'clique em ⚙️ Configurações').replace('depois em Conectar', 'depois em Contas de IA › Conectar').replace('em Provedores', 'em Contas de IA')
-        if remoto:
+        if SEM_TELA:   # VPS: não há janela aqui; a conta se conecta pela janela/app de outro aparelho
+            msg = (f'Para eu conseguir responder, conecte uma conta de IA neste servidor ({nome_local()}): abra a Gota no '
+                   'computador › menu de servidores (no topo da lista) › ⚙️ Configurações do servidor › Contas de IA.')
+        elif remoto:
             msg += f' (Isso é no aparelho {nome_local()}.)'
         conversa_add(gid0, 'ela', msg, origem=origem, lida=lida)
         return {'resposta': msg}
@@ -4104,6 +4107,8 @@ def servidores_lista():
                 out.append({k: a.get(k) for k in ('id', 'nome', 'online', 'visto', 'v', 'servidor', 'gotas', 'trancado', 'na_rede', 'app')})
         except Exception as ex:
             erro = f'Não consegui ver os outros servidores agora: {str(ex)[:120]}'
+    # ordem estável na lista (a presença chega em ordem variável): pelo nome
+    out[1:] = sorted(out[1:], key=lambda a: (str(a.get('nome') or '').lower(), str(a.get('id'))))
     return {'servidores': out, 'erro': erro, 'conta': bool(REDE is not None and REDE.estado()['configurada'])}
 
 
