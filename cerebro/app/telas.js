@@ -3,7 +3,7 @@
 // Sem innerHTML: todo texto entra como texto; a resposta da IA passa pelo textoRico.
 
 let C = null;   // contexto que o app.js entrega (api, el, icone, conversas…)
-const T = { serv: 'local', topico: null, rascunho: '', bib: '', bibBusca: '', crmAba: 'clientes', lojaAba: 'apps', email: { conta: '', pasta: 0, aberto: null, etiqueta: '', busca: '' }, editor: null };
+const T = { serv: 'local', topico: null, rascunho: '', bib: '', bibBusca: '', bibEsc: '', crmAba: 'clientes', lojaAba: 'apps', email: { conta: '', pasta: 0, aberto: null, etiqueta: '', busca: '' }, editor: null };
 
 export function ctxTelas(o) { C = o; return o; }
 
@@ -31,7 +31,10 @@ function seletorServidor() {
   return sel;
 }
 
-function acoes(...nos) { const box = C.acoes(); box.replaceChildren(...nos.filter(Boolean)); }
+function acoes(...nos) {
+  document.querySelectorAll('.pop-tela').forEach(p => p._fechar());   // trocou de tela: fecha a janelinha de Colunas/Exportar
+  const box = C.acoes(); box.replaceChildren(...nos.filter(Boolean));
+}
 
 function botao(txt, fn, cls = 'secundario') {
   return h('button', { class: cls, onclick: async ev => { const b = ev.currentTarget; b.disabled = true; try { await fn(ev); } catch (e) { C.aviso(e.message); } finally { b.disabled = false; } } }, txt);
@@ -216,28 +219,98 @@ function usoDiario(r) {
 
 // ---------- Biblioteca ----------
 
+// preferências pequenas das telas (vista, colunas, ordem) guardadas neste navegador
+const pref = (k, padrao) => { try { const v = JSON.parse(localStorage.getItem('gota.' + k)); return v == null ? padrao : v; } catch { return padrao; } };
+const guardarPref = (k, v) => { try { localStorage.setItem('gota.' + k, JSON.stringify(v)); } catch {} };
+
+/** Navegação lateral dentro da tela (Biblioteca, Loja). Em telas estreitas vira uma fileira de chips (telas2.css). */
+function navLado(...itens) { return h('nav', { class: 'lado-nav' }, ...itens.filter(Boolean)); }
+function navItem(ic, txt, n, sel, fn, titulo) {
+  return h('button', { class: 'lado-bt' + (sel ? ' sel' : ''), title: titulo || txt, onclick: fn },
+    typeof ic === 'string' ? C.icone(ic, 16) : ic, h('span', { class: 'lado-txt' }, txt), n != null ? h('span', { class: 'lado-n' }, String(n)) : null);
+}
+const navTit = txt => h('div', { class: 'lado-tit' }, txt);
+
+/** Janelinha presa a um botão (Colunas, Exportar…). Fecha ao clicar fora ou com Esc. */
+function popover(ancora, ...conteudo) {
+  document.querySelectorAll('.pop-tela').forEach(p => p._fechar());
+  const r = ancora.getBoundingClientRect();
+  const p = h('div', { class: 'pop-tela' }, ...conteudo);
+  const fora = ev => { if (!p.contains(ev.target) && !ancora.contains(ev.target)) p._fechar(); };
+  const esc = ev => { if (ev.key === 'Escape') p._fechar(); };
+  p._fechar = () => { p.remove(); document.removeEventListener('mousedown', fora, true); document.removeEventListener('keydown', esc); };
+  document.body.append(p);
+  const larg = p.offsetWidth;
+  p.style.top = Math.max(8, Math.min(r.bottom + 6, innerHeight - p.offsetHeight - 8)) + 'px';
+  p.style.left = Math.max(8, Math.min(r.right - larg, innerWidth - larg - 8)) + 'px';
+  setTimeout(() => { document.addEventListener('mousedown', fora, true); document.addEventListener('keydown', esc); });
+  return p;
+}
+
 const TIPOS_BIB = [['', 'Tudo', 'pasta'], ['imagem', 'Imagens', 'imagem'], ['documento', 'Documentos', 'documento'], ['planilha', 'Planilhas', 'planilha'], ['audio', 'Áudio', 'audio'], ['video', 'Vídeo', 'video'], ['codigo', 'Código', 'codigo'], ['outro', 'Outros', 'clipe']];
+// cor da etiqueta de tipo (MD, PDF, XLSX…), pela extensão; o resto pela categoria
+const COR_EXT = { md: '#93c5fd', txt: '#cbd5e1', pdf: '#f87171', doc: '#60a5fa', docx: '#60a5fa', odt: '#60a5fa', rtf: '#60a5fa', html: '#fb923c', pptx: '#fb923c', odp: '#fb923c', epub: '#a78bfa',
+  xlsx: '#4ade80', xls: '#4ade80', ods: '#4ade80', csv: '#34d399', tsv: '#34d399', json: '#fbbf24' };
+const COR_TIPO = { imagem: '#f472b6', audio: '#c084fc', video: '#fb923c', codigo: '#fde68a', documento: '#93c5fd', planilha: '#4ade80', outro: '#a1a1aa' };
+const corArq = a => COR_EXT[a.ext] || COR_TIPO[a.tipo] || '#a1a1aa';
+const rotuloExt = a => (a.ext || '?').slice(0, 4).toUpperCase();
 
 async function telaBiblioteca() {
   const busca = h('input', { type: 'search', placeholder: 'Buscar arquivo…', value: T.bibBusca, class: 'busca-tela' });
   busca.addEventListener('change', () => { T.bibBusca = busca.value; C.recarregar(); });
   acoes(seletorServidor(), busca);
-  const r = await op('biblioteca', { tipo: T.bib, busca: T.bibBusca });
-  const chips = h('div', { class: 'abas-tela' }, ...TIPOS_BIB.filter(([t]) => !t || r.contagem[t]).map(([t, n, ic]) =>
-    h('button', { class: 'aba-sub' + (T.bib === t ? ' sel' : ''), onclick: () => { T.bib = t; C.recarregar(); } }, C.icone(ic, 15), n, h('span', { class: 'conta-sub' }, String(t ? r.contagem[t] : r.total)))));
-  if (!r.arquivos.length) return [chips, vazio(T.bib || T.bibBusca ? 'Nada com esse filtro.' : 'Nenhum arquivo ainda.', 'Planilhas, PDFs, imagens e áudios que as gotas criarem aparecem aqui, junto com os arquivos que você mandou para elas.')];
-  const grade = h('div', { class: 'grade grade-arq' });
+  let r = await op('biblioteca', { tipo: T.bib, busca: T.bibBusca, escopo: T.bibEsc });
+  if (T.bibEsc && !r.total && !T.bib && !T.bibBusca) { T.bibEsc = ''; r = await op('biblioteca', { tipo: T.bib, busca: T.bibBusca }); }   // a gota/o fluxo sumiu
+  const nav = r.nav || { total: r.total, recentes: 0, sem_gota: 0, por_gota: {}, por_fluxo: [] };   // servidor antigo: só "Todos"
+  const vista = pref('bib.vista', 'grade');
+  const ir = esc => () => { T.bibEsc = esc; T.bib = ''; C.recarregar(); };
   const gs = Object.fromEntries(gotasDoServ().map(g => [g.id, g]));
-  for (const a of r.arquivos) {
-    const ic = (TIPOS_BIB.find(x => x[0] === a.tipo) || TIPOS_BIB[7])[2];
-    const mini = h('div', { class: 'miniatura' }, C.icone(ic, 30));
-    if (a.tipo === 'imagem' && a.tamanho < 1500000) carregarMiniatura(mini, a.caminho);
-    const g = gs[a.gota];
-    grade.append(h('button', { class: 'cartao clicavel arq', title: a.caminho, onclick: () => abrirArquivo(a) }, mini,
-      h('div', { class: 'arq-nome' }, a.nome),
-      h('small', { class: 'fraco' }, (g ? g.nome : a.origem) + ' · ' + tamanho(a.tamanho) + ' · ' + dataCurta(a.t))));
+  const idsGota = Object.keys(nav.por_gota || {}).sort((a, b) => nav.por_gota[b] - nav.por_gota[a]);
+
+  const lado = navLado(
+    navItem('pasta', 'Todos os arquivos', nav.total, !T.bibEsc, ir('')),
+    r.nav ? navItem('relogio', 'Recentes', nav.recentes, T.bibEsc === 'recentes', ir('recentes'), 'Últimos 7 dias') : null,
+    nav.sem_gota ? navItem('clipe', 'Sem gota', nav.sem_gota, T.bibEsc === 'sem_gota', ir('sem_gota'), 'Arquivos que você mandou ou que estão na pasta Gota sem uma gota dona') : null,
+    idsGota.length ? navTit('Por gota') : null,
+    ...idsGota.map(id => { const g = gs[id] || { nome: id, cor: 'azul' }; return navItem(C.bolinha(g.cor, 18, g.roupa, g.forma), g.nome, nav.por_gota[id], T.bibEsc === 'gota:' + id, ir('gota:' + id)); }),
+    (nav.por_fluxo || []).length ? navTit('Por fluxo') : null,
+    ...(nav.por_fluxo || []).map(f => navItem('fluxos', f.id === '?' ? 'Fluxos antigos' : f.nome || 'Fluxo apagado', f.n, T.bibEsc === 'fluxo:' + f.id, ir('fluxo:' + f.id),
+      f.id === '?' ? 'Arquivos da pasta Fluxos de antes da Biblioteca guardar de qual fluxo vieram' : null)));
+
+  const abas = h('div', { class: 'abas-tela bib-abas' }, ...TIPOS_BIB.filter(([t]) => !t || r.contagem[t] || T.bib === t).map(([t, n, ic]) =>
+    h('button', { class: 'aba-sub' + (T.bib === t ? ' sel' : ''), onclick: () => { T.bib = t; C.recarregar(); } }, C.icone(ic, 15), n, h('span', { class: 'conta-sub' }, String(t ? r.contagem[t] || 0 : r.total)))));
+  const trocaVista = h('div', { class: 'troca-vista' }, ...[['grade', 'Grade'], ['lista', 'Lista']].map(([v, n]) =>
+    h('button', { class: vista === v ? 'sel' : '', title: n, 'aria-label': n, onclick: () => { guardarPref('bib.vista', v); C.recarregar(); } }, C.icone(v, 15))));
+  const topo = h('div', { class: 'bib-topo' }, abas, trocaVista);
+
+  let corpo;
+  if (!r.arquivos.length) {
+    const esc = T.bibEsc, g = esc.startsWith('gota:') && gs[esc.slice(5)];
+    corpo = T.bib || T.bibBusca ? vazio('Nada com esse filtro.', T.bibBusca ? `Nenhum arquivo com "${T.bibBusca}" aqui.` : 'Tente outro tipo de arquivo ou volte para Tudo.')
+      : esc === 'recentes' ? vazio('Nada novo nos últimos 7 dias.', 'Os arquivos que as gotas e os fluxos criarem esta semana aparecem aqui.')
+      : esc ? vazio('Nenhum arquivo aqui ainda.', g ? `Quando a ${g.nome} criar um arquivo, ele aparece aqui.` : 'Os arquivos deste grupo aparecem aqui.', g ? g.forma || 'gota' : 'gota', g ? g.cor : 'azul')
+      : vazio('Nenhum arquivo ainda.', 'Planilhas, PDFs, imagens e áudios que as gotas e os fluxos criarem aparecem aqui, junto com os arquivos que você mandou para elas.');
+  } else {
+    const quem = a => { const g = gs[a.gota]; return a.fluxo_nome ? 'Fluxo ' + a.fluxo_nome : g ? g.nome : a.origem; };
+    const etiqueta = a => h('span', { class: 'tipo-arq', style: '--cor-tipo:' + corArq(a) }, rotuloExt(a));
+    if (vista === 'lista') {
+      corpo = h('table', { class: 'tabela bib-lista' }, h('tr', {}, h('th', {}, 'Nome'), h('th', {}, 'De onde'), h('th', { class: 'num' }, 'Tamanho'), h('th', {}, 'Data')),
+        ...r.arquivos.map(a => h('tr', { class: 'clicavel', title: a.caminho, onclick: () => abrirArquivo(a) },
+          h('td', {}, h('span', { class: 'bib-nome' }, etiqueta(a), h('span', { class: 'corta' }, a.nome))), h('td', { class: 'fraco' }, quem(a)),
+          h('td', { class: 'num fraco' }, tamanho(a.tamanho)), h('td', { class: 'fraco sem-quebra' }, dataCurta(a.t)))));
+    } else {
+      // "masonry" com colunas de CSS: imagens na proporção delas, documentos como cartões baixos com a etiqueta de tipo
+      corpo = h('div', { class: 'bib-grade' }, ...r.arquivos.map(a => {
+        const img = a.tipo === 'imagem' && a.tamanho < 1500000;
+        const mini = img ? h('div', { class: 'bib-mini' }, C.icone('imagem', 28)) : null;
+        if (mini) carregarMiniatura(mini, a.caminho);
+        return h('button', { class: 'bib-item' + (img ? ' com-mini' : ''), title: a.caminho, onclick: () => abrirArquivo(a) }, mini,
+          h('div', { class: 'bib-cab' }, etiqueta(a), h('b', { class: 'corta' }, a.nome)),
+          h('small', { class: 'fraco corta' }, quem(a) + ' · ' + dataCurta(a.t) + ' · ' + tamanho(a.tamanho)));
+      }));
+    }
   }
-  return [chips, grade];
+  return h('div', { class: 'tela-lado' }, h('div', { class: 'tela-lado-in' }, lado, h('div', { class: 'lado-corpo' }, topo, corpo)));
 }
 
 const filaMini = [];

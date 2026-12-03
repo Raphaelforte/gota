@@ -1,0 +1,63 @@
+/* Telas com navegação lateral (Biblioteca, Loja) e tabela configurável (CRM). Complementa estilo.css. */
+
+/* ---------- navegação lateral dentro da tela; estreita (< ~600 px de conteúdo) vira fileira de chips ---------- */
+.tela-lado { container-type:inline-size; }
+.tela-lado-in { display:grid; grid-template-columns:196px minmax(0, 1fr); gap:22px; align-items:start; }
+.lado-corpo { min-width:0; }
+.lado-nav { position:sticky; top:0; display:flex; flex-direction:column; gap:1px; max-height:calc(100vh - 110px); overflow-y:auto; scrollbar-width:thin; }
+.lado-bt { display:flex; align-items:center; gap:9px; width:100%; border:0; background:none; color:var(--fraco); padding:6px 9px; border-radius:var(--raio-s); font-size:13px; text-align:left; min-height:30px; }
+.lado-bt:hover { background:var(--vidro); color:var(--texto); }
+.lado-bt.sel { background:var(--ativo); color:var(--texto); }
+.lado-bt svg, .lado-bt canvas { flex-shrink:0; }
+.lado-bt.sel svg { color:var(--texto); }
+.lado-txt { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.lado-n { font-size:11.5px; color:var(--fraco2); font-variant-numeric:tabular-nums; flex-shrink:0; }
+.lado-bt.sel .lado-n { color:var(--fraco); }
+.lado-tit { font-size:11.5px; color:var(--fraco2); margin:14px 9px 3px; letter-spacing:.02em; }
+.lado-sub { padding:4px 9px 4px 16px; font-size:12.5px; min-height:26px; }
+.ponto-est { width:7px; height:7px; border-radius:50%; background:var(--fraco2); flex-shrink:0; }
+.ponto-est.verde { background:var(--verde); } .ponto-est.laranja { background:var(--laranja); } .ponto-est.vermelha { background:var(--vermelho); }
+
+@container (max-width: 600px) {
+  .tela-lado-in { grid-template-columns:minmax(0, 1fr); gap:10px; }
+  .lado-nav { position:static; flex-direction:row; overflow-x:auto; overflow-y:hidden; gap:6px; max-height:none; padding-bottom:4px; scrollbar-width:none; }
+  .lado-nav::-webkit-scrollbar { display:none; }
+  .lado-bt { width:auto; flex-shrink:0; border:1px solid var(--borda); padding:4px 10px; border-radius:15px; min-height:28px; }
+  .lado-bt.sel { border-color:rgba(255,255,255,.25); }
+  .lado-txt { overflow:visible; }
+  .lado-tit, .lado-sub { display:none; }
+  .loja-barra { flex-wrap:wrap; }
+  .bib-grade { columns:150px; }
+  .bib-abas { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
+  .bib-abas .aba-sub { flex-shrink:0; }
+}
+
+/* troca de vista (grade/lista, tabela/quadro) */
+.troca-vista { display:inline-flex; gap:2px; border:1px solid var(--borda); border-radius:var(--raio-s); padding:2px; flex-shrink:0; }
+.troca-vista button { border:0; background:none; color:var(--fraco); padding:4px 6px; border-radius:5px; display:grid; place-items:center; }
+.troca-vista button:hover { color:var(--texto); }
+.troca-vista button.sel { background:var(--ativo); color:var(--texto); }
+
+/* ---------- Biblioteca: abas por tipo, "masonry" com colunas de CSS e lista ---------- */
+.bib-topo { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
+.bib-abas { flex:1; margin:0; min-width:0; }
+.bib-grade { columns:190px; column-gap:12px; }
+.bib-item { display:block; width:100%; break-inside:avoid; margin:0 0 12px; text-align:left; background:var(--painel); border:1px solid var(--borda); border-radius:var(--raio-l); padding:11px 12px; color:var(--texto); font:inherit; cursor:pointer; transition:background .12s, border-color .12s; }
+.bib-item:hover { background:#27272b; border-color:rgba(255,255,255,.14); }
+.bib-item.com-mini { padding:0; overflow:hidden; }
+.bib-item.com-mini .bib-cab { margin:9px 11px 0; }
+.bib-item.com-mini small { margin:0 11px 10px; }
+.bib-mini { min-height:130px; display:grid; place-items:center; background:rgba(0,0,0,.25); color:var(--fraco2); }
+.bib-mini:has(img) { min-height:0; display:block; }
+.bib-mini img { display:block; width:100%; height:auto; max-height:360px; object-fit:cover; }
+.bib-cab { display:flex; align-items:center; gap:8px; min-width:0; }
+.bib-cab b { font-weight:500; font-size:13px; min-width:0; }
+.bib-item small { display:block; margin-top:6px; font-size:11.5px; }
+.tipo-arq { flex-shrink:0; font:600 10px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing:.04em; color:var(--cor-tipo, #a1a1aa);
+  background:color-mix(in srgb, var(--cor-tipo, #a1a1aa) 15%, transparent); border:1px solid color-mix(in srgb, var(--cor-tipo, #a1a1aa) 28%, transparent);
+  padding:4px 5px; border-radius:5px; min-width:30px; text-align:center; }
+.bib-lista td { vertical-align:middle; }
+.bib-lista td:first-child { max-width:0; width:55%; }
+.bib-nome { display:flex; align-items:center; gap:9px; min-width:0; }
+.sem-quebra { white-space:nowrap; }
+.tabela .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }

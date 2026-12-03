@@ -3388,7 +3388,44 @@ def _arquivo_info(c, origem, t_msg=None):
             't': t_msg or st.st_mtime, 'origem': origem}
 
 
+ARQ_FLUXOS = f'{PASTA}/arquivos-fluxos.json'   # {caminho: {fluxo, fluxo_nome, gota, t}}: quem criou cada arquivo dos fluxos
+_trava_arq_fluxos = threading.Lock()
+_RE_SAIDA_FLUXO = re.compile(r'(?:Salvo em |Imagem: )(/[^\n]+?\.(?:md|txt|png))(?=\s|$)')
+
+
+def _anotar_arquivo_fluxo(cam, f, gid):
+    """Guarda que este arquivo saiu deste fluxo (a Biblioteca mostra "Por fluxo")."""
+    if not cam:
+        return
+    try:
+        with _trava_arq_fluxos:
+            d = ler_json(ARQ_FLUXOS, {})
+            d[cam] = {'fluxo': f.get('id', ''), 'fluxo_nome': f.get('nome', ''), 'gota': gid or '', 't': time.time()}
+            if len(d) > 800:   # só os mais novos
+                d = dict(sorted(d.items(), key=lambda kv: -float(kv[1].get('t') or 0))[:600])
+            gravar_json(ARQ_FLUXOS, d)
+    except Exception as ex:
+        log(f'biblioteca: anotar arquivo do fluxo: {ex}')
+
+
+def _origem_fluxos():
+    """Caminho -> fluxo: o índice novo e, para arquivos de antes dele, as saídas gravadas no histórico das execuções."""
+    d = {}
+    gota_fluxo = {f['id']: f.get('gota') or 'gota' for f in _fluxos()}
+    for ex in ler_json(FLUXOS_EXEC, []):
+        for e in ex.get('etapas') or []:
+            for c in _RE_SAIDA_FLUXO.findall(str(e.get('saida') or '')):
+                d[c.strip()] = {'fluxo': ex.get('fluxo', ''), 'fluxo_nome': ex.get('nome', ''), 'gota': gota_fluxo.get(ex.get('fluxo'), '')}
+    d.update(ler_json(ARQ_FLUXOS, {}))
+    nomes = {f['id']: f['nome'] for f in _fluxos()}
+    for x in d.values():   # nome atual do fluxo (se foi renomeado)
+        x['fluxo_nome'] = nomes.get(x.get('fluxo'), x.get('fluxo_nome') or '')
+    return d
+
+
 def _extra_biblioteca(a, m):
+    """Arquivos das gotas. Filtros: tipo, busca e escopo ('', 'recentes', 'sem_gota', 'gota:<id>', 'fluxo:<id>').
+    Devolve também as contagens da navegação lateral (por gota, por fluxo, recentes e sem gota)."""
     achados = {}
     # 1) citados pelas gotas nas conversas (o caminho do arquivo aparece na resposta)
     nomes = {g['id']: g['nome'] for g in gotas()}
@@ -3436,16 +3473,51 @@ def _extra_biblioteca(a, m):
                     achados[c] = inf
             if len(achados) > 1500:
                 break
+    # 3) de qual fluxo saiu cada arquivo (e a gota do fluxo, quando ninguém citou o arquivo numa conversa)
+    try:
+        orig = _origem_fluxos()
+    except Exception:
+        orig = {}
+    for c, inf in achados.items():
+        o = orig.get(c)
+        if o:
+            inf['fluxo'], inf['fluxo_nome'] = o.get('fluxo', ''), o.get('fluxo_nome', '')
+            if not inf.get('gota') and o.get('gota'):
+                inf['gota'] = o['gota']
+        elif '/Fluxos/' in c:
+            inf['fluxo'], inf['fluxo_nome'] = '?', ''
     l = sorted(achados.values(), key=lambda x: -float(x['t'] or 0))
+    # contagens da navegação lateral (sobre tudo)
+    recente = time.time() - 7 * 86400
+    por_gota, por_fluxo = {}, {}
+    for x in l:
+        if x.get('gota'):
+            por_gota[x['gota']] = por_gota.get(x['gota'], 0) + 1
+        if x.get('fluxo'):
+            fx = por_fluxo.setdefault(x['fluxo'], {'id': x['fluxo'], 'nome': x.get('fluxo_nome') or '', 'n': 0})
+            fx['n'] += 1
+    nav = {'total': len(l), 'recentes': sum(1 for x in l if float(x['t'] or 0) >= recente),
+           'sem_gota': sum(1 for x in l if not x.get('gota')), 'por_gota': por_gota,
+           'por_fluxo': sorted(por_fluxo.values(), key=lambda x: (x['id'] == '?', -x['n']))}
+    esc = str(a.get('escopo') or '')
+    if esc == 'recentes':
+        l = [x for x in l if float(x['t'] or 0) >= recente]
+    elif esc == 'sem_gota':
+        l = [x for x in l if not x.get('gota')]
+    elif esc.startswith('gota:'):
+        l = [x for x in l if x.get('gota') == esc[5:]]
+    elif esc.startswith('fluxo:'):
+        l = [x for x in l if x.get('fluxo') == esc[6:]]
     tipo, q = str(a.get('tipo') or ''), str(a.get('busca') or '').strip().lower()
     contagem = {}
     for x in l:
         contagem[x['tipo']] = contagem.get(x['tipo'], 0) + 1
+    total_escopo = len(l)
     if tipo:
         l = [x for x in l if x['tipo'] == tipo]
     if q:
-        l = [x for x in l if q in x['nome'].lower() or q in str(x.get('origem', '')).lower()]
-    return {'arquivos': l[:400], 'contagem': contagem, 'total': len(achados)}
+        l = [x for x in l if q in x['nome'].lower() or q in str(x.get('origem', '')).lower() or q in str(x.get('fluxo_nome', '')).lower()]
+    return {'arquivos': l[:400], 'contagem': contagem, 'total': total_escopo, 'nav': nav}
 
 
 def _extra_miniatura(a, m):
@@ -3971,6 +4043,7 @@ def rodar_fluxo(f, motivo='horario'):
                 m_ = re.search(r'(?im)^\s*IMAGEM:\s*(.+)$', entrada)
                 desc = m_.group(1) if m_ else entrada[-800:]
                 cam, erro = _gerar_imagem(desc, f['nome'])
+                _anotar_arquivo_fluxo(cam, f, gid)
                 if cam:
                     out = (entrada[:m_.start()].rstrip() if m_ else entrada) + f'\n\n🖼️ Imagem: {cam}'
                 else:
@@ -4002,6 +4075,7 @@ def rodar_fluxo(f, motivo='horario'):
                 nota = 'Aviso enviado no chat.'
             elif t == 'arquivo':
                 cam = _salvar_arquivo_fluxo(n.get('arquivo'), entrada or '(vazio)', f['nome'], n.get('formato'))
+                _anotar_arquivo_fluxo(cam, f, gid)
                 nota = f'Salvo em {cam}'
             estado[nid], saida[nid] = fim_estado, out
             passo.update(estado=fim_estado, saida=nota or _trecho(out), fim=time.time())
@@ -4738,6 +4812,7 @@ def rota_servidores(p, d):
 
 ARQ_APP = {'index.html': 'text/html; charset=utf-8', 'app.js': 'text/javascript; charset=utf-8',
            'estilo.css': 'text/css; charset=utf-8', 'fluxos.css': 'text/css; charset=utf-8', 'gota.svg': 'image/svg+xml', 'gota-desenho.js': 'text/javascript; charset=utf-8', 'rico.js': 'text/javascript; charset=utf-8', 'telas.js': 'text/javascript; charset=utf-8',
+           'telas2.css': 'text/css; charset=utf-8',
            'gotinha.html': 'text/html; charset=utf-8', 'gotinha.js': 'text/javascript; charset=utf-8', 'gotinha.css': 'text/css; charset=utf-8'}
 ARQ_APP.update({f'pelucia/{f}-{t}.webp': 'image/webp' for f in ('gota', 'nuvem', 'seixo', 'fantasma', 'agua-viva', 'polvo', 'circulo', 'estrela')
                 for t in (128, 256, 512)})   # pelúcias pré-renderizadas (scripts/pelucia/pelucia.py)

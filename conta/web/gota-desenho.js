@@ -676,6 +676,13 @@ const ICONES = {
   chave: '<circle cx="8" cy="15" r="3.8"/><path d="M10.8 12.3l8-8M16 7l2.5 2.5M13.8 9.2l2 2"/>',
   ajuda: '<circle cx="12" cy="12" r="8.5"/><path d="M9.7 9.5a2.4 2.4 0 114 1.8c-.8.5-1.7 1-1.7 2.1M12 16.5h.01"/>',
   reiniciar: '<path d="M4.5 12a7.5 7.5 0 0113-5.1L19.5 9"/><path d="M19.5 4.5V9H15"/><path d="M19.5 12a7.5 7.5 0 01-13 5.1L4.5 15"/><path d="M4.5 19.5V15H9"/>',
+  // biblioteca, loja e CRM: vista em grade/lista, colunas, exportar e filtro
+  grade: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+  lista: '<path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/>',
+  colunas: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9.5 4.5v15M14.5 4.5v15"/>',
+  baixar: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M4.5 16.5v2A1.5 1.5 0 006 20h12a1.5 1.5 0 001.5-1.5v-2"/>',
+  filtro: '<path d="M4 5.5h16l-6.2 7.2v5.3l-3.6 1.8v-7.1z"/>',
+  ordem: '<path d="M8 5v14M5 16l3 3 3-3M16 19V5M13 8l3-3 3 3"/>',
   // editor de fluxos (nós, barra de zoom e histórico)
   raio: '<path d="M13 3L5 13.5h6L10 21l8-10.5h-6z"/>',
   texto: '<path d="M5 6.5V5h14v1.5M12 5v14M9 19h6"/>',
