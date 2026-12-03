@@ -13,6 +13,9 @@
   habilidades).
 - **🧸 Gotas de pelúcia:** novas formas (nuvem, fantasma, água-viva, polvo, estrela…) e o dock com várias gotas na borda
   da tela, com mini chat.
+- **🔑 Login de 1 ano:** o Claude agora conecta por um ano (sem precisar entrar de novo a cada poucas semanas). Contas
+  já conectadas mostram até quando o login vale e ganham o botão "Renovar por 1 ano"; a Gota avisa 7 dias antes de
+  vencer. O login do ChatGPT (Codex) parado há mais de 5 dias se renova sozinho.
 
 ## 0.5.0 (01/12/2026)
 - **☁️ Conta Gota (opcional):** crie uma conta e use a Gota em mais de um aparelho. Gotas, atalhos, preferências,

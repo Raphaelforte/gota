@@ -2,7 +2,7 @@
 """Cérebro da Gota: roda no Linux embutido no app e recebe as mensagens dele (127.0.0.1:GOTA_PORTA).
 Gotas do Claude rodam o Claude Code (mesmos poderes do terminal); as outras usam APIs compatíveis com OpenAI
 (OpenRouter, Ollama local, OpenAI, Gemini, DeepSeek, Groq). Configuração em gotas.json e provedores.json (chaves, 600)."""
-import base64, fcntl, urllib.parse, hashlib, hmac, json, os, pty, re, shutil, signal, struct, subprocess, termios, threading, time, urllib.request, uuid, unicodedata
+import base64, fcntl, tempfile, urllib.parse, hashlib, hmac, json, os, pty, re, shutil, signal, struct, subprocess, termios, threading, time, urllib.request, uuid, unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 try:
     import integracoes as I   # Integrações (servidores MCP): catálogo, login, permissão por gota
@@ -376,28 +376,119 @@ def contas():
     return l
 
 
-def env_conta(conta_id, prov):
+# Login de 1 ano do Claude: o login normal (`claude auth login`) tem prazo fixo que renovar não adia; o `claude setup-token`
+# gera um token que vale 1 ano. Ele fica em <pasta da conta>/token-longo (permissão 600, nunca vai para log, API ou evento)
+# e entra como CLAUDE_CODE_OAUTH_TOKEN quando a gota roda. A conta principal sem pasta própria usa ~/.claude.
+TOKEN_LONGO = 'token-longo'
+DIAS_TOKEN_LONGO = 365
+AVISAR_LOGIN_DIAS = 7
+RENOVAR_CODEX_DIAS = 5
+_RE_TOKEN = re.compile(r'sk-ant-oat[0-9A-Za-z_\-]{20,}(?=[^0-9A-Za-z_\-])')
+
+
+def pasta_conta(c):
+    c = c or {'provedor': 'claude'}
+    return c.get('dir') or os.path.expanduser('~/.claude' if c.get('provedor') == 'claude' else '~/.codex')
+
+
+def token_longo(c):
+    try:
+        with open(os.path.join(pasta_conta(c), TOKEN_LONGO)) as f:
+            return f.read().strip()
+    except Exception:
+        return ''
+
+
+def _sem_token(t):
+    """Tira qualquer pedaço de token da saída do terminal antes de mostrar um erro."""
+    return re.sub(r'sk-ant-[0-9A-Za-z_\-]*', '[token]', t or '')
+
+
+def _env_de(c, prov):
     env = dict(os.environ)
-    c = next((x for x in contas() if x['id'] == conta_id and x['provedor'] == prov), None)
     if c and c.get('dir'):
         env['CLAUDE_CONFIG_DIR' if prov == 'claude' else 'CODEX_HOME'] = c['dir']
+    if prov == 'claude':
+        tl = token_longo(c or {'provedor': 'claude'})
+        if tl:
+            env['CLAUDE_CODE_OAUTH_TOKEN'] = tl
     return env
+
+
+def env_conta(conta_id, prov):
+    c = next((x for x in contas() if x['id'] == conta_id and x['provedor'] == prov), None)
+    return _env_de(c, prov)
+
+
+def _data_iso(t):
+    """last_refresh do Codex ("2026-11-30T12:34:56.123456789Z") em segundos; 0 se não der."""
+    try:
+        t = str(t or '').strip().replace('Z', '+00:00')
+        m = re.match(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(.*)$', t)
+        if not m:
+            return 0
+        import datetime
+        base = datetime.datetime.fromisoformat(m.group(1) + (m.group(3) or '+00:00'))
+        if base.tzinfo is None:
+            base = base.replace(tzinfo=datetime.timezone.utc)
+        return base.timestamp()
+    except Exception:
+        return 0
+
+
+def validade_login(c):
+    """Tipo de login e até quando ele vale (sem rodar nada: só olha os arquivos da conta)."""
+    p, agora = pasta_conta(c), time.time()
+    if c.get('provedor') == 'claude':
+        arq = os.path.join(p, TOKEN_LONGO)
+        fim, tipo = 0, ''
+        if token_longo(c):
+            tipo, fim = 'ano', os.path.getmtime(arq) + DIAS_TOKEN_LONGO * 86400
+        else:
+            o = (ler_json(os.path.join(p, '.credentials.json'), {}) or {}).get('claudeAiOauth') or {}
+            if o:
+                tipo, fim = 'normal', (o.get('refreshTokenExpiresAt') or 0) / 1000
+        v = {'login': tipo, 'sugerir_ano': tipo == 'normal'}
+        if fim:
+            import datetime
+            hoje = datetime.date.today()
+            dias = (datetime.date.fromtimestamp(fim) - hoje).days if fim > agora else min(-1, (datetime.date.fromtimestamp(fim) - hoje).days)
+            v.update(vence=int(fim), vence_txt=time.strftime('%d/%m/%Y', time.localtime(fim)), dias=dias,
+                     aviso=dias < AVISAR_LOGIN_DIAS)
+        if tipo == 'ano':
+            v['login_texto'] = f"Login de 1 ano · vence {v['vence_txt']}" if fim > agora else f"Login de 1 ano · venceu em {v['vence_txt']}"
+        elif tipo == 'normal':
+            dm = time.strftime('%d/%m', time.localtime(fim)) if fim else ''
+            v['login_texto'] = ('Login normal' + (f' · vence {dm}' if fim > agora else f' · venceu em {dm}')) if fim else 'Login normal'
+        return v
+    a = ler_json(os.path.join(p, 'auth.json'), {}) or {}
+    if a.get('tokens'):
+        t = _data_iso(a.get('last_refresh'))
+        dias = int((agora - t) // 86400) if t else None
+        return {'login': 'chatgpt', 'renovado': int(t) if t else 0, 'renovado_dias': dias,
+                'login_texto': 'Login do ChatGPT' + (f' · renovado há {dias} dia(s)' if dias is not None else '')
+                + (' · se renova sozinho' if dias is not None and dias <= RENOVAR_CODEX_DIAS else '')}
+    if a.get('OPENAI_API_KEY'):
+        return {'login': 'chave', 'login_texto': 'Chave de API (não vence)'}
+    return {'login': ''}
 
 
 def info_conta(c, fresco=False):
     k = c['id']
     if not fresco and k in _info_cache and time.time() - _info_cache[k][0] < 120:
-        return _info_cache[k][1]
+        return _com_validade(c, _info_cache[k][1])
     info = {'id': k, 'provedor': c['provedor'], 'principal': not c.get('dir'), 'conectada': False, 'email': '', 'plano': ''}
     try:
         if c['provedor'] == 'claude':
-            # usa a pasta da própria conta (no fim do login ela ainda não está na lista de contas)
-            env = dict(os.environ)
-            if c.get('dir'):
-                env['CLAUDE_CONFIG_DIR'] = c['dir']
+            # usa a pasta da própria conta (no fim do login ela ainda não está na lista de contas) e o token de 1 ano, se houver
+            env = _env_de(c, 'claude')
+            longo = bool(env.get('CLAUDE_CODE_OAUTH_TOKEN')) and env.get('CLAUDE_CODE_OAUTH_TOKEN') == token_longo(c)
+            if longo:
+                info['conectada'] = True   # o token de 1 ano basta, mesmo que o "auth status" não saiba dizer o e-mail
             r = subprocess.run(['claude', 'auth', 'status'], env=env, capture_output=True, text=True, timeout=40)
             d = json.loads(r.stdout)
-            info.update(conectada=bool(d.get('loggedIn')), email=d.get('email') or '', plano=d.get('subscriptionType') or '')
+            info.update(conectada=bool(d.get('loggedIn')) or longo, email=d.get('email') or c.get('email') or '',
+                        plano=d.get('subscriptionType') or '')
         else:
             d = ler_json(os.path.join(c.get('dir') or os.path.expanduser('~/.codex'), 'auth.json'), {})
             tok = (d.get('tokens') or {}).get('id_token', '')
@@ -410,7 +501,15 @@ def info_conta(c, fresco=False):
     except Exception as ex:
         log(f'info conta {k}: {ex}')
     _info_cache[k] = (time.time(), info)
-    return info
+    return _com_validade(c, info)
+
+
+def _com_validade(c, info):
+    try:
+        return dict(info, **validade_login(c))
+    except Exception as ex:
+        log(f'validade conta {c.get("id")}: {ex}')
+        return info
 
 
 def _sem_ansi(t):
@@ -427,37 +526,95 @@ def _ler_pty(cid):
             break
         if not b:
             break
-        st['saida'] = (st['saida'] + b.decode(errors='ignore'))[-20000:]
+        saida = st['saida'] + b.decode(errors='ignore')
+        if st.get('modo') == 'ano' and 'sk-ant-' in saida:   # o token aparece no terminal: fica só na memória, fora da saída
+            limpo = _sem_ansi(saida)
+            m = _RE_TOKEN.findall(limpo)
+            if m:
+                st['token'] = m[-1]
+                saida = _sem_token(limpo)
+        st['saida'] = saida[-20000:]
+    if st and st.get('modo') == 'ano' and not st.get('token') and 'sk-ant-' in st['saida']:
+        # o processo acabou logo depois de escrever o token (sem nada depois dele)
+        m = re.findall(r'sk-ant-oat[0-9A-Za-z_\-]{20,}', _sem_ansi(st['saida']))
+        if m:
+            st['token'] = m[-1]
+        st['saida'] = _sem_token(_sem_ansi(st['saida']))
 
 
-def iniciar_login(prov):
+def _abrir_pty(cmd, env, d):
+    mestre, escravo = pty.openpty()
+    fcntl.ioctl(escravo, termios.TIOCSWINSZ, struct.pack('HHHH', 50, 2000, 0, 0))   # bem largo: o token não quebra a linha
+    p = subprocess.Popen(cmd, stdin=escravo, stdout=escravo, stderr=escravo, env=env, cwd=d, start_new_session=True)
+    os.close(escravo)
+    return p, mestre
+
+
+def _esperar_url(cid):
+    st = _logins[cid]
+    for _ in range(150):
+        urls = re.findall(r'https://[^\s\x07\x1b"\']+', _sem_ansi(st['saida']))
+        url = next((u for u in urls if 'authorize' in u), None)
+        if url:
+            return url
+        if st['proc'].poll() is not None:
+            break
+        time.sleep(0.2)
+    return None
+
+
+def iniciar_login(prov, conta=None):
+    """Começa o login. Claude: tenta primeiro o de 1 ano (`claude setup-token`) e, se o CLI não tiver, o normal.
+    conta: id de uma conta do Claude já conectada para trocar o login dela pelo de 1 ano ("Renovar por 1 ano")."""
     if prov not in ('claude', 'codex'):
         raise RuntimeError('provedor inválido')
+    alvo = None
+    if conta:
+        alvo = next((x for x in contas() if x['id'] == conta and x['provedor'] == prov), None)
+        if not alvo or prov != 'claude':
+            raise RuntimeError('Conta não encontrada para renovar.')
     for cid, st in list(_logins.items()):   # só um login de cada vez
         cancelar_login(cid)
     cid = f'{prov}-{uuid.uuid4().hex[:6]}'
-    d = f'{DIR_CONTAS}/{cid}'
-    os.makedirs(d, mode=0o700)
+    if alvo:
+        d = pasta_conta(alvo)
+        os.makedirs(d, mode=0o700, exist_ok=True)
+    else:
+        d = f'{DIR_CONTAS}/{cid}'
+        os.makedirs(d, mode=0o700)
     env = dict(os.environ, BROWSER='/bin/true', DISPLAY='', TERM='xterm-256color')
-    env['CLAUDE_CONFIG_DIR' if prov == 'claude' else 'CODEX_HOME'] = d
-    cmd = ['claude', 'auth', 'login', '--claudeai'] if prov == 'claude' else ['codex', 'login']
-    mestre, escravo = pty.openpty()
-    fcntl.ioctl(escravo, termios.TIOCSWINSZ, struct.pack('HHHH', 50, 2000, 0, 0))
-    p = subprocess.Popen(cmd, stdin=escravo, stdout=escravo, stderr=escravo, env=env, cwd=d, start_new_session=True)
-    os.close(escravo)
-    _logins[cid] = {'proc': p, 'fd': mestre, 'saida': '', 'prov': prov, 'dir': d, 't0': time.time()}
-    threading.Thread(target=_ler_pty, args=(cid,), daemon=True).start()
-    for _ in range(150):
-        urls = re.findall(r'https://[^\s\x07\x1b"\']+', _sem_ansi(_logins[cid]['saida']))
-        url = next((u for u in urls if 'authorize' in u), None)
+    env.pop('CLAUDE_CODE_OAUTH_TOKEN', None)
+    if not alvo or alvo.get('dir'):
+        env['CLAUDE_CONFIG_DIR' if prov == 'claude' else 'CODEX_HOME'] = d
+    if prov == 'claude':
+        tentativas = [('ano', ['claude', 'setup-token'])] + ([] if alvo else [('normal', ['claude', 'auth', 'login', '--claudeai'])])
+    else:
+        tentativas = [('normal', ['codex', 'login'])]
+    saida = ''
+    for modo, cmd in tentativas:
+        try:
+            p, mestre = _abrir_pty(cmd, env, d)
+        except Exception as ex:
+            saida = str(ex)
+            continue
+        _logins[cid] = {'proc': p, 'fd': mestre, 'saida': '', 'prov': prov, 'dir': d, 't0': time.time(), 'modo': modo,
+                        'renovar': alvo['id'] if alvo else None}
+        threading.Thread(target=_ler_pty, args=(cid,), daemon=True).start()
+        url = _esperar_url(cid)
         if url:
-            log(f'login {cid} iniciado')
-            return {'id': cid, 'url': url, 'precisa_codigo': prov == 'claude'}
-        if p.poll() is not None:
-            break
-        time.sleep(0.2)
-    saida = _sem_ansi(_logins[cid]['saida'])[-300:]
-    cancelar_login(cid)
+            log(f'login {cid} iniciado ({"1 ano" if modo == "ano" else "normal"}{", renovando " + alvo["id"] if alvo else ""})')
+            return {'id': cid, 'url': url, 'precisa_codigo': prov == 'claude', 'ano': modo == 'ano',
+                    'renovar': alvo['id'] if alvo else None}
+        saida = _sem_token(_sem_ansi(_logins[cid]['saida']))[-300:]
+        if modo == 'ano':
+            log(f'login {cid}: setup-token não abriu ({curto(saida.strip(), 120)})' + ('' if alvo else '; tentando o login normal'))
+        cancelar_login(cid, apagar=False)
+    if not alvo:
+        shutil.rmtree(d, ignore_errors=True)
+    if alvo:
+        # (sem a palavra "login": o erro_amigavel trocaria por "conta desconectada")
+        raise RuntimeError('Não deu para começar a conexão de 1 ano: o Claude Code deste aparelho é antigo demais. '
+                           'Atualize (npm i -g @anthropic-ai/claude-code) e tente de novo.')
     raise RuntimeError('Não consegui iniciar o login: ' + saida)
 
 
@@ -465,6 +622,7 @@ def cancelar_login(cid, apagar=True):
     st = _logins.pop(cid, None)
     if not st:
         return
+    st.pop('token', None)
     try:
         os.killpg(st['proc'].pid, signal.SIGTERM)
     except Exception:
@@ -473,8 +631,60 @@ def cancelar_login(cid, apagar=True):
         os.close(st['fd'])
     except Exception:
         pass
-    if apagar and not any(c['id'] == cid for c in contas()):
+    if apagar and not st.get('renovar') and not any(c['id'] == cid or c.get('dir') == st['dir'] for c in contas()):
         shutil.rmtree(st['dir'], ignore_errors=True)
+
+
+def gravar_token_longo(d, token):
+    """Grava o token de 1 ano com permissão 600 (a data do arquivo marca o começo do ano de validade)."""
+    arq = os.path.join(d, TOKEN_LONGO)
+    fd = os.open(arq + '.novo', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        os.write(fd, token.encode())
+    finally:
+        os.close(fd)
+    os.replace(arq + '.novo', arq)
+
+
+def _registrar_conta(cid, st):
+    """Login novo deu certo: entra na lista de contas (ou vira a principal num aparelho novo)."""
+    c = {'id': cid, 'provedor': st['prov'], 'dir': st['dir']}
+    info = info_conta(c, fresco=True)
+    if not info['conectada']:
+        return None
+    l = contas()
+    princ = next((x for x in l if x['id'] == f"{st['prov']}-principal"), None)
+    if princ and not princ.get('dir') and not info_conta(princ, fresco=True)['conectada']:
+        # aparelho novo: a primeira conta conectada vira a principal (é a que as gotas usam por padrão)
+        princ['dir'] = st['dir']
+        c = princ
+        _info_cache.pop(princ['id'], None)
+        info = info_conta(princ, fresco=True)
+    else:
+        l.append(c)
+    gravar_json(CONTAS, l)
+    return info
+
+
+def _concluir_ano(cid, st):
+    """setup-token devolveu o token: grava em <pasta da conta>/token-longo e encerra o login."""
+    token = st.pop('token')
+    gravar_token_longo(st['dir'], token)
+    del token
+    cancelar_login(cid, apagar=False)
+    if st.get('renovar'):
+        c = next((x for x in contas() if x['id'] == st['renovar']), None)
+        _info_cache.pop(st['renovar'], None)
+        log(f'login de 1 ano gravado: {st["renovar"]}')
+        publicar('logins', avisos=[])
+        return {'estado': 'ok', 'renovado': True, 'conta': info_conta(c, fresco=True) if c else {}}
+    info = _registrar_conta(cid, st)
+    if not info:
+        shutil.rmtree(st['dir'], ignore_errors=True)
+        return {'estado': 'erro', 'erro': 'O login de 1 ano terminou, mas a conta não respondeu. Tente de novo.'}
+    log(f'conta conectada (login de 1 ano): {cid}')
+    return {'estado': 'ok', 'conta': info}
 
 
 def status_login(cid, esperar=0):
@@ -483,32 +693,26 @@ def status_login(cid, esperar=0):
         c = next((x for x in contas() if x['id'] == cid), None)
         return {'estado': 'ok', 'conta': info_conta(c)} if c else {'estado': 'erro', 'erro': 'login não encontrado'}
     fim = time.time() + esperar
-    while st['proc'].poll() is None and time.time() < fim:
+    while st['proc'].poll() is None and not st.get('token') and time.time() < fim:
         time.sleep(0.5)
+    if st.get('modo') == 'ano':
+        if not st.get('token') and st['proc'].poll() is not None:
+            time.sleep(0.5)   # o leitor pode ainda estar com o fim da saída
+        if st.get('token'):
+            return _concluir_ano(cid, st)
     rc = st['proc'].poll()
     if rc is None:
         if time.time() - st['t0'] > 900:
             cancelar_login(cid)
             return {'estado': 'erro', 'erro': 'O login expirou. Tente de novo.'}
         return {'estado': 'aguardando'}
-    c = {'id': cid, 'provedor': st['prov'], 'dir': st['dir']}
-    info = info_conta(c, fresco=True)
-    if rc == 0 and info['conectada']:
-        l = contas()
-        princ = next((x for x in l if x['id'] == f"{st['prov']}-principal"), None)
-        if princ and not princ.get('dir') and not info_conta(princ, fresco=True)['conectada']:
-            # aparelho novo: a primeira conta conectada vira a principal (é a que as gotas usam por padrão)
-            princ['dir'] = st['dir']
-            c = princ
-            _info_cache.pop(princ['id'], None)
-            info = info_conta(princ, fresco=True)
-        else:
-            l.append(c)
-        gravar_json(CONTAS, l)
-        cancelar_login(cid, apagar=False)
-        log(f'conta conectada: {cid}')
-        return {'estado': 'ok', 'conta': info}
-    erro = _sem_ansi(st['saida']).strip().splitlines()[-1:] or ['']
+    if st.get('modo') != 'ano' and rc == 0:
+        info = _registrar_conta(cid, st)
+        if info:
+            cancelar_login(cid, apagar=False)
+            log(f'conta conectada: {cid}')
+            return {'estado': 'ok', 'conta': info}
+    erro = _sem_token(_sem_ansi(st['saida'])).strip().splitlines()[-1:] or ['']
     cancelar_login(cid)
     return {'estado': 'erro', 'erro': 'O login não terminou: ' + erro[0][:200]}
 
@@ -524,13 +728,13 @@ def enviar_codigo(cid, codigo):
     os.write(st['fd'], (codigo + '\r').encode())
     fim = time.time() + 60
     while time.time() < fim:
-        if st['proc'].poll() is not None:
+        if st['proc'].poll() is not None or st.get('token'):
             return status_login(cid)
         novo = _sem_ansi(st['saida'][antes:])
         # o Claude pede o código de novo quando ele não serve
         if novo.count('Paste code here') >= 1 and novo.rstrip().endswith('>'):
             linhas = [l.strip() for l in novo.splitlines() if l.strip() and 'Paste code here' not in l and codigo[:10] not in l]
-            msg = linhas[-1] if linhas else ''
+            msg = _sem_token(linhas[-1]) if linhas else ''
             if 'full code' in msg:
                 msg = 'Esse código está incompleto. Copie tudo, inclusive o # do meio, e cole de novo.'
             elif msg:
@@ -540,6 +744,58 @@ def enviar_codigo(cid, codigo):
             return {'estado': 'codigo_invalido', 'erro': msg}
         time.sleep(0.4)
     return status_login(cid)
+
+
+def renovar_codex(c):
+    """Codex (login do ChatGPT) se renova quando é usado: uma chamada mínima basta para a conta parada não perder o login."""
+    try:
+        r = subprocess.run(['codex', 'exec', '--skip-git-repo-check', 'Responda apenas: ok'], env=_env_de(c, 'codex'),
+                           capture_output=True, text=True, timeout=180, cwd=tempfile.gettempdir(), stdin=subprocess.DEVNULL)
+        return r.returncode == 0
+    except Exception as ex:
+        log(f'renovar codex {c.get("id")}: {ex}')
+        return False
+
+
+def manter_logins(avisar=True):
+    """Uma vez por dia: renova os logins do ChatGPT parados há mais de 5 dias e avisa dos logins do Claude perto de vencer."""
+    avisos = []
+    for c in contas():
+        v = validade_login(c)
+        if c['provedor'] == 'codex' and v.get('login') == 'chatgpt':
+            if v.get('renovado_dias') is None or v['renovado_dias'] > RENOVAR_CODEX_DIAS:
+                ok = renovar_codex(c)
+                _info_cache.pop(c['id'], None)
+                log(f'login do ChatGPT {c["id"]}: {"renovado" if ok else "não renovou"}')
+                if not ok:
+                    avisos.append({'conta': c['id'], 'provedor': 'codex', 'etapa': 'codex',
+                                   'texto': 'Não consegui renovar sozinha o login do ChatGPT. Se as gotas do Codex pararem, '
+                                            'conecte a conta de novo em Configurações → Contas.'})
+        elif c['provedor'] == 'claude' and v.get('login') and v.get('dias') is not None and v['dias'] < AVISAR_LOGIN_DIAS:
+            email = (_info_cache.get(c['id']) or (0, {}))[1].get('email') or ''
+            nome = 'do Claude' + (f' ({email})' if email else '')
+            if v['dias'] < 0:
+                txt, etapa = f'O login {nome} venceu em {v["vence_txt"]}.', 'vencido'
+            else:
+                txt = f'O login {nome} vence em {v["vence_txt"]}' + (' (hoje).' if v['dias'] == 0 else f' (faltam {v["dias"]} dia(s)).')
+                etapa = '1' if v['dias'] <= 1 else '7'
+            avisos.append({'conta': c['id'], 'provedor': 'claude', 'etapa': etapa, 'dias': v['dias'], 'vence': v.get('vence'),
+                           'texto': txt + ' Toque em “Renovar por 1 ano” em Configurações → Contas para não precisar entrar de '
+                                          'novo por um ano.'})
+    if avisos:
+        publicar('logins', avisos=avisos)
+    if avisar:   # no chat (e na notificação do celular/computador) só uma vez por etapa: 7 dias, 1 dia, vencido
+        cfg = ler_json(AGENDA, {})
+        ja = cfg.get('logins_avisos') or {}
+        novos = [a for a in avisos if ja.get(a['conta']) != a['etapa']]
+        cfg['logins_avisos'] = {a['conta']: a['etapa'] for a in avisos}
+        gravar_json(AGENDA, cfg)
+        if novos:
+            try:
+                publicar_mensagem(gota_terminal(), '🔑 ' + '\n\n'.join(a['texto'] for a in novos), titulo='Renovar login')
+            except Exception as ex:
+                log(f'aviso de login: {ex}')
+    return avisos
 
 
 def remover_conta(cid):
@@ -1398,7 +1654,7 @@ def uso():
         try:
             if c['provedor'] == 'claude':
                 cred = ler_json(os.path.join(c.get('dir') or os.path.expanduser('~/.claude'), '.credentials.json'), {})
-                tok = (cred.get('claudeAiOauth') or {}).get('accessToken', '')
+                tok = (cred.get('claudeAiOauth') or {}).get('accessToken', '') or token_longo(c)   # conta só com o login de 1 ano
                 req = urllib.request.Request('https://api.anthropic.com/api/oauth/usage', headers={
                     'Authorization': f'Bearer {tok}', 'anthropic-beta': 'oauth-2025-04-20', 'User-Agent': 'claude-code/2.1.329'})
                 d = json.loads(urllib.request.urlopen(req, timeout=20).read())
@@ -1913,6 +2169,15 @@ def agendador():
         n += 1
         if n % 15:
             continue
+        try:
+            hoje = time.strftime('%Y-%m-%d')
+            if ler_json(AGENDA, {}).get('logins_dia') != hoje:   # logins (Claude perto de vencer, ChatGPT parado): 1x por dia
+                cfg = ler_json(AGENDA, {})
+                cfg['logins_dia'] = hoje
+                gravar_json(AGENDA, cfg)
+                threading.Thread(target=manter_logins, daemon=True, name='logins').start()
+        except Exception as ex:
+            log(f'logins: {ex}')
         try:
             lt = time.localtime()
             semana = time.strftime('%G-%V')
@@ -2656,7 +2921,11 @@ def _extra_contas(a, m):
 
 
 def _extra_login(a, m):
-    return iniciar_login(a.get('provedor'))
+    return iniciar_login(a.get('provedor'), conta=str(a.get('conta') or '') or None)
+
+
+def _extra_manter(a, m):
+    return {'avisos': manter_logins(avisar=False)}
 
 
 def _extra_codigo(a, m):
@@ -2692,7 +2961,7 @@ def servir_extra(op, a, m):
 
 
 _SERVIR_EXTRA = {'contas': _extra_contas, 'contas_login': _extra_login, 'contas_codigo': _extra_codigo,
-                 'contas_status': _extra_status, 'contas_cancelar': _extra_cancelar, 'gotas_todas': _extra_gotas_todas,
+                 'contas_status': _extra_status, 'contas_cancelar': _extra_cancelar, 'contas_manter': _extra_manter, 'gotas_todas': _extra_gotas_todas,
                  'gota_salvar': _extra_gota_salvar, 'modelos': _extra_modelos}
 # ====================== telas novas: tópicos, biblioteca, uso, fluxos, CRM, e-mail e loja ======================
 # Tudo pelo /servidores/op (servir_extra): funciona igual neste cérebro ("local") e nos outros servidores da conta.
@@ -4229,7 +4498,9 @@ class H(BaseHTTPRequestHandler):
         if p == '/contas':
             return self._json(200, {'contas': [info_conta(c) for c in contas()]})
         if p == '/contas/login':
-            return self._json(200, iniciar_login(d.get('provedor')))
+            return self._json(200, iniciar_login(d.get('provedor'), conta=str(d.get('conta') or '') or None))
+        if p == '/contas/manter':   # confere agora (sem mandar aviso no chat): renova o ChatGPT parado e lista o que vence
+            return self._json(200, {'avisos': manter_logins(avisar=False)})
         if p == '/contas/codigo':
             return self._json(200, enviar_codigo(d.get('id', ''), d.get('codigo', '')))
         if p == '/contas/status':

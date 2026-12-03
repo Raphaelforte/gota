@@ -626,6 +626,8 @@ public class MainActivity extends Activity {
                     }
                     if (ctas != null) {
                         ctas.removeAllViews();
+                        View av = avisoLogin(contas);
+                        if (av != null) ctas.addView(av);
                         for (int i = 0; i < contas.length(); i++) {
                             JSONObject ci = contas.optJSONObject(i);
                             // conta que nunca foi conectada não aparece: os botões "Conectar…" logo abaixo já resolvem
@@ -845,8 +847,25 @@ public class MainActivity extends Activity {
         String plano = c.optString("plano");
         String sub = (plano.isEmpty() ? "" : "plano " + plano) + (c.optBoolean("principal") && c.optBoolean("conectada") ? (plano.isEmpty() ? "" : " · ") + "principal (usada pelas gotas)" : "");
         if (!sub.isEmpty()) t.addView(texto(sub, 12, false, TEXTO_2));
-        l.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         boolean ok = c.optBoolean("conectada");
+        // validade do login: "Login de 1 ano · vence 03/12/2027" ou "Login normal · vence 06/12"
+        String val = c.optString("login_texto");
+        boolean aviso = c.optBoolean("aviso");
+        if (ok && !val.isEmpty()) {
+            int dias = c.optInt("dias", 999);
+            String falta = !aviso ? "" : dias < 0 ? " · vencido" : dias == 0 ? " · vence hoje" : " · faltam " + dias + " dia(s)";
+            t.addView(texto(("ano".equals(c.optString("login")) ? "🔑 " : "") + val + falta, 12, aviso, aviso ? 0xFFFCD34D : TEXTO_2));
+        }
+        boolean renovar = ok && precisaRenovar(c);
+        if (renovar) {
+            if ("normal".equals(c.optString("login")) && !aviso)
+                t.addView(texto("Dica: renove por 1 ano para não precisar entrar de novo tão cedo.", 12, false, TEXTO_2));
+            TextView b = texto("Renovar por 1 ano", 13, true, 0xFF93C5FD);
+            b.setPadding(0, dp(6), 0, dp(2));
+            b.setOnClickListener(v -> renovarAno(c));
+            t.addView(b);
+        }
+        l.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         l.addView(texto(ok ? "✓ conectada" : "desconectada", 13, true, ok ? 0xFF6EE7B7 : 0xFFFCA5A5));
         if (!c.optBoolean("principal")) l.setOnClickListener(v ->
                 new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
@@ -865,19 +884,65 @@ public class MainActivity extends Activity {
         return l;
     }
 
+    /** Login de 1 ano: Claude no login normal (ou perto de vencer) ganha o "Renovar por 1 ano". */
+    private static boolean precisaRenovar(JSONObject c) {
+        return c.optString("provedor").equals("claude") && (!"ano".equals(c.optString("login")) || c.optBoolean("aviso"));
+    }
+
+    /** Faixa no topo das contas quando algum login vence em até 7 dias (ou já venceu). */
+    private View avisoLogin(JSONArray cs) {
+        if (cs == null) return null;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < cs.length(); i++) {
+            JSONObject c = cs.optJSONObject(i);
+            if (c == null || !c.optBoolean("conectada") || !c.optBoolean("aviso")) continue;
+            if (sb.length() > 0) sb.append("\n");
+            sb.append(nomeConta(c)).append(c.optInt("dias") < 0 ? ": venceu em " : ": vence em ").append(c.optString("vence_txt"));
+        }
+        if (sb.length() == 0) return null;
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setBackground(fundo(0xFF3B2F12, 14));
+        l.setPadding(dp(14), dp(10), dp(14), dp(10));
+        l.addView(texto("🔑 Renovar login", 15, true, 0xFFFCD34D));
+        l.addView(texto(sb.toString(), 13, false, Color.WHITE));
+        l.addView(texto("Toque em “Renovar por 1 ano” na conta para as gotas não pararem.", 12, false, TEXTO_2));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(6);
+        l.setLayoutParams(lp);
+        return l;
+    }
+
+    private void renovarAno(JSONObject c) {
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Renovar por 1 ano")
+                .setMessage("Vai abrir a página do Claude. Entre com a MESMA conta" + (c.optString("email").isEmpty() ? "" : " (" + c.optString("email") + ")")
+                        + ", autorize e cole o código aqui. Depois disso, não precisa entrar de novo por um ano.")
+                .setPositiveButton("Continuar", (d, w) -> conectar("claude", c.optString("id")))
+                .setNegativeButton("Agora não", null).show();
+    }
+
     private void abrirLink(String url) {
         try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
         catch (Exception e) { Toast.makeText(this, "Não consegui abrir o navegador", Toast.LENGTH_LONG).show(); }
     }
 
-    private void conectar(String prov) {
+    private void conectar(String prov) { conectar(prov, null); }
+
+    /** conta: id de uma conta do Claude já conectada para trocar o login dela pelo de 1 ano. */
+    private void conectar(String prov, String conta) {
         Toast.makeText(this, "Abrindo a página de login…", Toast.LENGTH_SHORT).show();
         rede.submit(() -> {
             try {
-                JSONObject r = Cerebro.chamar(this, "/contas/login", new JSONObject().put("provedor", prov), 60000, null);
+                JSONObject pedido = new JSONObject().put("provedor", prov);
+                if (conta != null) pedido.put("conta", conta);
+                JSONObject r = Cerebro.chamar(this, "/contas/login", pedido, 60000, null);
                 String id = r.getString("id"), url = r.getString("url");
                 runOnUiThread(() -> {
                     abrirLink(url);
+                    renovando = conta != null;
+                    if (prov.equals("claude") && !r.optBoolean("ano", true))
+                        Toast.makeText(this, "O Claude Code do cérebro é antigo: este será o login normal (vence em algumas semanas).", Toast.LENGTH_LONG).show();
                     if (r.optBoolean("precisa_codigo")) pedirCodigo(id, url, null); else aguardarLogin(id, url);
                 });
             } catch (Exception ex) {
@@ -890,9 +955,13 @@ public class MainActivity extends Activity {
         rede.submit(() -> { try { Cerebro.chamar(this, "/contas/cancelar", new JSONObject().put("id", id), 15000, null); } catch (Exception ignored) {} });
     }
 
+    private boolean renovando = false;
+
     private void contaConectada(JSONObject r) {
         JSONObject c = r.optJSONObject("conta");
-        Toast.makeText(this, "Conta conectada" + (c != null && !c.optString("email").isEmpty() ? ": " + c.optString("email") : "") + " ✓", Toast.LENGTH_LONG).show();
+        String ano = c != null && "ano".equals(c.optString("login")) ? " por 1 ano" : "";
+        if (r.optBoolean("renovado")) Toast.makeText(this, "Pronto: login de 1 ano salvo" + (c != null && !c.optString("vence_txt").isEmpty() ? " (vence " + c.optString("vence_txt") + ")" : "") + " ✓", Toast.LENGTH_LONG).show();
+        else Toast.makeText(this, "Conta conectada" + ano + (c != null && !c.optString("email").isEmpty() ? ": " + c.optString("email") : "") + " ✓", Toast.LENGTH_LONG).show();
         Cerebro.prefs(this).edit().putBoolean("conta_ok", true).apply();
         recarregarTela();
         if (!editando) montar();
@@ -908,8 +977,9 @@ public class MainActivity extends Activity {
         if (erro != null) f.addView(texto(erro, 14, true, 0xFFFCA5A5));
         f.addView(e);
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Conectar conta do Claude")
-                .setMessage("1. Entre na conta na página que abriu no navegador.\n2. No fim aparece um código: toque em copiar (ou copie ele todo).\n3. Volte aqui e cole.")
+                .setTitle(renovando ? "Renovar o Claude por 1 ano" : "Conectar conta do Claude")
+                .setMessage((renovando ? "1. Entre com a MESMA conta na página que abriu no navegador e autorize." : "1. Entre na conta na página que abriu no navegador.")
+                        + "\n2. No fim aparece um código: toque em copiar (ou copie ele todo).\n3. Volte aqui e cole.")
                 .setView(f)
                 .setCancelable(false)
                 .setPositiveButton("Conectar", (d, w) -> {

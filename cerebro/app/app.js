@@ -549,6 +549,7 @@ function tratarEvento(s, e) {
     case 'pronto': if (c) { delete est.estado[k]; if (e.origem === 'remoto' || e.origem === 'rotina' || e.origem === 'rede') est.ocupada[k] = false; } break;
     case 'lida': { const g = (est.servidores.find(x => x.id === s) || { gotas: [] }).gotas.find(x => x.id === e.gota); if (g) g.nao_lidas = 0; break; }
     case 'aviso': if (e.texto) aviso(e.texto); break;
+    case 'logins': if ((e.avisos || []).length) aviso('🔑 ' + e.avisos[0].texto); break;   // login perto de vencer (Renovar por 1 ano)
     case 'aprovar': est.aprov[s + ':' + e.id] = Object.assign({}, e, { servidor: s }); desenharAprovacoes(); if (document.hidden) notificar(null, 'Pedido de permissão: ' + e.texto); break;
     case 'aprovado': delete est.aprov[s + ':' + e.id]; desenharAprovacoes(); break;
     case 'topico': TELAS.topicos && est.vista === 'topicos' && mostrarVista('topicos'); break;
@@ -731,11 +732,15 @@ async function abaContas() {
   const [c, p, s] = await Promise.all([api('/contas', {}), api('/provedores', {}), api('/servidor/config', {}).catch(() => ({}))]);
   est.provedores = p.provedores || [];
   const out = [el('p', { class: 'fraco pequeno' }, 'As gotas do Claude e do Codex usam o seu próprio plano (assinatura) e rodam com os mesmos poderes do Terminal neste computador.')];
+  const vencendo = (c.contas || []).filter(k => k.conectada && k.aviso);
+  if (vencendo.length) out.push(avisoLogin(vencendo));
   for (const k of c.contas || []) {
     const nomeP = k.provedor === 'claude' ? 'Claude' : 'ChatGPT (Codex)';
     out.push(el('div', { class: 'cartao2' }, el('div', { class: 'topo' },
       el('div', { class: 't' }, el('b', {}, nomeP + (k.principal ? '' : ' · conta extra')),
-        el('div', { class: 'fraco pequeno' }, k.conectada ? `✅ ${k.email || 'conectada'}${k.plano ? ' · plano ' + k.plano : ''}` : 'Não conectada')),
+        el('div', { class: 'fraco pequeno' }, k.conectada ? `✅ ${k.email || 'conectada'}${k.plano ? ' · plano ' + k.plano : ''}` : 'Não conectada'),
+        k.conectada ? linhaValidade(k) : null),
+      k.conectada && precisaRenovar(k) ? el('button', { class: k.aviso ? 'principal' : 'secundario', onclick: () => conectar('claude', 'local', k.id) }, 'Renovar por 1 ano') : null,
       !k.conectada ? el('button', { class: 'principal', onclick: () => conectar(k.provedor) }, 'Conectar') : null,
       !k.principal ? el('button', { class: 'perigo', onclick: async () => { if (confirm('Remover esta conta da Gota?')) { await api('/contas/remover', { id: k.id }); mostrarAba('contas'); } } }, 'Remover') : null)));
   }
@@ -757,28 +762,50 @@ async function abaContas() {
   return out;
 }
 
-/** Login do Claude/ChatGPT neste computador ou (servidor ≠ local) num servidor sem tela, pelo navegador daqui. */
-async function conectar(prov, servidor = 'local') {
+/** Login de 1 ano: o Claude que ainda está no login normal (ou perto de vencer) ganha o botão "Renovar por 1 ano". */
+const precisaRenovar = k => k.provedor === 'claude' && (k.login !== 'ano' || k.aviso);
+
+/** "Login de 1 ano · vence 03/12/2027" ou "Login normal · vence 06/12" (+ dica de renovar por 1 ano). */
+function linhaValidade(k) {
+  if (!k.login_texto) return null;
+  const cor = k.aviso ? 'erro-txt pequeno' : 'fraco pequeno';
+  const falta = k.aviso && k.dias != null ? (k.dias < 0 ? ' · vencido' : k.dias === 0 ? ' · vence hoje' : ` · faltam ${k.dias} dia(s)`) : '';
+  return el('div', {}, el('div', { class: cor }, (k.login === 'ano' ? '🔑 ' : '') + k.login_texto + falta),
+    k.provedor === 'claude' && k.login === 'normal' && !k.aviso ? el('div', { class: 'fraco pequeno' }, 'Dica: renove por 1 ano para não precisar entrar de novo tão cedo.') : null);
+}
+
+function avisoLogin(l) {
+  const txt = l.map(k => `${k.provedor === 'claude' ? 'Claude' : 'ChatGPT'}${k.email ? ' (' + k.email + ')' : ''}: ${k.dias < 0 ? 'venceu' : 'vence'} em ${k.vence_txt}`).join(' · ');
+  return el('div', { class: 'cartao2', style: 'border:1px solid #f59e0b' }, el('b', {}, '🔑 Renovar login'),
+    el('div', { class: 'pequeno' }, txt),
+    el('div', { class: 'fraco pequeno' }, 'Toque em “Renovar por 1 ano” na conta para as gotas não pararem.'));
+}
+
+/** Login do Claude/ChatGPT neste computador ou (servidor ≠ local) num servidor sem tela, pelo navegador daqui.
+ *  conta: id de uma conta do Claude já conectada para trocar o login dela pelo de 1 ano ("Renovar por 1 ano"). */
+async function conectar(prov, servidor = 'local', conta = null) {
   const box = $('#conteudo-config');
   const chamar = (op, args) => servidor === 'local' ? api({ contas_login: '/contas/login', contas_codigo: '/contas/codigo', contas_status: '/contas/status', contas_cancelar: '/contas/cancelar' }[op], args)
     : apiOk('/servidores/op', { servidor, op, args });
   const voltar = () => mostrarAba(servidor === 'local' ? 'contas' : 'servidores');
   box.replaceChildren(el('p', {}, 'Abrindo o login…'));
   let r;
-  try { r = await chamar('contas_login', { provedor: prov }); } catch (e) { box.replaceChildren(el('p', { class: 'erro-txt' }, e.message)); return; }
+  try { r = await chamar('contas_login', conta ? { provedor: prov, conta } : { provedor: prov }); } catch (e) { box.replaceChildren(el('p', { class: 'erro-txt' }, e.message)); return; }
   if (r.erro || !r.id) { box.replaceChildren(el('p', { class: 'erro-txt' }, r.erro || 'Não consegui começar o login.')); return; }
   if (r.url) abrir({ url: r.url });
-  const st = el('p', { class: 'fraco' }, 'Faça o login na página que abriu no navegador.');
+  const st = el('p', { class: 'fraco' }, conta ? 'Entre com a MESMA conta do Claude na página que abriu no navegador e autorize.'
+    : 'Faça o login na página que abriu no navegador.');
   const cod = el('input', { placeholder: 'Cole aqui o código que aparece no fim do login', autocomplete: 'off' });
   let ativo = true;
   const cancelar = el('button', { class: 'link', onclick: async () => { ativo = false; await chamar('contas_cancelar', { id: r.id }).catch(() => {}); voltar(); } }, 'Cancelar');
   const fim = async s => {
-    if (s.estado === 'ok') { ativo = false; aviso('Conta conectada!'); await carregarServidores(); voltar(); return true; }
+    if (s.estado === 'ok') { ativo = false; aviso(s.renovado ? 'Pronto: login de 1 ano salvo!' : (s.conta || {}).login === 'ano' ? 'Conta conectada por 1 ano!' : 'Conta conectada!'); await carregarServidores(); voltar(); return true; }
     if (s.estado === 'erro') { ativo = false; st.textContent = s.erro; st.className = 'erro-txt'; return true; }
     if (s.estado === 'codigo_invalido') { st.textContent = s.erro; st.className = 'erro-txt'; }
     return false;
   };
-  box.replaceChildren(el('h3', {}, (prov === 'claude' ? 'Conectar o Claude' : 'Conectar o ChatGPT') + (servidor === 'local' ? '' : ' no servidor')), st,
+  box.replaceChildren(el('h3', {}, (conta ? 'Renovar o Claude por 1 ano' : prov === 'claude' ? 'Conectar o Claude' : 'Conectar o ChatGPT') + (servidor === 'local' ? '' : ' no servidor')), st,
+    prov === 'claude' && r.ano === false ? el('p', { class: 'fraco pequeno' }, 'O Claude Code daqui é antigo: este será o login normal (vence em algumas semanas). Atualize o Claude Code para o login de 1 ano.') : null,
     r.url ? el('p', { class: 'pequeno' }, 'Não abriu? ', el('a', { href: r.url, onclick: ev => { ev.preventDefault(); abrir({ url: r.url }); } }, 'abra o login')) : null,
     r.precisa_codigo ? el('div', {}, cod, el('div', { class: 'linha' }, el('button', { class: 'principal', onclick: async () => {
       if (!cod.value.trim()) return;
@@ -946,7 +973,9 @@ async function configServidor(s, det) {
         el('button', { class: 'secundario', onclick: () => apiOk('/servidores/config', { servidor: s.id, nome: nome.value }).then(() => { aviso('Nome salvo.'); setTimeout(carregarServidores, 3000); }).catch(e => aviso(e.message)) }, 'Salvar'))),
       el('label', {}, aceita, 'Aceitar conversas dos outros aparelhos'),
       el('div', { class: 'pequeno', style: 'margin-top:10px' }, el('b', {}, 'Contas de IA lá')),
-      ...(cts.contas || []).map(k => el('div', { class: 'linha' }, el('span', { style: 'flex:1' }, (k.provedor === 'claude' ? 'Claude' : 'ChatGPT') + (k.principal ? '' : ' (extra)') + ': ' + (k.conectada ? '✅ ' + (k.email || 'conectada') : 'não conectada')),
+      ...(cts.contas || []).map(k => el('div', { class: 'linha' }, el('span', { style: 'flex:1' }, (k.provedor === 'claude' ? 'Claude' : 'ChatGPT') + (k.principal ? '' : ' (extra)') + ': ' + (k.conectada ? '✅ ' + (k.email || 'conectada') : 'não conectada'),
+          k.conectada ? linhaValidade(k) : null),
+        k.conectada && precisaRenovar(k) ? el('button', { class: 'secundario', onclick: () => conectar('claude', s.id, k.id) }, 'Renovar por 1 ano') : null,
         !k.conectada ? el('button', { class: 'secundario', onclick: () => conectar(k.provedor, s.id) }, 'Conectar') : null)),
       el('div', { class: 'pequeno', style: 'margin-top:10px' }, el('b', {}, 'Gotas lá')),
       ...(gs.gotas || []).map(g => el('div', { class: 'linha' }, bolinha(g.cor, 22, g.roupa, g.forma), el('span', { style: 'flex:1' }, g.nome + (g.papel ? ' · ' + g.papel : '')),
