@@ -221,6 +221,19 @@ public class MainActivity extends Activity {
         return b;
     }
 
+    /** Atalho para a tela "Mais" (tópicos, fluxos, uso, biblioteca, CRM). */
+    private View botaoMais() {
+        TextView t = texto("✨ Mais", 13, true, Color.WHITE);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(fundo(CARTAO, 16));
+        t.setPadding(dp(12), dp(8), dp(12), dp(8));
+        t.setOnClickListener(v -> startActivity(new Intent(this, MaisActivity.class)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.rightMargin = dp(6);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
     // ---------- tela principal ----------
 
     private void montar() {
@@ -281,6 +294,7 @@ public class MainActivity extends Activity {
                     .setPositiveButton("Entendi", null).show();
         }
 
+        topo.addView(botaoMais());
         topo.addView(botaoServidores());
 
         // ----- abas -----
@@ -511,6 +525,11 @@ public class MainActivity extends Activity {
         List<View> l = new ArrayList<>();
         l.add(chave("Sons das gotas", Cerebro.prefs(this).getBoolean("sons", true),
                 v -> Cerebro.prefs(this).edit().putBoolean("sons", v).apply()));
+        // o FloatService lê "dock_remotas" ao montar o dock: mostra também as gotas dos outros servidores da conta
+        l.add(chave("🖥️ Gotas dos outros servidores no dock", Cerebro.prefs(this).getBoolean("dock_remotas", true), v -> {
+            Cerebro.prefs(this).edit().putBoolean("dock_remotas", v).apply();
+            recarregarTela();
+        }));
         View semanal = chave("Resumo da semana (segunda, 8h)", true, v -> rede.submit(() -> {
             try { Cerebro.chamar(this, "/config", new JSONObject().put("semanal", v), 15000, null); } catch (Exception ignored) {}
         }));

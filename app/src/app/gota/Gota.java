@@ -7,6 +7,7 @@ final class Gota {
     String id = "", nome = "Gota", cor = "azul", provedor = "claude", modelo = "", persona = "", conta = "", roupa = "auto";
     boolean visivel = true, pronta = true;
     String efetivo = "";   // gota Automática: provedor que ela está usando agora
+    String forma = "";     // desenho da gota (vazio = a gota de sempre); ver GotaView.setForma
 
     static final String[] CORES = {"azul", "roxo", "rosa", "laranja", "verde", "amarelo", "vermelho", "grafite"};
 
@@ -23,12 +24,15 @@ final class Gota {
         g.roupa = o.optString("roupa", "auto");
         g.pronta = o.optBoolean("pronta", true);
         g.efetivo = o.optString("efetivo", "");
+        g.forma = o.optString("forma", "");
         return g;
     }
 
     JSONObject json() throws Exception {
-        return new JSONObject().put("id", id).put("nome", nome).put("cor", cor).put("provedor", provedor)
+        JSONObject o = new JSONObject().put("id", id).put("nome", nome).put("cor", cor).put("provedor", provedor)
                 .put("modelo", modelo).put("persona", persona).put("visivel", visivel).put("conta", conta).put("roupa", roupa);
+        if (!forma.isEmpty()) o.put("forma", forma);   // vazia: o cérebro mantém a que já estava
+        return o;
     }
 
     /** Cor clara (topo) e escura (base) do degradê. */

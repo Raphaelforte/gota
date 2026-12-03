@@ -133,6 +133,12 @@
                 <data android:scheme="https" android:host="getgota.com.br" android:path="/parear" />
             </intent-filter>
         </activity>
+        <!-- Mais: tópicos, fluxos, uso, biblioteca e CRM (de qualquer servidor da conta) -->
+        <activity
+            android:name=".MaisActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:windowSoftInputMode="adjustResize" />
         <!-- "Este celular é servidor": mantém a Gota acordada para atender os outros aparelhos -->
         <service
             android:name=".ServidorService"

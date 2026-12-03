@@ -27,7 +27,7 @@ public class GotaWidget extends AppWidgetProvider {
             RemoteViews rv = new RemoteViews(c.getPackageName(), R.layout.widget);
             rv.setTextViewText(R.id.nome, g.nome);
             rv.setTextViewText(R.id.linha, Cerebro.prefs(c).getString("widget_linha", "Toque para conversar"));
-            rv.setImageViewBitmap(R.id.gota, GotaView.retrato(c, g, 156));
+            rv.setImageViewBitmap(R.id.gota, GotaView.retrato(c, g, 156, g.forma.isEmpty() ? null : g.forma));
             PendingIntent pi = PendingIntent.getForegroundService(c, 7,
                     new Intent(c, FloatService.class).setAction("ABRIR").putExtra("gota", g.id),
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
