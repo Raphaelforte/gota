@@ -1303,9 +1303,49 @@ def receber_hook(d, gota_env):
         publicar('aviso', gota=gid, origem=origem, texto=curto(m))
 
 
+DOCK_CFG = f'{PASTA}/flutuante.json'   # o dock do computador (flutuante.py) relê este arquivo sozinho
+
+
+def dock_config(d):
+    """Configurações › Dock: mostrar, lado, altura, tamanho, ocultar, gotas dos outros servidores e quais gotas."""
+    c = ler_json(DOCK_CFG, {})
+    m = d.get('mudar') if isinstance(d.get('mudar'), dict) else {}
+    if m:
+        if 'mostrar' in m:
+            c['mostrar'] = bool(m['mostrar'])
+        if m.get('lado') in ('direita', 'esquerda'):
+            c['lado'] = m['lado']
+        if 'altura' in m:
+            c['altura'] = max(0.0, min(1.0, float(m['altura'] or 0)))
+        if 'tamanho' in m:
+            c['tamanho'] = max(70, min(140, int(m['tamanho'] or 100)))
+        if 'ocultar' in m:
+            c['ocultar'] = bool(m['ocultar'])
+        if 'remotas' in m:
+            c['remotas'] = bool(m['remotas'])
+        if 'gotas' in m and isinstance(m['gotas'], list):
+            c['gotas'] = [str(x)[:90] for x in m['gotas'] if x][:50]
+        gravar_json(DOCK_CFG, c)
+        if PC and c.get('mostrar', True) and not SEM_TELA:   # o dock estava fechado ("esconder até reiniciar"): liga de novo
+            try:
+                pid = int(open(f'{PASTA}/flutuante.pid').read().strip() or 0)
+                vivo = pid > 0 and 'flutuante' in open(f'/proc/{pid}/cmdline').read()
+            except Exception:
+                vivo = False
+            if not vivo and os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flutuante.py')):
+                subprocess.Popen(['python3', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flutuante.py')],
+                                 env=dict(os.environ, GDK_BACKEND='x11'), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+    return {'mostrar': c.get('mostrar', True), 'lado': c.get('lado', 'direita'), 'altura': c.get('altura', 0.45),
+            'tamanho': c.get('tamanho', 100), 'ocultar': bool(c.get('ocultar')), 'remotas': c.get('remotas', True),
+            'gotas': c.get('gotas') or [], 'pc': PC}
+
+
 def pedir_aprovacao(d, gota_env):
     """PermissionRequest do Claude do terminal: pergunta pela gota; sem resposta, cai na pergunta normal do terminal."""
     tool = d.get('tool_name') or ''
+    if ler_json(CONFIG, {}).get('aprov_terminal', True) is False:   # Configurações › Uso do computador
+        return {}
     if gota_env or tool in ('AskUserQuestion', 'ExitPlanMode') or (time.time() - _ultimo_poll[0] > 75 and not assinantes_ativos()):
         return {}
     inp = d.get('tool_input') if isinstance(d.get('tool_input'), dict) else {}
@@ -4672,12 +4712,14 @@ def rota_servidores(p, d):
                 c2['servidor'] = bool(d['aceita'])
             if 'reserva' in d:
                 c2['reserva'] = bool(d['reserva'])
+            if 'aprov_terminal' in d:
+                c2['aprov_terminal'] = bool(d['aprov_terminal'])
             gravar_json(CONFIG, c2)
             if d.get('nome'):
                 servidor_renomear(d['nome'])
             if REDE is not None:
                 REDE.atualizar_presenca()
-            return dict(info_servidor(), nome=nome_local(), reserva=c2.get('reserva', True))
+            return dict(info_servidor(), nome=nome_local(), reserva=c2.get('reserva', True), aprov_terminal=c2.get('aprov_terminal', True))
         if p == '/conversas/historico':
             msgs, mais = conversa_ler(str(d.get('gota') or ''), d.get('antes'), max(1, min(int(d.get('limite') or 50), 200)))
             return {'mensagens': msgs, 'mais': mais}
@@ -5059,6 +5101,8 @@ class H(BaseHTTPRequestHandler):
                 return self._json(200, {'erro': str(ex)[:200]})
         if p == '/lembretes/apagar':
             return self._json(200, {'ok': apagar_lembrete(str(d.get('id') or ''))})
+        if p == '/dock/config':
+            return self._json(200, dock_config(d))
         if p == '/config':
             cfg = ler_json(AGENDA, {})
             if 'semanal' in d:

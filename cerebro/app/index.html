@@ -83,20 +83,11 @@
 <div id="menu-flutuante" hidden></div>
 
 <div id="config" class="fundo-modal" hidden>
-  <div class="modal">
-    <header class="modal-cab">
-      <button id="fechar-config" class="redondo" title="Fechar"></button>
-      <b>Configurações</b>
-      <input id="busca-config" type="search" placeholder="Buscar nas configurações…" autocomplete="off">
-    </header>
-    <nav id="abas">
-      <button data-aba="geral" class="aba ativa">Geral</button>
-      <button data-aba="contas" class="aba">Contas de IA</button>
-      <button data-aba="gotas" class="aba">Gotas</button>
-      <button data-aba="servidores" class="aba">Servidores</button>
-      <button data-aba="rede" class="aba">Conta Gota</button>
-      <button data-aba="lembretes" class="aba">Lembretes</button>
-      <button data-aba="novidades" class="aba">Novidades e ajuda</button>
+  <div class="modal cfg-pagina">
+    <nav id="cfg-nav">
+      <div class="cfg-nav-cab"><b>Configurações</b><button id="fechar-config" class="redondo" title="Fechar (Esc)"></button></div>
+      <label class="busca-cfg"><span id="busca-cfg-ic"></span><input id="busca-config" type="search" placeholder="Buscar nas configurações…" autocomplete="off"></label>
+      <div id="abas"></div>
     </nav>
     <div id="conteudo-config"></div>
   </div>
