@@ -3073,7 +3073,7 @@ def _limpar_fluxo(f, atual=None):
     return {'id': (atual or {}).get('id') or _id_curto(), 'nome': str(f.get('nome') or 'Fluxo').strip()[:60] or 'Fluxo',
             'icone': str(f.get('icone') or '🔀')[:4], 'gota': str(f.get('gota') or 'gota')[:40], 'ativo': bool(f.get('ativo', True)),
             'gatilho': g2, 'etapas': etapas, 'criado': (atual or {}).get('criado') or time.time(),
-            'ultimo': (atual or {}).get('ultimo', 0), 'modelo': str(f.get('modelo') or (atual or {}).get('modelo') or '')[:30]}
+            'ultimo': (atual or {}).get('ultimo', time.time()), 'modelo': str(f.get('modelo') or (atual or {}).get('modelo') or '')[:30]}
 
 
 def _extra_fluxos(a, m):
@@ -3351,7 +3351,8 @@ def _extra_crm_pagamento(a, m):
     x = a.get('pagamento') if isinstance(a.get('pagamento'), dict) else {}
     if 'valor' in x:
         try:
-            x['valor'] = '%.2f' % float(str(x['valor']).replace('R$', '').replace('.', '').replace(',', '.') if ',' in str(x['valor']) else x['valor'])
+            v = re.sub(r'[^\d,.-]', '', str(x['valor']))
+            x['valor'] = '%.2f' % float(v.replace('.', '').replace(',', '.') if ',' in v else v)
         except ValueError:
             raise RuntimeError('valor inválido')
     if not x.get('id') and not x.get('estado'):

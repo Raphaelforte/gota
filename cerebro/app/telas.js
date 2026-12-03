@@ -24,7 +24,7 @@ function seletorServidor() {
   const l = servidoresV2();
   const f = C.servidorFiltro();
   if (f !== 'todos' && l.some(s => s.id === f) && !T.servEscolhido) T.serv = f;
-  if (!l.some(s => s.id === T.serv)) T.serv = 'local';
+  if (!l.some(s => s.id === T.serv)) T.serv = (l.find(s => s.id === 'local') || l[0] || { id: 'local' }).id;   // na web não há "local"
   if (l.length < 2) return null;
   const sel = h('select', { class: 'sel-serv', title: 'Servidor', onchange: ev => { T.serv = ev.target.value; T.servEscolhido = true; T.topico = null; C.recarregar(); } },
     ...l.map(s => h('option', { value: s.id, selected: s.id === T.serv }, (C.PLAT[(s.servidor || {}).plataforma] || '🌐') + ' ' + s.nome + (s.id === 'local' ? ' (este)' : ''))));
