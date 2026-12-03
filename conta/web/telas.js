@@ -37,7 +37,11 @@ function botao(txt, fn, cls = 'secundario') {
   return h('button', { class: cls, onclick: async ev => { const b = ev.currentTarget; b.disabled = true; try { await fn(ev); } catch (e) { C.aviso(e.message); } finally { b.disabled = false; } } }, txt);
 }
 
-function vazio(txt, sub) { return h('div', { class: 'vazio-tela' }, h('div', { style: 'font-size:42px' }, '💧'), h('p', {}, txt), sub ? h('p', { class: 'pequeno' }, sub) : null); }
+function vazio(txt, sub, forma = 'gota', cor = 'azul') {
+  const cv = h('canvas', {});
+  if (C.Desenho) cv._gota = new C.Desenho(cv, { cor, forma, mini: true, roupa: 'nenhuma' });
+  return h('div', { class: 'vazio-tela' }, cv, h('p', {}, txt), sub ? h('p', { class: 'pequeno' }, sub) : null);
+}
 
 /** Janela simples por cima (formulários). Devolve uma função para fechar. */
 function dialogo(titulo, corpo, botoes = []) {
@@ -62,29 +66,43 @@ function selGotas(atual, todas = gotasDoServ()) {
 const EST_TOP = { precisa: ['Precisa de você', 'laranja'], erro: ['Deu erro', 'vermelha'], trabalhando: ['Trabalhando', 'azul'], espera: ['Em espera', ''], pronto: ['Pronto', 'verde'], concluido: ['Concluído', ''] };
 
 async function telaTopicos() {
-  acoes(seletorServidor(), h('button', { class: 'principal', onclick: novoTopico }, '＋ Novo tópico'));
+  acoes(seletorServidor(), h('button', { class: 'secundario', onclick: novoTopico }, '＋ Novo tópico'));
   if (T.topico) return detalheTopico(T.topico);
   const r = await op('topicos');
   const l = r.topicos || [];
-  const intro = h('p', { class: 'fraco pequeno' }, 'Delegue uma tarefa para uma gota e volte depois para a resposta. Cada tópico roda separado do chat, e várias tarefas andam em paralelo.');
-  if (!l.length) return [intro, vazio('Nenhum tópico ainda.', 'Clique em "＋ Novo tópico" e peça algo que leve um tempo: uma pesquisa, um relatório, uma planilha…')];
+  const gs = gotasDoServ();
+  // compositor no meio da tela: escolhe a gota, escreve e delega (sem abrir janela)
+  const sel = h('select', { title: 'Gota' }, ...gs.map(g => h('option', { value: g.id, selected: g.id === (T.topGota || 'gota') }, g.nome)));
+  sel.addEventListener('change', () => { T.topGota = sel.value; });
+  const campoT = h('input', { placeholder: 'O que você quer que seja feito?', maxlength: 4000 });
+  const delegar = async () => {
+    const texto = campoT.value.trim(); if (!texto) return;
+    campoT.disabled = true;
+    try { const x = await op('topico_criar', { gota: sel.value, titulo: '', texto }); T.topico = x.topico.id; C.recarregar(); }
+    catch (e) { C.aviso(e.message); campoT.disabled = false; }
+  };
+  campoT.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); delegar(); } });
+  const nos = [h('div', { class: 'topicos-hero' },
+      h('h1', {}, h('span', { class: 'apagado' }, 'Delegue o trabalho.'), h('br'), 'Volte para uma ', h('span', { class: 'destaque' }, 'resposta'), '.'),
+      h('p', {}, 'As gotas trabalham em tópicos em paralelo, separados do chat. Cada resposta espera você aqui.')),
+    gs.length ? h('div', { class: 'compositor-central' }, sel, campoT, h('button', { class: 'enviar pronto', title: 'Delegar', onclick: delegar }, C.icone('enviar', 18))) : null];
+  if (!l.length) return nos;
   const grupos = [['precisa', 'erro'], ['trabalhando'], ['espera'], ['pronto'], ['concluido']];
-  const nos = [intro];
+  const lista = h('div', { class: 'grupo-top' });
   for (const g of grupos) {
     const itens = l.filter(t => g.includes(t.estado));
     if (!itens.length) continue;
     const [nome, cor] = EST_TOP[g[0]];
-    const sec = h('div', { class: 'secao' }, h('h3', {}, nome, h('span', { class: 'etiqueta ' + cor }, String(itens.length))));
-    const grade = h('div', { class: 'grade' });
+    lista.append(h('h5', {}, nome, h('span', {}, String(itens.length))));
     for (const t of itens.slice(0, g[0] === 'concluido' ? 12 : 60)) {
-      grade.append(h('button', { class: 'cartao clicavel' + (t.lido ? '' : ' novo'), onclick: () => { T.topico = t.id; C.recarregar(); } },
-        h('div', { class: 'linha-topo' }, C.bolinha(t.cor, 26, 'auto', t.forma), h('small', { class: 'fraco' }, t.gota_nome + ' · ' + dataCurta(t.atualizado)),
-          t.lido ? null : h('i', { class: 'ponto-novo', title: 'Novidade' })),
-        h('h4', {}, t.titulo),
-        h('p', { class: 'fraco pequeno corta3' }, t.estado === 'trabalhando' ? '⏳ trabalhando…' : t.estado === 'espera' ? '🕒 na fila' : t.ultima || '')));
+      const estado = t.estado === 'trabalhando' ? (t.ultima || 'Trabalhando…') : t.estado === 'espera' ? 'Na fila' : (EST_TOP[t.estado] || [t.estado])[0];
+      lista.append(h('button', { class: 'linha-top', onclick: () => { T.topico = t.id; C.recarregar(); } },
+        h('span', { class: 'etiqueta ' + cor, style: 'margin:0' }, t.lido ? '·' : '●'),
+        h('span', { class: 't' }, t.titulo), h('span', { class: 'e corta', style: 'max-width:220px' }, estado),
+        C.bolinha(t.cor, 22, 'auto', t.forma)));
     }
-    sec.append(grade); nos.push(sec);
   }
+  nos.push(lista);
   return nos;
 }
 
@@ -141,10 +159,9 @@ async function telaUso() {
   const nos = [];
   // limites dos planos (janela de 5 horas e semanal): vêm dos provedores, carregam depois
   const planos = h('div', { class: 'grade' }, h('p', { class: 'fraco pequeno' }, 'Lendo os limites dos planos…'));
-  const secPlanos = h('div', { class: 'secao' }, h('h3', {}, 'Limites dos planos'), planos);
+  const secPlanos = h('div', { class: 'secao' }, h('h3', {}, 'Limites das assinaturas'), planos);
   op('uso', { so_planos: true }).then(x => desenharPlanos(planos, x.planos || [])).catch(e => planos.replaceChildren(h('p', { class: 'erro-txt pequeno' }, e.message)));
-  nos.push(secPlanos);
-  return nos.concat(usoDiario(r));
+  return usoDiario(r).concat(nos, [secPlanos]);
 }
 
 function desenharPlanos(planos, l) {
@@ -163,32 +180,37 @@ function desenharPlanos(planos, l) {
   if (!l.length) planos.append(h('p', { class: 'fraco pequeno' }, 'Nenhuma conta de assinatura (Claude/ChatGPT) conectada neste servidor.'));
 }
 
+const CORES_PROV = ['#5eead4', '#c4b5fd', '#f472b6', '#fb923c', '#93c5fd', '#fde68a', '#86efac'];
+const numCurto = n => n >= 1e6 ? (n / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + ' mi' : n >= 1e3 ? Math.round(n / 1e3).toLocaleString('pt-BR') + ' mil' : String(n);
+
 function usoDiario(r) {
-  const nos = [];
-  // gráfico diário
-  const dias = r.dias || [];
+  const dias = r.dias || [], provs = r.provedores || [];
+  const tot = dias.reduce((s, d) => s + d.msgs, 0), custo = dias.reduce((s, d) => s + d.custo, 0);
+  const tin = provs.reduce((s, p) => s + p.tin, 0), tout = provs.reduce((s, p) => s + p.tout, 0);
+  if (!tot) return [vazio('Ainda não há uso para mostrar.', 'A contagem começa nesta versão: cada resposta das gotas aparece aqui, por dia, provedor e gota.', 'circulo', 'verde')];
+  const cor = {}; provs.forEach((p, i) => { cor[p.provedor] = CORES_PROV[i % CORES_PROV.length]; });
   const max = Math.max(1, ...dias.map(d => d.msgs));
-  const tot = dias.reduce((s, d) => s + d.msgs, 0), tok = dias.reduce((s, d) => s + d.tokens, 0), custo = dias.reduce((s, d) => s + d.custo, 0);
-  nos.push(h('div', { class: 'secao' }, h('h3', {}, 'Últimos 30 dias'),
-    h('div', { class: 'grade grade-num' },
-      h('div', { class: 'cartao' }, h('small', { class: 'fraco' }, 'Respostas'), h('div', { class: 'numero' }, String(tot))),
-      h('div', { class: 'cartao' }, h('small', { class: 'fraco' }, 'Tokens'), h('div', { class: 'numero' }, tok > 1e6 ? (tok / 1e6).toFixed(1) + ' mi' : tok > 1e3 ? Math.round(tok / 1e3) + ' mil' : String(tok))),
-      h('div', { class: 'cartao' }, h('small', { class: 'fraco' }, 'Custo informado'), h('div', { class: 'numero' }, 'US$ ' + custo.toFixed(2)), h('small', { class: 'fraco' }, 'nas assinaturas o custo já está no plano'))),
-    h('div', { class: 'cartao', style: 'margin-top:10px' },
-      h('div', { class: 'barras' }, ...dias.map(d => h('div', { class: 'b', style: `height:${Math.max(d.msgs ? 3 : 0, d.msgs / max * 100)}%`, 'data-v': `${d.dia.slice(8)}/${d.dia.slice(5, 7)}: ${d.msgs} resposta(s)` }))),
-      h('div', { class: 'eixo' }, ...dias.map((d, i) => h('span', {}, i % 5 === 0 ? d.dia.slice(8) + '/' + d.dia.slice(5, 7) : ''))))));
-  // por provedor e por gota
-  if ((r.provedores || []).length) {
-    nos.push(h('div', { class: 'secao' }, h('h3', {}, 'Por provedor'), h('table', { class: 'tabela' },
-      h('tr', {}, h('th', {}, 'Provedor'), h('th', {}, 'Respostas'), h('th', {}, 'Tokens (entrada / saída)'), h('th', {}, 'Custo')),
-      ...r.provedores.map(p => h('tr', {}, h('td', {}, p.nome), h('td', {}, String(p.msgs)), h('td', {}, `${p.tin.toLocaleString('pt-BR')} / ${p.tout.toLocaleString('pt-BR')}`), h('td', {}, p.custo ? 'US$ ' + p.custo.toFixed(2) : '—'))))));
-  }
+  const esquerda = h('div', {},
+    h('div', { class: 'uso-total' }, custo ? 'US$ ' + custo.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : tot.toLocaleString('pt-BR')),
+    h('small', { class: 'fraco' }, custo ? `${tot} respostas · custo informado pelas APIs · 30 dias` : 'respostas nos últimos 30 dias (assinaturas não informam custo)'),
+    h('div', { class: 'uso-prov' }, ...provs.map(p => h('div', { class: 'p' }, h('i', { style: 'background:' + cor[p.provedor] }), h('span', {}, p.nome),
+      h('b', {}, p.custo ? 'US$ ' + p.custo.toFixed(2) : String(p.msgs)),
+      h('small', {}, `${Math.round(p.msgs / tot * 100)}% das respostas · ${numCurto(p.tin + p.tout)} tokens`)))));
+  const barras = h('div', { class: 'barras-emp' }, ...dias.map(d => h('div', { class: 'col', style: `height:${d.msgs / max * 100}%`, 'data-v': `${d.dia.slice(8)}/${d.dia.slice(5, 7)}: ${d.msgs} resposta(s)` },
+    ...Object.entries(d.por || {}).map(([pv, n]) => h('i', { style: `display:block;height:${n / d.msgs * 100}%;background:${cor[pv] || '#888'}` })))));
+  const direita = h('div', {}, h('div', { class: 'linha-entre' }, h('b', {}, 'Respostas por dia'), h('small', { class: 'fraco' }, 'últimos 30 dias')), barras,
+    h('div', { class: 'eixo' }, ...dias.map((d, i) => h('span', {}, i % 6 === 0 ? d.dia.slice(8) + '/' + d.dia.slice(5, 7) : ''))));
+  const nos = [h('div', { class: 'uso-topo' }, esquerda, direita),
+    h('div', { class: 'secao' }, h('h3', {}, 'Totais'), h('div', { class: 'totais' },
+      h('div', {}, h('small', {}, 'Respostas'), h('b', {}, tot.toLocaleString('pt-BR'))),
+      h('div', {}, h('small', {}, 'Tokens de entrada'), h('b', {}, numCurto(tin))),
+      h('div', {}, h('small', {}, 'Tokens de saída'), h('b', {}, numCurto(tout))),
+      h('div', {}, h('small', {}, 'Custo informado'), h('b', {}, 'US$ ' + custo.toFixed(2)))))];
   if ((r.gotas || []).length) {
-    const mx = Math.max(...r.gotas.map(g => g.msgs));
-    nos.push(h('div', { class: 'secao' }, h('h3', {}, 'Por gota'), ...r.gotas.map(g => h('div', { class: 'pequeno', style: 'margin-top:8px' },
-      h('div', { class: 'linha-entre' }, h('span', {}, g.nome), h('b', {}, String(g.msgs))), h('div', { class: 'medidor' }, h('i', { style: `width:${g.msgs / mx * 100}%` }))))));
+    nos.push(h('div', { class: 'secao' }, h('h3', {}, 'Detalhamento por gota'), h('table', { class: 'tabela' },
+      h('tr', {}, h('th', {}, 'Gota'), h('th', {}, 'Respostas'), h('th', {}, 'Participação')),
+      ...r.gotas.map(g => h('tr', {}, h('td', {}, g.nome), h('td', {}, String(g.msgs)), h('td', {}, Math.round(g.msgs / tot * 100) + '%'))))));
   }
-  if (!tot) nos.push(h('p', { class: 'fraco pequeno' }, 'A contagem começa nesta versão: as respostas a partir de agora aparecem aqui.'));
   return nos;
 }
 

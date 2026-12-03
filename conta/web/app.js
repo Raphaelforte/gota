@@ -294,7 +294,7 @@ function mostrarVista(v) {
 }
 
 const ctxWeb = ctxTelas({
-  el, icone, textoRico, aviso, hora: t => hora(t), PLAT: PLATAFORMA,
+  Desenho, el, icone, textoRico, aviso, hora: t => hora(t), PLAT: PLATAFORMA,
   bolinha: (cor, tam, roupa, forma) => { const cv = el('canvas', { class: 'av', style: `width:${tam}px;height:${tam}px` }); try { cv._g = new Desenho(cv, { cor: cores(cor) ? cor : 'azul', roupa, mini: true, forma }); } catch {} return cv; },
   servidores: () => servidores().filter(ehV2).map(a => ({ id: a.id, nome: a.nome, v: a.v, online: a.online, servidor: a.servidor, gotas: est.gotasV2[a.id] || a.gotas || [] })),
   servidorFiltro: () => 'todos', conversas: () => [], acoes: () => $('#vista-acoes'), recarregar: () => est.vista && mostrarVista(est.vista),

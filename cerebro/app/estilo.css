@@ -535,3 +535,4 @@ label { font-size:12.5px; }
 }
 #texto, #texto:focus { border:0; background:none; box-shadow:none; margin:0; }
 .filtro b:empty { display:none; }
+.eixo span { overflow:visible; white-space:nowrap; }

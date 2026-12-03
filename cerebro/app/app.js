@@ -730,7 +730,7 @@ function mostrarVista(v) {
     .catch(e => { if (e instanceof SemAcesso) return semAcesso(); box.replaceChildren(el('p', { class: 'erro-txt' }, e.message)); });
 }
 
-const ctx = ctxTelas({ api, apiOk, aviso, abrir, bolinha, hora, el, icone, textoRico, conversas, servidores: () => est.servidores,
+const ctx = ctxTelas({ Desenho, api, apiOk, aviso, abrir, bolinha, hora, el, icone, textoRico, conversas, servidores: () => est.servidores,
   servidorFiltro: () => est.filtroServ, abrirConversa, recarregar: () => mostrarVista(est.vista), acoes: () => $('#vista-acoes'),
   enviarPara: (s, g, texto) => { abrirConversa(s, g); return enviar(texto); }, PLAT, atualizarServidores: () => carregarServidores() });
 
