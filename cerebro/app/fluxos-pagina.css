@@ -1,0 +1,24 @@
+/* fluxos.html: só a tela de Fluxos ocupando a janela toda (WebView do celular ou janela própria). */
+html, body.pagina-fluxos { height:100%; overflow:hidden; background:var(--f2, #171719); overscroll-behavior:none; -webkit-tap-highlight-color:transparent; }
+.pagina-fluxos #vista-outra { height:100%; max-width:none; padding:max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left)); }
+.pagina-fluxos .vista-cab { min-height:44px; flex-wrap:wrap; row-gap:8px; }
+.pagina-fluxos .vista-cab h2 { font-size:17px; font-weight:600; }
+.pagina-fluxos #vista-conteudo { padding-bottom:max(20px, env(safe-area-inset-bottom)); }
+.pagina-fluxos #aviso { bottom:max(76px, calc(env(safe-area-inset-bottom) + 70px)); }
+
+/* no editor: sem título; o canvas vai até as bordas e o topo tem nome, ícone e botões */
+.pagina-fluxos.no-editor .vista-cab h2 { display:none; }
+.pagina-fluxos.no-editor #vista-acoes { flex:1; justify-content:flex-start; }
+.pagina-fluxos.no-editor #vista-conteudo { padding:8px 0 0; margin:0 calc(-1 * max(12px, env(safe-area-inset-right))) 0 calc(-1 * max(12px, env(safe-area-inset-left))); }
+
+@media (max-width: 600px) {
+  .pagina-fluxos .fx-grade, .pagina-fluxos .fx-galeria { grid-template-columns:1fr; }
+  .pagina-fluxos .fx-modal-largo.modal.modal-auto { width:100%; }
+  .pagina-fluxos.no-editor #vista-acoes { gap:6px; }
+  .pagina-fluxos.no-editor #vista-acoes .fx-nome { flex:1 1 calc(100% - 52px); min-width:0; width:auto; }   /* ícone + nome na 1ª linha, botões na 2ª */
+  .pagina-fluxos.no-editor #vista-acoes .fx-ligado span { display:none; }
+  .pagina-fluxos.no-editor .fx-bt .rot { display:none; }
+  .pagina-fluxos.no-editor .fx-bt { padding:0 10px !important; }
+  .pagina-fluxos.no-editor #vista-acoes .fx-salvar { margin-left:auto; }
+  .pagina-fluxos .fx-editor { border-radius:0; }
+}

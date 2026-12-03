@@ -3767,7 +3767,7 @@ def _limpar_fluxo(f, atual=None):
     if tipo == 'intervalo':
         g2['minutos'] = int(max(15, min(_num(gt.get('minutos'), 60), 7 * 1440)))
     return {'id': (atual or {}).get('id') or _id_curto(), 'nome': str(f.get('nome') or 'Fluxo').strip()[:60] or 'Fluxo',
-            'icone': str(f.get('icone') or '🔀')[:4], 'gota': str(f.get('gota') or 'gota')[:40], 'ativo': bool(f.get('ativo', True)),
+            'icone': str(f.get('icone') or '🔀')[:24], 'gota': str(f.get('gota') or 'gota')[:40], 'ativo': bool(f.get('ativo', True)),
             'gatilho': g2, 'nos': nos, 'arestas': arestas, 'etapas': _etapas_do_grafo(nos, arestas),
             'criado': (atual or {}).get('criado') or time.time(),
             'ultimo': (atual or {}).get('ultimo', time.time()), 'modelo': str(f.get('modelo') or (atual or {}).get('modelo') or '')[:30]}
@@ -4866,7 +4866,11 @@ def rota_servidores(p, d):
 ARQ_APP = {'index.html': 'text/html; charset=utf-8', 'app.js': 'text/javascript; charset=utf-8',
            'estilo.css': 'text/css; charset=utf-8', 'fluxos.css': 'text/css; charset=utf-8', 'gota.svg': 'image/svg+xml', 'gota-desenho.js': 'text/javascript; charset=utf-8', 'rico.js': 'text/javascript; charset=utf-8', 'telas.js': 'text/javascript; charset=utf-8',
            'telas2.css': 'text/css; charset=utf-8',
-           'gotinha.html': 'text/html; charset=utf-8', 'gotinha.js': 'text/javascript; charset=utf-8', 'gotinha.css': 'text/css; charset=utf-8'}
+           'gotinha.html': 'text/html; charset=utf-8', 'gotinha.js': 'text/javascript; charset=utf-8', 'gotinha.css': 'text/css; charset=utf-8',
+           'fluxos.html': 'text/html; charset=utf-8', 'fluxos-pagina.js': 'text/javascript; charset=utf-8', 'fluxos-pagina.css': 'text/css; charset=utf-8'}
+# só a tela de Fluxos (fluxos.html): servida também no celular, onde o app abre /app/fluxos.html#t=CHAVE numa WebView.
+# No Android o cérebro fica numa pasta só (sem app/): os arquivos vêm junto dele, na mesma pasta.
+ARQ_FLUXOS = {'fluxos.html', 'fluxos-pagina.js', 'fluxos-pagina.css', 'estilo.css', 'fluxos.css', 'telas.js', 'gota-desenho.js', 'rico.js', 'gota.svg'}
 ARQ_APP.update({f'pelucia/{f}-{t}.webp': 'image/webp' for f in ('gota', 'nuvem', 'seixo', 'fantasma', 'agua-viva', 'polvo', 'circulo', 'estrela')
                 for t in (128, 256, 512)})   # pelúcias pré-renderizadas (scripts/pelucia/pelucia.py)
 CSP_APP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
@@ -4892,10 +4896,11 @@ class H(BaseHTTPRequestHandler):
         if PC and self.path.split('?')[0] in ('/', '/app'):
             self.send_response(302); self.send_header('Location', '/app/'); self.send_header('Content-Length', '0'); self.end_headers()
             return
-        if PC and self.path.startswith('/app/'):
+        if self.path.startswith('/app/') and (PC or self.path.split('?')[0][5:] in ARQ_FLUXOS):
             nome = self.path.split('?')[0][5:] or 'index.html'
-            if nome in ARQ_APP and os.path.isfile(f'{APP_WEB}/{nome}'):
-                b = open(f'{APP_WEB}/{nome}', 'rb').read()
+            pasta = APP_WEB if os.path.isdir(APP_WEB) else os.path.dirname(os.path.abspath(__file__))
+            if nome in ARQ_APP and os.path.isfile(f'{pasta}/{nome}'):
+                b = open(f'{pasta}/{nome}', 'rb').read()
                 self.send_response(200); self.send_header('Content-Type', ARQ_APP[nome])
                 self.send_header('Content-Security-Policy', CSP_APP); self.send_header('X-Content-Type-Options', 'nosniff')
                 self.send_header('Referrer-Policy', 'no-referrer'); self.send_header('Cache-Control', 'max-age=86400' if nome.endswith('.webp') else 'no-cache')
