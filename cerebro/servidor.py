@@ -4684,7 +4684,61 @@ def servidores_lista():
             erro = f'Não consegui ver os outros servidores agora: {str(ex)[:120]}'
     # ordem estável na lista (a presença chega em ordem variável): pelo nome
     out[1:] = sorted(out[1:], key=lambda a: (str(a.get('nome') or '').lower(), str(a.get('id'))))
-    return {'servidores': out, 'erro': erro, 'conta': bool(REDE is not None and REDE.estado()['configurada'])}
+    esp = espelhadas(out if not erro else None)
+    marcas = {(e['servidor'], e['gota']) for e in esp}
+    for s in out[1:]:
+        s['gotas'] = [dict(g, espelhada=(s.get('id'), g.get('id')) in marcas) for g in (s.get('gotas') or [])]
+    return {'servidores': out, 'erro': erro, 'conta': bool(REDE is not None and REDE.estado()['configurada']),
+            'espelhadas': esp}
+
+
+# ----- gotas de outros aparelhos na lista (espelhos: a conversa é a MESMA, guardada no aparelho de origem) -----
+# Regra: as gotas daqui aparecem sempre; as de outro aparelho só depois de "Adicionar gota de outro aparelho"
+# (escolhe o aparelho → escolhe a gota). Nada é copiado: o histórico, o estado e as aprovações vêm de lá, ao vivo.
+
+def espelhadas(servidores=None):
+    """Lista {servidor, gota, nome, servidor_nome, t}. Na primeira vez (atualização), entram as gotas dos outros
+    servidores que já apareciam na lista, para nada sumir de repente."""
+    cfg = ler_json(CONFIG, {})
+    l = cfg.get('espelhadas')
+    if l is None:
+        if servidores is None:
+            return []
+        l = [{'servidor': s['id'], 'gota': g['id'], 'nome': g.get('nome', ''), 'servidor_nome': s.get('nome', ''), 't': time.time()}
+             for s in servidores[1:] if not s.get('trancado') and (s.get('v') or 1) >= 2 for g in (s.get('gotas') or []) if g.get('id')]
+        cfg['espelhadas'] = l
+        gravar_json(CONFIG, cfg)
+    return [e for e in l if isinstance(e, dict) and e.get('servidor') and e.get('gota')]
+
+
+def espelhada_adicionar(d):
+    sid, gid = str(d.get('servidor') or ''), str(d.get('gota') or '')
+    if not sid or sid == 'local' or not gid or (REDE is not None and REDE.cfg and sid == REDE.cfg.get('aparelho')):
+        return {'erro': 'Escolha uma gota de outro aparelho (as daqui já estão na lista).'}
+    r = servidor_chamar({'servidor': sid}, 'gotas', {}, timeout=30)   # confere que existe e que o servidor fala v2
+    g = next((x for x in r.get('gotas') or [] if x.get('id') == gid), None)
+    if not g:
+        return {'erro': 'Essa gota não existe mais nesse aparelho.'}
+    nome_s = next((a.get('nome') for a in servidores_lista()['servidores'] if a.get('id') == sid), '') or str(d.get('servidor_nome') or '')
+    with _trava_conv:
+        cfg = ler_json(CONFIG, {})
+        l = [e for e in (cfg.get('espelhadas') or []) if not (e.get('servidor') == sid and e.get('gota') == gid)]
+        l.append({'servidor': sid, 'gota': gid, 'nome': g.get('nome', ''), 'servidor_nome': nome_s, 't': time.time()})
+        cfg['espelhadas'] = l
+        gravar_json(CONFIG, cfg)
+    log(f'espelho: {gid} de {sid} na lista')
+    publicar('espelhadas')
+    return {'ok': True, 'gota': g, 'servidor': sid}
+
+
+def espelhada_remover(d):
+    sid, gid = str(d.get('servidor') or ''), str(d.get('gota') or '')
+    with _trava_conv:
+        cfg = ler_json(CONFIG, {})
+        cfg['espelhadas'] = [e for e in espelhadas() if not (e.get('servidor') == sid and e.get('gota') == gid)]
+        gravar_json(CONFIG, cfg)
+    publicar('espelhadas')
+    return {'ok': True}
 
 
 def servidor_chamar(d, op, args, timeout=40):
@@ -4793,6 +4847,12 @@ def rota_servidores(p, d):
             return servidores_lista()
         if p == '/servidores/gotas':
             return servidor_chamar(d, 'gotas', {})
+        if p == '/espelhadas':
+            return {'espelhadas': espelhadas(servidores_lista()['servidores'])}
+        if p == '/espelhadas/adicionar':
+            return espelhada_adicionar(d)
+        if p == '/espelhadas/remover':
+            return espelhada_remover(d)
         if p == '/servidores/info':
             return servidor_chamar(d, 'info', {})
         if p == '/servidores/historico':
@@ -5121,7 +5181,7 @@ class H(BaseHTTPRequestHandler):
             return self._json(200, {'ok': True})
         if PC and p == '/abrir':
             return self._json(200, abrir_no_pc(d))
-        if p.startswith('/servidores') or p.startswith('/servidor/') or p.startswith('/conversas'):
+        if p.startswith('/servidores') or p.startswith('/espelhadas') or p.startswith('/servidor/') or p.startswith('/conversas'):
             return self._json(200, rota_servidores(p, d))
         if p == '/remotas':
             return self._json(200, remotas_estado())

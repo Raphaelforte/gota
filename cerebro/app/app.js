@@ -143,6 +143,7 @@ function conversas() {
   for (const s of est.servidores) {
     if (s.trancado || !(s.gotas || []).length) continue;
     for (const g of s.gotas) {
+      if (s.id !== 'local' && est.espelhadas && !g.espelhada) continue;   // de outro aparelho: só as que a pessoa adicionou
       l.push(Object.assign({}, g, { s: s.id, g: g.id, servidor_nome: s.nome, online: s.online, v: s.v || 1, plataforma: (s.servidor || {}).plataforma || '',
         local: s.id === 'local', ocupada: g.ocupada || est.ocupada[chave(s.id, g.id)] }));
     }
@@ -155,6 +156,7 @@ const convAtual = () => est.atual && convDe(est.atual.s, est.atual.g);
 async function carregarServidores() {
   const r = await api('/servidores', {});
   est.servidores = r.servidores || []; est.erroServ = r.erro || ''; est.conta = !!r.conta;
+  est.espelhadas = Array.isArray(r.espelhadas) ? r.espelhadas : null;
   for (const s of est.servidores) for (const g of s.gotas || []) {   // o que já sabemos ao vivo vale mais que a lista (presença não traz não lidas)
     const k = chave(s.id, g.id), ant = est.ultimas && est.ultimas[k];
     if (g.nao_lidas == null && ant) Object.assign(g, ant);
@@ -215,6 +217,8 @@ function desenharLista() {
     if (fechado) continue;
     for (const c of itens) box.append(itemConversa(c));
   }
+  if (est.conta) box.append(el('button', { class: 'conversa add-espelho', onclick: adicionarEspelho }, el('span', { class: 'av-caixa' }, icone('mais', 18)),
+    el('span', { class: 'c-txt' }, el('b', {}, 'Adicionar gota de outro aparelho'), el('small', { class: 'c-prev' }, 'A mesma conversa, ao vivo, em todos os aparelhos'))));
   desenharTrilho();   // contador de não lidas no ícone de Gotas
   desenharServidorTrilho();
 }
@@ -222,15 +226,78 @@ function desenharLista() {
 function itemConversa(c) {
   const ativa = est.atual && est.atual.s === c.s && est.atual.g === c.g;
   const ult = c.ultima ? (c.ultima.de === 'eu' ? 'Você: ' : '') + c.ultima.texto : c.v < 2 ? 'versão antiga (só pedidos)' : '';
-  return el('button', { class: 'conversa' + (ativa ? ' ativa' : '') + (c.nao_lidas ? ' nova' : ''), title: `${c.nome} · ${c.servidor_nome}`, onclick: () => abrirConversa(c.s, c.g) },
+  return el('button', { class: 'conversa' + (ativa ? ' ativa' : '') + (c.nao_lidas ? ' nova' : ''), title: `${c.nome} · ${c.servidor_nome}`, onclick: () => abrirConversa(c.s, c.g),
+    oncontextmenu: c.local ? null : ev => { ev.preventDefault(); menuEspelho(ev, c); } },
     el('span', { class: 'av-caixa' }, bolinha(c.cor, 38, c.roupa, c.forma),
       c.nao_lidas ? el('b', { class: 'selo' }, c.nao_lidas > 99 ? '99+' : String(c.nao_lidas)) : null,
       !c.local ? el('i', { class: 'ponto' + (c.online ? ' on' : '') }) : null,
       c.ocupada ? el('i', { class: 'ocupada' }) : null),
     el('span', { class: 'c-txt' },
       el('span', { class: 'c-linha' }, el('b', {}, c.nome), c.papel ? el('em', { class: 'papel' }, c.papel) : null,
+        !c.local ? el('em', { class: 'selo-serv', title: 'Espelho da gota do ' + c.servidor_nome + ' (a mesma conversa)' }, icone(ICONE_PLAT[c.plataforma] || 'rede', 11), c.servidor_nome) : null,
         el('small', { class: 'c-hora' }, c.ultima && c.ultima.t ? hora(c.ultima.t) : '')),
       el('small', { class: 'c-prev' }, est.estado[chave(c.s, c.g)] || ult || (c.local ? 'Este computador' : c.servidor_nome))));
+}
+
+// ---------- gotas de outros aparelhos (espelhos: a MESMA conversa, guardada no aparelho de origem) ----------
+
+function janelaEspelho(titulo) {
+  const fundo = el('div', { class: 'fundo-modal' });
+  const corpo = el('div', { class: 'modal-corpo lista-espelho' });
+  const fechar = () => { for (const c of fundo.querySelectorAll('canvas')) c._gota && c._gota.parar(); fundo.remove(); };
+  const tit = el('b', {}, titulo);
+  fundo.append(el('div', { class: 'modal modal-auto' },
+    el('header', { class: 'modal-cab' }, el('button', { class: 'redondo', title: 'Fechar', onclick: fechar }, icone('fechar', 18)), tit), corpo));
+  fundo.addEventListener('click', ev => { if (ev.target === fundo) fechar(); });
+  document.body.append(fundo);
+  return { corpo, fechar, tit };
+}
+
+/** Adicionar gota de outro aparelho: escolhe o aparelho → escolhe a gota → ela entra na lista (espelho, não cópia). */
+async function adicionarEspelho() {
+  const j = janelaEspelho('Adicionar gota de outro aparelho');
+  const passo1 = () => {
+    j.tit.textContent = 'Adicionar gota de outro aparelho';
+    const outros = est.servidores.filter(s => s.id !== 'local' && !s.trancado);
+    j.corpo.replaceChildren(el('p', { class: 'fraco pequeno' }, 'Escolha o aparelho. A gota continua morando lá: aqui aparece a mesma conversa, com o estado e as aprovações ao vivo, e o que você mandar daqui aparece lá também.'),
+      ...(outros.length ? outros.map(s => {
+        const v2 = (s.v || 1) >= 2;
+        return el('button', { class: 'menu-linha linha-espelho' + (v2 ? '' : ' desligada'), disabled: !v2, onclick: () => passo2(s) },
+          icone(ICONE_PLAT[(s.servidor || {}).plataforma] || 'rede', 18),
+          el('span', { class: 'c-txt' }, el('b', {}, s.nome), el('small', { class: 'c-prev' }, !v2 ? 'Versão antiga: atualize a Gota de lá' : (s.online ? 'ligado agora' : 'offline') + ' · ' + (s.gotas || []).length + ' gota(s)')));
+      }) : [el('p', { class: 'fraco centro' }, est.conta ? 'Nenhum outro aparelho na sua Conta Gota ainda.' : 'Entre na Conta Gota para ver os seus outros aparelhos.')]));
+  };
+  const passo2 = async s => {
+    j.tit.textContent = s.nome;
+    j.corpo.replaceChildren(el('p', { class: 'fraco pequeno' }, 'Buscando as gotas do ' + s.nome + '…'));
+    let gs = s.gotas || [];
+    try { gs = (await apiOk('/servidores/gotas', { servidor: s.id })).gotas || gs; } catch (e) { if (!gs.length) { j.corpo.replaceChildren(el('p', { class: 'erro-txt' }, e.message)); return; } }
+    j.corpo.replaceChildren(el('button', { class: 'link', onclick: passo1 }, '‹ Outros aparelhos'),
+      ...gs.map(g => {
+        const ja = ((est.servidores.find(x => x.id === s.id) || {}).gotas || []).some(x => x.id === g.id && x.espelhada);
+        return el('div', { class: 'linha-espelho' }, bolinha(g.cor, 34, g.roupa, g.forma),
+          el('span', { class: 'c-txt' }, el('b', {}, g.nome), el('small', { class: 'c-prev' }, [g.papel, g.provedor, g.ultima ? (g.ultima.de === 'eu' ? 'Você: ' : '') + g.ultima.texto : ''].filter(Boolean).join(' · '))),
+          ja ? el('button', { class: 'secundario', onclick: () => { j.fechar(); abrirConversa(s.id, g.id); } }, 'Abrir')
+            : el('button', { class: 'principal', onclick: async ev => {
+              ev.target.disabled = true; ev.target.textContent = 'Adicionando…';
+              try { await apiOk('/espelhadas/adicionar', { servidor: s.id, gota: g.id }); await carregarServidores(); j.fechar(); abrirConversa(s.id, g.id); aviso(g.nome + ' do ' + s.nome + ' está na sua lista.'); }
+              catch (e) { ev.target.disabled = false; ev.target.textContent = 'Adicionar'; aviso(e.message); }
+            } }, 'Adicionar'));
+      }));
+  };
+  passo1();
+}
+
+function menuEspelho(ev, c) {
+  const m = $('#menu-flutuante');
+  const item = (txt, fn) => el('button', { class: 'menu-linha', onclick: () => { fecharMenu(); fn(); } }, txt);
+  m.replaceChildren(el('div', { class: 'menu-tit' }, c.nome + ' · ' + c.servidor_nome),
+    item('Abrir a conversa', () => abrirConversa(c.s, c.g)),
+    item('Tirar da lista', async () => {
+      try { await apiOk('/espelhadas/remover', { servidor: c.s, gota: c.g }); await carregarServidores(); aviso('Tirei da lista. A conversa continua no ' + c.servidor_nome + '.'); }
+      catch (e) { aviso(e.message); }
+    }));
+  abrirMenu(ev.currentTarget);
 }
 
 // ---------- abas de conversas ----------
@@ -802,6 +869,7 @@ function tratarEvento(s, e) {
     case 'aprovar': est.aprov[s + ':' + e.id] = Object.assign({}, e, { servidor: s }); desenharAprovacoes(); if (document.hidden) notificar(null, 'Pedido de permissão: ' + e.texto); break;
     case 'aprovado': delete est.aprov[s + ':' + e.id]; desenharAprovacoes(); break;
     case 'msg': aplicarMsg(k, e.id, e.apagada ? null : e.msg); break;
+    case 'espelhadas': if (s === 'local') carregarServidores().catch(() => {}); break;
     case 'topico': TELAS.topicos && est.vista === 'topicos' && mostrarVista('topicos'); break;
     case 'fluxo': if (est.vista === 'fluxos' && !telaAtiva().editor) mostrarVista('fluxos'); break;
   }
@@ -901,6 +969,7 @@ function menuServidores(ev) {
     ...est.servidores.map(s => item((est.filtroServ === s.id ? '✓ ' : '') + (PLAT[(s.servidor || {}).plataforma] || '🌐') + ' ' + s.nome + (s.id === 'local' ? ' (Local)' : s.online ? '' : ' · offline'),
       () => { est.filtroServ = s.id; desenharLista(); })),
     el('div', { class: 'menu-sep' }),
+    item('＋ Adicionar gota de outro aparelho', adicionarEspelho),
     item('＋ Adicionar servidor', () => abrirConfig('servidores')),
     item('↻ Reiniciar ' + (sv ? sv.nome : 'este computador'), () => reiniciarServidor(sv ? sv.id : 'local')),
     item('⚙️ Configurações do servidor', () => abrirConfig('servidores', sv ? sv.id : 'local')));
@@ -976,6 +1045,7 @@ async function menuServidorTrilho(ev) {
     el('div', { class: 'menu-sep' }), el('div', { class: 'menu-tit' }, 'Servidores'),
     linha(null, est.filtroServ === 'todos', () => { est.filtroServ = 'todos'; desenharLista(); desenharServidorTrilho(); }),
     ...est.servidores.map(s => linha(s, est.filtroServ === s.id, () => { est.filtroServ = s.id; desenharLista(); desenharServidorTrilho(); })),
+    itemMenu('mais', 'Adicionar gota de outro aparelho', adicionarEspelho),
     itemMenu('mais', 'Adicionar servidor', () => abrirConfig('servidores')),
     el('div', { class: 'menu-sep' }),
     itemMenu('config', 'Configurações do servidor', () => abrirConfig('servidores', alvo ? alvo.id : 'local'), { dica: alvo ? alvo.nome : '' }),
