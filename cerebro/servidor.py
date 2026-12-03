@@ -3367,11 +3367,15 @@ def _limpar_fluxo(f, atual=None):
                 e2[k] = str(e[k])[:lim]
         etapas.append(e2)
     gt = f.get('gatilho') if isinstance(f.get('gatilho'), dict) else {}
-    tipo = gt.get('tipo') if gt.get('tipo') in ('manual', 'horario', 'intervalo') else 'manual'
+    tipo = gt.get('tipo') if gt.get('tipo') in ('manual', 'horario', 'intervalo', 'mensal') else 'manual'
     g2 = {'tipo': tipo}
-    if tipo == 'horario':
+    if tipo in ('horario', 'mensal'):
         g2['hora'] = str(gt.get('hora') or '08:00')[:5] if re.fullmatch(r'\d{1,2}:\d{2}', str(gt.get('hora') or '')) else '08:00'
+    if tipo == 'horario':
         g2['dias'] = sorted({int(x) for x in (gt.get('dias') or range(7)) if str(x).isdigit() and 0 <= int(x) <= 6}) or list(range(7))
+    if tipo == 'mensal':
+        # dia do mês (1–31); em meses mais curtos roda no último dia
+        g2['dia'] = max(1, min(int(gt.get('dia')) if str(gt.get('dia') or '').isdigit() else 1, 31))
     if tipo == 'intervalo':
         g2['minutos'] = max(15, min(int(gt.get('minutos') or 60), 7 * 1440))
     return {'id': (atual or {}).get('id') or _id_curto(), 'nome': str(f.get('nome') or 'Fluxo').strip()[:60] or 'Fluxo',
@@ -3423,12 +3427,14 @@ def _extra_rotina_para_fluxo(a, m):
     l = next((x for x in lembretes() if x.get('id') == str(a.get('id'))), None)
     if not l:
         raise RuntimeError('rotina não encontrada')
-    if l.get('repetir') == 'mensal':
-        raise RuntimeError('rotinas mensais ainda não viram fluxo (os fluxos repetem por dia da semana ou intervalo)')
     lt = time.localtime(l['quando'])
-    dias = {'diario': list(range(7)), 'dias_uteis': [0, 1, 2, 3, 4], 'semanal': [lt.tm_wday]}.get(l.get('repetir'), list(range(7)))
+    if l.get('repetir') == 'mensal':
+        gat = {'tipo': 'mensal', 'hora': time.strftime('%H:%M', lt), 'dia': int(l.get('dia') or lt.tm_mday)}
+    else:
+        dias = {'diario': list(range(7)), 'dias_uteis': [0, 1, 2, 3, 4], 'semanal': [lt.tm_wday]}.get(l.get('repetir'), list(range(7)))
+        gat = {'tipo': 'horario', 'hora': time.strftime('%H:%M', lt), 'dias': dias}
     r = _extra_fluxo_salvar({'fluxo': {'nome': l['texto'][:60], 'icone': '⏰', 'gota': l.get('gota') or 'gota',
-                                       'gatilho': {'tipo': 'horario', 'hora': time.strftime('%H:%M', lt), 'dias': dias},
+                                       'gatilho': gat,
                                        'etapas': [{'tipo': 'gota', 'pedido': l['tarefa']}, {'tipo': 'avisar', 'titulo': l['texto'][:60]}]}}, m)
     apagar_lembrete(l['id'])
     return r
@@ -3593,6 +3599,12 @@ def verificar_fluxos():
             h, mi = (int(x) for x in str(g.get('hora') or '08:00').split(':'))
             alvo = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, h, mi, 0, 0, 0, -1))
             vence = lt.tm_wday in (g.get('dias') or range(7)) and alvo <= agora < alvo + 3 * 3600 and ult < alvo
+        elif g.get('tipo') == 'mensal':
+            import calendar
+            h, mi = (int(x) for x in str(g.get('hora') or '08:00').split(':'))
+            dia = min(int(g.get('dia') or 1), calendar.monthrange(lt.tm_year, lt.tm_mon)[1])
+            alvo = time.mktime((lt.tm_year, lt.tm_mon, dia, h, mi, 0, 0, 0, -1))
+            vence = alvo <= agora < alvo + 3 * 3600 and ult < alvo
         else:
             vence = False
         if vence:
@@ -3695,15 +3707,38 @@ def _extra_crm_importar(a, m):
     if not linhas:
         raise RuntimeError('não achei linhas no CSV')
     cols = {k.lower().strip(): k for k in linhas[0].keys() if k}
-    achar = lambda *ns: next((cols[c] for c in cols for n in ns if n in c), None)
+
+    def achar(*ns):
+        # vale a ordem dos nomes (o primeiro é o preferido); nome exato antes de "contém"
+        for n in ns:
+            if n in cols:
+                return cols[n]
+        return next((cols[c] for n in ns for c in cols if n in c), None)
     c_nome, c_valor = achar('comprador', 'cliente', 'nome', 'pagador', 'buyer', 'name'), achar('valor', 'amount', 'preço', 'preco', 'price', 'total')
     c_data, c_estado = achar('data', 'date', 'criado', 'aprovação', 'aprovacao'), achar('status', 'estado', 'situação', 'situacao')
     c_desc, c_email = achar('produto', 'descrição', 'descricao', 'item', 'product', 'title'), achar('email', 'e-mail')
+    # coluna com o código único da venda (só nomes bem específicos: "Código do produto" ou "Data da transação" não servem)
+    c_ref = next((cols[n] for n in ('transação', 'transacao', 'transaction', 'id', 'código', 'codigo', 'referência', 'referencia',
+                                    'reference', 'operation_id', 'payment_id', 'order_id') if n in cols), None) or \
+        next((cols[c] for n in ('id da transa', 'código da transa', 'codigo da transa', 'id da opera', 'número da opera',
+                                'numero da opera', 'código da opera', 'codigo da opera', 'transaction id', 'operation id',
+                                'payment id', 'order id', 'id do pagamento', 'id do pedido') for c in cols if n in c), None)
     if not c_valor:
         raise RuntimeError('não achei a coluna de valor no CSV')
     origem = str(a.get('origem') or 'csv')[:20]
-    n = 0
-    clientes = {x.get('nome', '').lower(): x for x in _crm()['clientes']}
+    n = repetidos = 0
+    atual = _crm()
+    clientes = {x.get('nome', '').lower(): x for x in atual['clientes']}
+    por_email = {x.get('email', '').lower(): x for x in atual['clientes'] if x.get('email')}
+    # sem duplicar ao importar o mesmo arquivo de novo: pela coluna de transação/código, senão por cliente+valor+data+descrição
+    refs = {x['ref'] for x in atual['pagamentos'] if x.get('ref')}
+    marca = lambda cid, valor, data, desc: '|'.join((cid, '%.2f' % float(valor or 0), data, desc.strip().lower()))
+    vistos = set()
+    for x in atual['pagamentos']:
+        try:
+            vistos.add(marca(x.get('cliente', ''), x.get('valor') or 0, x.get('vencimento', ''), x.get('descricao', '')))
+        except ValueError:
+            pass
     for ln in linhas[:2000]:
         bruto = str(ln.get(c_valor) or '').replace('R$', '').strip()
         try:
@@ -3711,25 +3746,38 @@ def _extra_crm_importar(a, m):
         except ValueError:
             continue
         nome = str(ln.get(c_nome) or '').strip()[:80] if c_nome else ''
-        cid = ''
-        if nome:
-            cl = clientes.get(nome.lower())
-            if not cl:
-                cl = _crm_salvar_item('clientes', {'nome': nome, 'email': ln.get(c_email) or '' if c_email else '', 'etapa': 'cliente'},
-                                      (('nome', 80), ('email', 120), ('etapa', 20)))
-                clientes[nome.lower()] = cl
-            cid = cl['id']
+        email = str(ln.get(c_email) or '').strip()[:120] if c_email else ''
+        ref = str(ln.get(c_ref) or '').strip()[:60] if c_ref else ''
+        ref = f'{origem}:{ref}' if ref else ''
+        if ref and ref in refs:
+            repetidos += 1
+            continue
         st = str(ln.get(c_estado) or '').lower() if c_estado else ''
         pago = any(x in st for x in ('aprov', 'approved', 'pago', 'paid', 'complete', 'conclu'))
-        data = str(ln.get(c_data) or '')[:10] if c_data else ''
+        data = str(ln.get(c_data) or '').strip()[:10] if c_data else ''
         if re.fullmatch(r'\d{2}/\d{2}/\d{4}', data):
             data = f'{data[6:]}-{data[3:5]}-{data[:2]}'
-        _crm_salvar_item('pagamentos', {'cliente': cid, 'descricao': str(ln.get(c_desc) or origem)[:120] if c_desc else origem,
+        desc = str(ln.get(c_desc) or origem)[:120] if c_desc else origem
+        cl = (clientes.get(nome.lower()) if nome else None) or (por_email.get(email.lower()) if email else None)
+        if not ref and marca(cl['id'] if cl else '', valor, data, desc) in vistos:
+            repetidos += 1
+            continue
+        if not cl and (nome or email):
+            cl = _crm_salvar_item('clientes', {'nome': nome or email, 'email': email, 'etapa': 'cliente'},
+                                  (('nome', 80), ('email', 120), ('etapa', 20)))
+            clientes[(nome or email).lower()] = cl
+            if email:
+                por_email[email.lower()] = cl
+        cid = cl['id'] if cl else ''
+        _crm_salvar_item('pagamentos', {'cliente': cid, 'descricao': desc,
                                         'valor': '%.2f' % valor, 'vencimento': data, 'estado': 'pago' if pago else 'pendente',
-                                        'pago_em': data if pago else '', 'origem': origem},
-                         (('cliente', 20), ('descricao', 120), ('valor', 20), ('vencimento', 10), ('estado', 12), ('pago_em', 10), ('origem', 20)))
+                                        'pago_em': data if pago else '', 'origem': origem, 'ref': ref},
+                         (('cliente', 20), ('descricao', 120), ('valor', 20), ('vencimento', 10), ('estado', 12), ('pago_em', 10),
+                          ('origem', 20), ('ref', 80)))
+        if ref:
+            refs.add(ref)
         n += 1
-    return {'ok': True, 'importados': n}
+    return {'ok': True, 'importados': n, 'repetidos': repetidos}
 
 
 # ----- e-mail completo: pastas, etiquetas e responder com IA (contas por senha de app; leitura e rascunho) -----
@@ -3780,8 +3828,38 @@ def _extra_email_etiquetar(a, m):
     return {'ok': True, 'etiquetas': tags}
 
 
+_email_ia_jobs = {}   # id -> {'t', 'fim', 'texto', 'erro'}: rascunhos escritos em segundo plano
+
+
 def _extra_email_ia(a, m):
-    """Rascunho de resposta escrito pela gota (não envia: a pessoa revisa e toca em Enviar)."""
+    """Rascunho de resposta escrito pela gota (não envia: a pessoa revisa e toca em Enviar).
+    Com assinc=True devolve logo um 'job' e a tela pergunta por 'email_ia_estado' (a gota pode levar mais que o
+    tempo limite de uma chamada pela rede/web)."""
+    if a.get('assinc'):
+        if E is None:
+            raise RuntimeError('o e-mail não está disponível neste servidor')
+        jid = _id_curto()
+        agora_ = time.time()
+        for k in [k for k, v in _email_ia_jobs.items() if agora_ - v['t'] > 3600]:
+            _email_ia_jobs.pop(k, None)
+        if sum(1 for v in _email_ia_jobs.values() if not v['fim']) >= 3:
+            raise RuntimeError('já há respostas sendo escritas; espere uma terminar')
+        job = _email_ia_jobs[jid] = {'t': agora_, 'fim': False, 'texto': '', 'erro': ''}
+        b = {k: v for k, v in a.items() if k != 'assinc'}
+
+        def tarefa():
+            try:
+                job['texto'] = _extra_email_ia(b, m)['texto']
+            except Exception as exc:
+                # mensagens próprias (e-mail não achado etc.) passam como estão; erros técnicos viram frase amigável
+                proprio = isinstance(exc, RuntimeError) or (E is not None and isinstance(exc, getattr(E, 'Erro', ())))
+                job['erro'] = str(exc) if proprio else erro_amigavel(str(exc))
+                if not proprio:
+                    log(f'email_ia: {exc}')
+            finally:
+                job['fim'] = True
+        threading.Thread(target=tarefa, daemon=True).start()
+        return {'job': jid}
     if E is None:
         raise RuntimeError('o e-mail não está disponível neste servidor')
     mid = str(a.get('id') or '')
@@ -3793,6 +3871,15 @@ def _extra_email_ia(a, m):
                 'Não invente fatos, valores nem compromissos; se faltar algo, deixe [entre colchetes].\n\n' + original[:8000])
     texto = semmarcas_txt(rodar_sessao(g0, 'email', pedido, nova=True))
     return {'texto': texto}
+
+
+def _extra_email_ia_estado(a, m):
+    job = _email_ia_jobs.get(str(a.get('job') or ''))
+    if not job:
+        raise RuntimeError('esse rascunho não existe mais (o servidor reiniciou?); peça de novo')
+    if job['fim'] and job['erro']:
+        raise RuntimeError(job['erro'])
+    return {'pronto': job['fim'], 'texto': job['texto'], 'segundos': int(time.time() - job['t'])}
 
 
 def _extra_email_responder(a, m):
@@ -3935,7 +4022,7 @@ _SERVIR_EXTRA.update({
     'rotina_para_fluxo': _extra_rotina_para_fluxo, 'crm': _extra_crm, 'crm_cliente': _extra_crm_cliente,
     'crm_pagamento': _extra_crm_pagamento, 'crm_apagar': _extra_crm_apagar, 'crm_importar': _extra_crm_importar,
     'email_caixa': _extra_email_caixa, 'email_ler': _extra_email_ler, 'email_etiquetar': _extra_email_etiquetar,
-    'email_ia': _extra_email_ia, 'email_responder': _extra_email_responder, 'email_mover': _extra_email_mover,
+    'email_ia': _extra_email_ia, 'email_ia_estado': _extra_email_ia_estado, 'email_responder': _extra_email_responder, 'email_mover': _extra_email_mover,
     'loja': _extra_loja, 'loja_buscar': _extra_loja_buscar, 'loja_detalhe': _extra_loja_detalhe,
     'loja_conectar': _extra_loja_conectar, 'loja_instalar': _extra_loja_instalar,
 })

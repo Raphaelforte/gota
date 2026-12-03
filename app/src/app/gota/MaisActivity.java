@@ -655,6 +655,8 @@ public class MaisActivity extends Activity {
                 }
                 return "⏰ " + g.optString("hora") + " · " + dias;
             }
+            case "mensal":
+                return "📅 todo dia " + g.optInt("dia", 1) + " · " + g.optString("hora");
             case "intervalo": {
                 int m = g.optInt("minutos", 60);
                 return "🔁 a cada " + (m % 60 == 0 ? (m / 60) + " h" : m + " min");

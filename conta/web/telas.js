@@ -252,6 +252,7 @@ const ETAPAS = {
 
 function descGatilho(g) {
   if (!g || g.tipo === 'manual') return '▶️ Manual';
+  if (g.tipo === 'mensal') return `📅 Todo dia ${g.dia || 1} · ${g.hora}`;
   if (g.tipo === 'intervalo') return `🔁 A cada ${g.minutos >= 60 ? (g.minutos / 60).toLocaleString('pt-BR') + ' h' : g.minutos + ' min'}`;
   const d = g.dias || [];
   return `⏰ ${g.hora} · ` + (d.length === 7 ? 'todo dia' : d.join() === '0,1,2,3,4' ? 'dias úteis' : d.map(x => DIAS[x]).join(', '));
@@ -329,14 +330,18 @@ function editorFluxo() {
   const icone = h('input', { value: f.icone || '🔀', maxlength: 4, class: 'icone-fluxo', oninput: ev => { f.icone = ev.target.value; } });
   // gatilho
   const g = f.gatilho = f.gatilho || { tipo: 'manual' };
-  const tipoG = h('select', { onchange: ev => { g.tipo = ev.target.value; if (g.tipo === 'horario') { g.hora = g.hora || '08:00'; g.dias = g.dias || [0, 1, 2, 3, 4]; } if (g.tipo === 'intervalo') g.minutos = g.minutos || 60; redesenhar(); } },
-    ...[['manual', '▶️ Quando eu mandar'], ['horario', '⏰ Num horário'], ['intervalo', '🔁 A cada X minutos']].map(([v, n]) => h('option', { value: v, selected: g.tipo === v }, n)));
+  const tipoG = h('select', { onchange: ev => { g.tipo = ev.target.value; if (g.tipo === 'horario') { g.hora = g.hora || '08:00'; g.dias = g.dias || [0, 1, 2, 3, 4]; } if (g.tipo === 'intervalo') g.minutos = g.minutos || 60; if (g.tipo === 'mensal') { g.hora = g.hora || '08:00'; g.dia = g.dia || 1; } redesenhar(); } },
+    ...[['manual', '▶️ Quando eu mandar'], ['horario', '⏰ Num horário'], ['mensal', '📅 Todo mês, num dia'], ['intervalo', '🔁 A cada X minutos']].map(([v, n]) => h('option', { value: v, selected: g.tipo === v }, n)));
   const extraG = [];
   if (g.tipo === 'horario') {
     extraG.push(h('input', { type: 'time', value: g.hora, class: 'curto', onchange: ev => { g.hora = ev.target.value; } }),
       h('div', { class: 'dias' }, ...DIAS.map((d, i) => h('button', { class: 'chip-op' + (g.dias.includes(i) ? ' sel' : ''), onclick: ev => {
         g.dias = g.dias.includes(i) ? g.dias.filter(x => x !== i) : [...g.dias, i].sort(); ev.currentTarget.classList.toggle('sel');
       } }, d))));
+  }
+  if (g.tipo === 'mensal') {
+    extraG.push(h('span', { class: 'fraco pequeno' }, 'dia '), h('input', { type: 'number', min: 1, max: 31, value: g.dia, class: 'curto', title: 'Dia do mês (em meses mais curtos, roda no último dia)', onchange: ev => { g.dia = Math.max(1, Math.min(31, +ev.target.value || 1)); } }),
+      h('span', { class: 'fraco pequeno' }, ' às '), h('input', { type: 'time', value: g.hora, class: 'curto', onchange: ev => { g.hora = ev.target.value; } }));
   }
   if (g.tipo === 'intervalo') extraG.push(h('input', { type: 'number', min: 15, step: 15, value: g.minutos, class: 'curto', onchange: ev => { g.minutos = +ev.target.value; } }), h('span', { class: 'fraco pequeno' }, ' minutos (mínimo 15)'));
   const canvas = h('div', { class: 'canvas-fluxo' },
@@ -450,9 +455,23 @@ async function abrirEmail(m, r, box) {
   const orient = h('input', { placeholder: 'Orientação para a resposta (opcional): ex. aceite e proponha terça' });
   const selG = selGotas((gs[0] || {}).id, gs);
   const responder = async () => {
-    resposta.replaceChildren(h('div', { class: 'digitando' }, h('i'), h('i'), h('i'), h('span', {}, 'A gota está escrevendo…')));
+    const prog = h('span', {}, 'A gota está escrevendo…');
+    resposta.replaceChildren(h('div', { class: 'digitando' }, h('i'), h('i'), h('i'), prog));
     try {
-      const x = await op('email_ia', { id: m.id, orientacao: orient.value, gota: selG.value });
+      // em segundo plano: a gota pode levar mais que o tempo limite de uma chamada (outro servidor ou web)
+      let x = await op('email_ia', { id: m.id, orientacao: orient.value, gota: selG.value, assinc: true });
+      if (x.job) {
+        const ini = Date.now();
+        for (;;) {
+          await new Promise(r => setTimeout(r, 2500));
+          if (!resposta.isConnected) return;   // saiu do e-mail: a tela não espera mais
+          let e;
+          try { e = await op('email_ia_estado', { job: x.job }); } catch (err) { if (/não existe|reiniciou/.test(err.message) || Date.now() - ini > 600000) throw err; continue; }
+          if (e.pronto) { x = e; break; }
+          prog.textContent = `A gota está escrevendo… ${e.segundos || Math.round((Date.now() - ini) / 1000)} s`;
+          if (Date.now() - ini > 600000) throw new Error('A gota demorou demais (10 min). Tente de novo.');
+        }
+      }
       const ta = h('textarea', { rows: 10 }, x.texto);
       resposta.replaceChildren(h('label', {}, 'Rascunho (revise antes de enviar)', ta), h('div', { class: 'linha' },
         conta.modo === 'agir' ? botao('Enviar', async () => {
@@ -552,6 +571,22 @@ function editarPagamento(p) {
     p.id ? botao('Apagar', async () => { if (!confirm('Apagar este pagamento?')) return; await op('crm_apagar', { tipo: 'pagamento', id: p.id }); fechar(); C.recarregar(); }, 'link perigo-txt') : null].filter(Boolean));
 }
 
+/** Divide um CSV em pedaços de até ~max caracteres, só em quebras de linha fora de aspas, repetindo o cabeçalho. */
+function partesCsv(texto, max) {
+  if (texto.length <= max) return [texto];
+  const linhas = []; let ini = 0, aspas = false;
+  for (let i = 0; i < texto.length; i++) {
+    const c = texto[i];
+    if (c === '"') aspas = !aspas;
+    else if (c === '\n' && !aspas) { linhas.push(texto.slice(ini, i + 1)); ini = i + 1; }
+  }
+  if (ini < texto.length) linhas.push(texto.slice(ini));
+  const cab = linhas.shift() || '', out = []; let atual = '';
+  for (const l of linhas) { if (atual && atual.length + l.length > max) { out.push(cab + atual); atual = ''; } atual += l; }
+  if (atual) out.push(cab + atual);
+  return out.length ? out : [texto];
+}
+
 function importarCsv() {
   const arq = h('input', { type: 'file', accept: '.csv,text/csv' });
   const origem = h('select', {}, ...[['mercadopago', 'Mercado Pago'], ['hotmart', 'Hotmart'], ['csv', 'Planilha (CSV)']].map(([k, n]) => h('option', { value: k }, n)));
@@ -559,8 +594,11 @@ function importarCsv() {
     campo('De onde vem', origem), campo('Arquivo CSV', arq)], [
     botao('Importar', async () => {
       const f = arq.files[0]; if (!f) throw new Error('Escolha o arquivo.');
-      const r = await op('crm_importar', { csv: await f.text(), origem: origem.value });
-      fechar(); C.aviso(`${r.importados} pagamento(s) importado(s).`); T.crmAba = 'pagamentos'; C.recarregar();
+      // arquivo grande vai em partes (cada uma com o cabeçalho), para caber no limite de mensagem da rede
+      const partes = partesCsv(await f.text(), 150000);
+      let importados = 0, repetidos = 0;
+      for (const p of partes) { const r = await op('crm_importar', { csv: p, origem: origem.value }); importados += r.importados || 0; repetidos += r.repetidos || 0; }
+      fechar(); C.aviso(`${importados} pagamento(s) importado(s).` + (repetidos ? ` ${repetidos} já estavam no CRM e foram pulados.` : '')); T.crmAba = 'pagamentos'; C.recarregar();
     }, 'principal')]);
 }
 
