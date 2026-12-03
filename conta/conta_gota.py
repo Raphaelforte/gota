@@ -44,7 +44,8 @@ WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'web')   # Gota n
 WEB_ARQUIVOS = {'index.html': 'text/html; charset=utf-8', 'app.js': 'text/javascript; charset=utf-8',
                 'cripto.js': 'text/javascript; charset=utf-8', 'estilo.css': 'text/css; charset=utf-8', 'fluxos.css': 'text/css; charset=utf-8',
                 'rico.js': 'text/javascript; charset=utf-8', 'gota-desenho.js': 'text/javascript; charset=utf-8',
-                'telas.js': 'text/javascript; charset=utf-8', 'telas2.css': 'text/css; charset=utf-8'}   # cópias de cerebro/app
+                'telas.js': 'text/javascript; charset=utf-8', 'telas2.css': 'text/css; charset=utf-8',
+                'acoes-msg.js': 'text/javascript; charset=utf-8', 'conversa.css': 'text/css; charset=utf-8'}   # cópias de cerebro/app (+ conversa.css da web)
 WEB_ARQUIVOS.update({f'pelucia/{f}-{t}.webp': 'image/webp' for f in ('gota', 'nuvem', 'seixo', 'fantasma', 'agua-viva', 'polvo', 'circulo', 'estrela')
                      for t in (128, 256, 512)})   # pelúcias pré-renderizadas (scripts/pelucia)
 WEB_CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; "
