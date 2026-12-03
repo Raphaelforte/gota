@@ -957,7 +957,7 @@ public class FloatService extends Service {
             painel = new LinearLayout(tela);
             painel.setOrientation(LinearLayout.VERTICAL);
             GradientDrawable fp = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{FUNDO_1, FUNDO_2});
-            fp.setCornerRadius(dp(28));
+            fp.setCornerRadius(dp(16));
             fp.setStroke(dp(1), Color.argb(34, 255, 255, 255));
             painel.setBackground(fp);
             painel.setPadding(dp(16), dp(14), dp(16), dp(14));
@@ -1038,7 +1038,7 @@ public class FloatService extends Service {
 
             LinearLayout baixo = new LinearLayout(tela);
             baixo.setGravity(Gravity.CENTER_VERTICAL);
-            GradientDrawable gb = fundo(CAMPO, 26);
+            GradientDrawable gb = fundo(CAMPO, 12);
             gb.setStroke(dp(1), Color.argb(26, 255, 255, 255));
             baixo.setBackground(gb);
             baixo.setPadding(dp(6), dp(5), dp(6), dp(5));
@@ -1785,7 +1785,7 @@ public class FloatService extends Service {
             }
             if (etiqueta == null) {
                 etiqueta = new TextView(tela);
-                GradientDrawable d = fundo(0xF21E1E21, 16);
+                GradientDrawable d = fundo(0xF21E1E21, 10);
                 d.setStroke(dp(1), Color.argb(40, 255, 255, 255));
                 etiqueta.setBackground(d);
                 etiqueta.setTextColor(Color.WHITE);
@@ -1889,7 +1889,7 @@ public class FloatService extends Service {
             LinearLayout c = new LinearLayout(tela);
             c.setOrientation(LinearLayout.VERTICAL);
             GradientDrawable fc = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{FUNDO_1, FUNDO_2});
-            fc.setCornerRadius(dp(22));
+            fc.setCornerRadius(dp(14));
             fc.setStroke(dp(2), 0xFFF97316);
             c.setBackground(fc);
             c.setPadding(dp(16), dp(14), dp(16), dp(14));
