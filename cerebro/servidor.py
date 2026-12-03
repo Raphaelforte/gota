@@ -4933,7 +4933,7 @@ def rota_servidores(p, d):
 
 ARQ_APP = {'index.html': 'text/html; charset=utf-8', 'app.js': 'text/javascript; charset=utf-8',
            'estilo.css': 'text/css; charset=utf-8', 'fluxos.css': 'text/css; charset=utf-8', 'gota.svg': 'image/svg+xml', 'gota-desenho.js': 'text/javascript; charset=utf-8', 'rico.js': 'text/javascript; charset=utf-8', 'telas.js': 'text/javascript; charset=utf-8',
-           'telas2.css': 'text/css; charset=utf-8',
+           'telas2.css': 'text/css; charset=utf-8', 'acoes-msg.js': 'text/javascript; charset=utf-8',
            'gotinha.html': 'text/html; charset=utf-8', 'gotinha.js': 'text/javascript; charset=utf-8', 'gotinha.css': 'text/css; charset=utf-8',
            'fluxos.html': 'text/html; charset=utf-8', 'fluxos-pagina.js': 'text/javascript; charset=utf-8', 'fluxos-pagina.css': 'text/css; charset=utf-8'}
 # só a tela de Fluxos (fluxos.html): servida também no celular, onde o app abre /app/fluxos.html#t=CHAVE numa WebView.

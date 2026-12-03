@@ -5,6 +5,7 @@
 import { Gota as Desenho, PARADO, PENSANDO, FELIZ, PRECISA, cores, hex, escurecer, icone, CORES as CORES_G } from './gota-desenho.js';
 import { textoRico, configurarRico, el } from './rico.js';
 import { TELAS, ctxTelas, telaAtiva } from './telas.js';
+import { criarAcoesMsg } from './acoes-msg.js';
 
 const $ = s => document.querySelector(s);
 const CORES = Object.fromEntries(Object.entries(CORES_G).map(([k, c]) => [k, [hex(c[0]), hex(c[1])]]));
@@ -502,87 +503,19 @@ function iconePilula(p) {
   return p.acao === 'uso' || r.includes('uso') ? 'uso' : r.includes('dia') ? 'dia' : r.includes('ideia') ? 'ideia' : r.includes('semana') || r.includes('agenda') ? 'calendario' : 'brilho';
 }
 
-const REACOES = ['👍', '❤️', '😂', '🎉', '🙏', '👀', '✅', '🔥'];
 const v2 = c => c && c.v >= 2;
 
-/** Barra que aparece ao passar o mouse numa mensagem: reagir, responder e "…" (todas as ações). */
-function acoesMsg(m, c, l, i) {
-  const bt = (ic, dica, fn) => el('button', { type: 'button', title: dica, 'aria-label': dica, onclick: ev => { ev.stopPropagation(); fn(ev); } }, icone(ic, 15));
-  const real = v2(c) && !m.antiga && !String(m.id || '').startsWith('erro-');
-  return el('span', { class: 'msg-acoes' },
-    real ? bt('emoji', 'Reagir', ev => menuReagir(ev.currentTarget, m, c)) : null,
-    bt('responder', 'Responder', () => citar(semMarcas(m.texto || ''))),
-    bt('mais-h', 'Mais ações', ev => menuMsg(ev.currentTarget, m, c, l, i)));
-}
-
-/** Linha de item dos menus: ícone + texto (+ "›" quando abre um submenu). */
-function itemMenu(ic, txt, fn, extra = {}) {
-  return el('button', { class: 'menu-linha' + (extra.perigo ? ' perigo-txt' : ''), disabled: !!extra.desligado, onclick: ev => { ev.stopPropagation(); if (!extra.sub) fecharMenu(); fn(ev); } },
-    icone(ic, 16), el('span', { class: 'menu-txt' }, txt), extra.sub ? el('span', { class: 'menu-sub' }, '›') : null, extra.dica ? el('small', { class: 'menu-dica' }, extra.dica) : null);
-}
-
-function menuEm(ancora, filhos, lado = 'baixo') {
-  const m = $('#menu-flutuante');
-  m.replaceChildren(...filhos.filter(Boolean));
-  m.hidden = false;
-  const r = ancora.getBoundingClientRect();
-  const x = lado === 'cima' ? r.left : Math.min(r.left, innerWidth - m.offsetWidth - 8);
-  m.style.left = Math.max(8, Math.min(x, innerWidth - m.offsetWidth - 8)) + 'px';
-  let y = lado === 'cima' ? r.top - m.offsetHeight - 6 : r.bottom + 4;
-  if (y + m.offsetHeight > innerHeight - 8) y = r.top - m.offsetHeight - 4;
-  m.style.top = Math.max(8, y) + 'px';
-  m._ancora = ancora;
-}
-
-/** O "…" da mensagem: responder, copiar, reagir, ouvir, encaminhar, fixar, refazer e apagar. */
-function menuMsg(ancora, m, c, l, i) {
-  const texto = semMarcas(m.texto || '');
-  const real = v2(c) && !m.antiga && !String(m.id || '').startsWith('erro-');
-  const ultimaDela = m.de === 'ela' && l && i === l.length - 1;
-  const pedido = ultimaDela ? [...l.slice(0, i)].reverse().find(x => x.de === 'eu') : null;
-  const k = chave(c.s, c.g);
-  menuEm(ancora, [
-    itemMenu('responder', 'Responder', () => citar(texto)),
-    itemMenu('copiar', 'Copiar mensagem', async () => { try { await navigator.clipboard.writeText(texto); aviso('Copiado.'); } catch { aviso('Não deu para copiar.'); } }),
-    real ? itemMenu('emoji', 'Reagir', () => menuReagir(ancora, m, c), { sub: true }) : null,
-    'speechSynthesis' in window ? itemMenu('ouvir', 'Ler em voz alta', () => lerEmVozAlta(texto)) : null,
-    itemMenu('encaminhar', 'Encaminhar para outra gota', () => menuEncaminhar(ancora, m, c), { sub: true }),
-    el('div', { class: 'menu-sep' }),
-    real ? itemMenu('fixar', m.fixada ? 'Desafixar' : 'Fixar', () => mudarMsg(c, m, 'fixar', !m.fixada)) : null,
-    pedido && v2(c) ? itemMenu('refazer', 'Refazer resposta', () => refazer(c, m, pedido), { desligado: !!est.ocupada[k] }) : null,
-    real ? el('div', { class: 'menu-sep' }) : null,
-    real ? itemMenu('lixo', 'Apagar', async () => { if (confirm('Apagar esta mensagem da conversa? Some em todos os aparelhos.')) await mudarMsg(c, m, 'apagar'); }, { perigo: true }) : null,
-  ]);
-}
-
-function menuReagir(ancora, m, c) {
-  const minhas = m.reacoes || [];
-  menuEm(ancora, [el('div', { class: 'reagir-linha' }, ...REACOES.map(e => el('button', { class: 'reagir-bt' + (minhas.includes(e) ? ' sel' : ''), title: 'Reagir com ' + e,
-    onclick: ev => { ev.stopPropagation(); fecharMenu(); mudarMsg(c, m, 'reagir', e); } }, e)))]);
-}
-
-function menuEncaminhar(ancora, m, c) {
-  const alvos = conversas().filter(x => x.v >= 2 && !(x.s === c.s && x.g === c.g));
-  menuEm(ancora, [el('div', { class: 'menu-tit' }, 'Encaminhar para'),
-    ...alvos.slice(0, 30).map(x => el('button', { class: 'menu-linha', onclick: async ev => {
-      ev.stopPropagation(); fecharMenu();
-      const quem = m.de === 'eu' ? 'você' : c.nome;
-      const texto = `Encaminhado da conversa com ${c.nome} (${quem} escreveu):\n\n` + semMarcas(m.texto || '').split('\n').map(t => '> ' + t).join('\n');
-      try { await apiOk('/servidores/enviar', { servidor: x.s, gota: x.g, texto }); aviso('Encaminhado para ' + x.nome + '.'); }
-      catch (e) { aviso(e.message); }
-    } }, bolinha(x.cor, 20, x.roupa, x.forma), el('span', { class: 'menu-txt' }, x.nome), el('small', { class: 'menu-dica' }, x.local ? '' : x.servidor_nome))),
-    alvos.length ? null : el('p', { class: 'fraco pequeno', style: 'padding:6px 10px' }, 'Nenhuma outra gota com conversa completa.')]);
-}
-
-/** Reagir, fixar ou apagar no servidor da gota (o evento "msg" atualiza as outras janelas). */
-async function mudarMsg(c, m, acao, valor) {
-  const k = chave(c.s, c.g);
-  try {
-    const r = await apiOk('/servidores/op', { servidor: c.s, op: 'msg', args: { gota: c.g, id: m.id, acao, valor } });
-    aplicarMsg(k, m.id, r.apagada ? null : r.msg);
-    if (acao === 'fixar') aviso(valor ? 'Mensagem fixada.' : 'Mensagem desafixada.');
-  } catch (e) { aviso(/desconhecida/.test(e.message) ? 'O servidor dessa gota é de uma versão antiga: atualize a Gota lá.' : e.message); }
-}
+// ações das mensagens, reações, fixadas, citação, "+" do compositor e pergunta à parte: o mesmo arquivo da Gota na web
+const AM = criarAcoesMsg({
+  el, icone, textoRico, aviso, semMarcas, bolinha, est, atual: () => convAtual(), conversas: () => conversas(),
+  lista: k => est.conv[k], ocupada: k => !!est.ocupada[k],
+  op: (servidor, op, args) => apiOk('/servidores/op', { servidor, op, args }),
+  enviarPara: (servidor, gota, texto) => apiOk('/servidores/enviar', { servidor, gota, texto }),
+  enviar: (t, mostrar) => enviar(t, mostrar), aplicarMsg: (k, id, msg) => aplicarMsg(k, id, msg),
+  parteEm: () => $('#vista-gotas'), novaConversa: () => $('#nova-conversa').click(), verLoja: () => mostrarVista('loja'),
+  ditar: Reconhecedor ? () => ditar() : null, lerEmVozAlta: t => lerEmVozAlta(t),
+});
+const { itemMenu, menuEm, acoesMsg, reacoesMsg, desenharFixadas, menuMaisCompositor, desenharHabilidade, citar, abrirParte } = AM;
 
 function aplicarMsg(k, id, msg) {
   const l = est.conv[k]; if (!l) return;
@@ -590,125 +523,6 @@ function aplicarMsg(k, id, msg) {
   if (msg) l[i] = Object.assign({}, l[i], { reacoes: msg.reacoes, fixada: msg.fixada });
   else l.splice(i, 1);
   if (est.atual && chave(est.atual.s, est.atual.g) === k && est.vista === 'gotas') desenharMensagens(false);
-}
-
-/** Refazer: apaga a última resposta e o pedido dela e manda o pedido de novo. */
-async function refazer(c, resp, pedido) {
-  try {
-    await apiOk('/servidores/op', { servidor: c.s, op: 'msg', args: { gota: c.g, id: resp.id, acao: 'apagar' } });
-    await apiOk('/servidores/op', { servidor: c.s, op: 'msg', args: { gota: c.g, id: pedido.id, acao: 'apagar' } });
-    const k = chave(c.s, c.g);
-    est.conv[k] = (est.conv[k] || []).filter(x => x.id !== resp.id && x.id !== pedido.id);
-    enviar('Responda de novo, de outro jeito, a este pedido:\n\n' + pedido.texto, pedido.texto);
-  } catch (e) { aviso(e.message); }
-}
-
-function reacoesMsg(m, c) {
-  if (!(m.reacoes || []).length) return null;
-  return el('div', { class: 'reacoes ' + (m.de === 'eu' ? 'eu' : 'dela') }, ...m.reacoes.map(e => el('button', { class: 'reacao', title: 'Tirar a reação', onclick: () => mudarMsg(c, m, 'reagir', e) }, e)));
-}
-
-/** Faixa com as mensagens fixadas da conversa (clicar leva até a mensagem). */
-function desenharFixadas(c, l) {
-  const fx = l.filter(m => m.fixada);
-  let b = $('#fixadas');
-  if (!fx.length) { if (b) b.hidden = true; return; }
-  if (!b) { b = el('div', { id: 'fixadas' }); $('#mensagens').before(b); }
-  b.hidden = false;
-  const ult = fx[fx.length - 1];
-  b.replaceChildren(...[icone('fixar', 14), el('button', { class: 'fixadas-txt', onclick: () => irPara(ult.id) }, el('b', {}, fx.length > 1 ? `${fx.length} fixadas` : 'Fixada'), ' ', semMarcas(ult.texto).replace(/\s+/g, ' ').slice(0, 140)),
-    fx.length > 1 ? el('button', { class: 'link pequeno', onclick: ev => menuEm(ev.currentTarget, fx.slice().reverse().map(m => itemMenu('fixar', semMarcas(m.texto).replace(/\s+/g, ' ').slice(0, 60), () => irPara(m.id)))) }, 'Ver todas') : null].filter(Boolean));
-}
-
-function irPara(id) {
-  const e = $('#mensagens').querySelector(`[data-id="${CSS.escape(id)}"]`);
-  if (!e) { aviso('Essa mensagem é mais antiga: carregue as anteriores.'); return; }
-  e.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  e.classList.add('piscar'); setTimeout(() => e.classList.remove('piscar'), 1600);
-}
-
-// ---------- menu "+" do compositor: anexar, habilidade, pergunta à parte, nova conversa ----------
-
-function menuMaisCompositor(ev) {
-  const c = convAtual(); if (!c) return;
-  menuEm(ev.currentTarget, [
-    itemMenu('clipe', 'Anexar arquivos', () => $('#arquivo').click(), { desligado: !v2(c) }),
-    itemMenu('brilho', 'Usar uma habilidade', () => menuHabilidades(ev.currentTarget || $('#mais-comp')), { sub: true, desligado: !v2(c) }),
-    itemMenu('pergunta', 'Pergunta à parte', () => abrirParte(), { desligado: !v2(c), dica: 'fora do chat' }),
-    Reconhecedor ? itemMenu('mic', 'Ditar', () => ditar()) : null,
-    el('div', { class: 'menu-sep' }),
-    itemMenu('nova', 'Nova conversa', () => $('#nova-conversa').click()),
-  ], 'cima');
-}
-
-async function menuHabilidades(ancora) {
-  const c = convAtual(); if (!c) return;
-  if (!est.habilidades || est.habServ !== c.s) {
-    try { est.habilidades = (await apiOk('/servidores/op', { servidor: c.s, op: 'habilidades', args: {} })).habilidades || []; est.habServ = c.s; }
-    catch { est.habilidades = []; }
-  }
-  menuEm(ancora, [el('div', { class: 'menu-tit' }, 'Só para a próxima mensagem'),
-    ...est.habilidades.map(h => itemMenu('brilho', h.nome, () => { est.habilidade = h; desenharHabilidade(); $('#texto').focus(); }, { dica: '' })),
-    est.habilidades.length ? null : el('p', { class: 'fraco pequeno', style: 'padding:6px 10px' }, 'Esse servidor ainda não tem habilidades (atualize a Gota lá).'),
-    el('div', { class: 'menu-sep' }), itemMenu('loja', 'Ver todas na Loja', () => mostrarVista('loja'))], 'cima');
-}
-
-function desenharHabilidade() {
-  let b = $('#hab-resp');
-  if (!est.habilidade) { if (b) b.remove(); return; }
-  if (!b) { b = el('div', { id: 'hab-resp', class: 'citacao-resp hab' }); $('#form-msg').before(b); }
-  b.replaceChildren(icone('brilho', 14), el('span', {}, 'Habilidade: ', el('b', {}, est.habilidade.nome)), el('button', { type: 'button', title: 'Tirar', onclick: () => { est.habilidade = null; desenharHabilidade(); } }, icone('fechar', 14)));
-}
-
-// pergunta à parte: painel ao lado; a gota responde numa sessão separada, sem entrar na conversa
-function abrirParte() {
-  const c = convAtual(); if (!c) return;
-  let p = $('#parte');
-  if (!p) { p = el('aside', { id: 'parte' }); $('#vista-gotas').append(p); }
-  const k = chave(c.s, c.g);
-  est.partes = est.partes || {};
-  const lista = est.partes[k] = est.partes[k] || [];
-  const campo = el('textarea', { rows: 2, maxlength: 4000, placeholder: `Pergunte à ${c.nome} sem mexer na conversa…` });
-  const corpo = el('div', { class: 'parte-corpo' });
-  const desenhar = () => {
-    corpo.replaceChildren(...(lista.length ? [] : [el('p', { class: 'fraco pequeno' }, 'Use para tirar uma dúvida rápida. A resposta fica só aqui: não entra no chat nem no que a gota lembra da conversa.')]),
-      ...lista.map(x => el('div', { class: 'parte-item' }, el('div', { class: 'parte-q' }, x.pergunta),
-        x.estado === 'trabalhando' ? el('div', { class: 'digitando' }, el('i'), el('i'), el('i'))
-          : el('div', { class: 'parte-r' + (x.estado === 'erro' ? ' erro-txt' : '') }, textoRico(semMarcas(x.resposta)),
-            x.estado === 'pronta' ? el('div', { class: 'linha' }, el('button', { class: 'link pequeno', onclick: () => navigator.clipboard.writeText(semMarcas(x.resposta)).then(() => aviso('Copiado.')) }, 'Copiar'),
-              el('button', { class: 'link pequeno', onclick: () => citar(semMarcas(x.resposta)) }, 'Citar na conversa')) : null))));
-    corpo.scrollTop = corpo.scrollHeight;
-  };
-  const perguntar = async () => {
-    const t = campo.value.trim(); if (!t) return;
-    campo.value = '';
-    const ctxTxt = (est.conv[k] || []).filter(m => m.de !== 'sistema').slice(-6).map(m => (m.de === 'eu' ? 'Pessoa: ' : c.nome + ': ') + semMarcas(m.texto).slice(0, 600)).join('\n');
-    const x = { pergunta: t, estado: 'trabalhando', resposta: '' };
-    lista.push(x); desenhar();
-    try {
-      const r = await apiOk('/servidores/op', { servidor: c.s, op: 'pergunta', args: { gota: c.g, texto: t, contexto: ctxTxt } });
-      for (let n = 0; n < 200 && x.estado === 'trabalhando'; n++) {
-        await esperar(n < 5 ? 1500 : 3000);
-        const e = await apiOk('/servidores/op', { servidor: c.s, op: 'pergunta_estado', args: { id: r.id } });
-        if (e.estado !== 'trabalhando') Object.assign(x, { estado: e.estado, resposta: e.resposta });
-      }
-    } catch (e) { Object.assign(x, { estado: 'erro', resposta: /desconhecida/.test(e.message) ? 'O servidor dessa gota é de uma versão antiga.' : e.message }); }
-    if ($('#parte') === p && !p.hidden) desenhar();
-  };
-  campo.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); perguntar(); } });
-  p.hidden = false; p._k = k;
-  p.replaceChildren(el('header', {}, icone('pergunta', 16), el('b', {}, 'Pergunta à parte'), el('span', { class: 'fraco pequeno' }, c.nome),
-    el('button', { class: 'redondo', title: 'Fechar', onclick: () => { p.hidden = true; } }, icone('fechar', 16))),
-    corpo, el('div', { class: 'parte-campo' }, campo, el('button', { class: 'enviar pronto', title: 'Perguntar', onclick: perguntar }, icone('enviar', 18))));
-  desenhar(); campo.focus();
-}
-
-function citar(t) {
-  est.citacao = t.replace(/\s+/g, ' ').slice(0, 280);
-  let c = $('#citacao-resp');
-  if (!c) { c = el('div', { id: 'citacao-resp', class: 'citacao-resp' }); $('#form-msg').before(c); }
-  c.replaceChildren(icone('responder', 14), el('span', {}, est.citacao), el('button', { type: 'button', title: 'Tirar a citação', onclick: () => { est.citacao = ''; c.remove(); } }, icone('fechar', 14)));
-  $('#texto').focus();
 }
 
 function lerEmVozAlta(t, fila) {
@@ -958,7 +772,7 @@ function abrirMenu(ancora) {
   m.style.left = Math.min(r.right + 6, innerWidth - m.offsetWidth - 8) + 'px';
   m.style.top = Math.max(8, Math.min(r.top, innerHeight - m.offsetHeight - 8)) + 'px';
 }
-function fecharMenu() { const m = $('#menu-flutuante'); m.hidden = true; m._ancora = null; }
+const fecharMenu = () => AM.fecharMenu();
 
 function menuServidores(ev) {
   const m = $('#menu-flutuante');
