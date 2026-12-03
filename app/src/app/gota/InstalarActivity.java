@@ -120,7 +120,7 @@ public class InstalarActivity extends Activity {
             detalhe.setText(pronto ? "" : Instalador.detalhe);
             if (pronto && !comemorou) {
                 comemorou = true;
-                titulo.setText("Sua Gota está pronta! 🎉");
+                titulo.setText("Sua Gota está pronta!");
                 dica.setVisibility(View.GONE);
                 gota.setEstado(GotaView.FELIZ);
                 botao.setText("Começar");

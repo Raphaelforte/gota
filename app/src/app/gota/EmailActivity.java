@@ -216,7 +216,7 @@ public class EmailActivity extends Activity {
         LinearLayout t = new LinearLayout(this);
         t.setOrientation(LinearLayout.VERTICAL);
         t.setPadding(dp(12), 0, 0, 0);
-        t.addView(texto("✉️ E-mail", 24, true, Color.WHITE));
+        t.addView(texto("E-mail", 24, true, Color.WHITE));
         t.addView(texto("A Gota usa o app de e-mail do seu celular: acompanha os e-mails que chegam e, para responder, abre o seu app já preenchido. Você só confere e toca em Enviar.", 14, false, TEXTO_2));
         topo.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         lista.addView(topo);
@@ -248,7 +248,7 @@ public class EmailActivity extends Activity {
         formBox.setOrientation(LinearLayout.VERTICAL);
         lista.addView(formBox);
 
-        lista.addView(texto("\n🔒 Tudo fica só neste aparelho e nunca vai no backup: o histórico dos e-mails que chegaram (até 500, por 30 dias) e a senha de app, num arquivo protegido. "
+        lista.addView(texto("\nTudo fica só neste aparelho e nunca vai no backup: o histórico dos e-mails que chegaram (até 500, por 30 dias) e a senha de app, num arquivo protegido. "
                 + "A senha de app não abre a sua conta pelo site: serve só para ler e enviar e-mail, e você pode apagá-la quando quiser no site do seu e-mail.", 13, false, TEXTO_2));
     }
 
@@ -332,7 +332,7 @@ public class EmailActivity extends Activity {
         JSONArray ls = p.optJSONArray("links");
         for (int i = 0; ls != null && i < ls.length(); i++) {
             JSONArray l = ls.optJSONArray(i);
-            passos.addView(acao("🔗 " + l.optString(0), ROXO, () -> abrir(l.optString(1))));
+            passos.addView(acao(l.optString(0), ROXO, () -> abrir(l.optString(1))));
         }
         formBox.addView(passos);
 
@@ -388,7 +388,7 @@ public class EmailActivity extends Activity {
                     runOnUiThread(() -> {
                         salvar.setEnabled(true);
                         salvar.setText("Testar e salvar");
-                        if (er != null) { mostrarAviso("⚠️ " + er, true); return; }
+                        if (er != null) { mostrarAviso(er, true); return; }
                         provedor = null;
                         mostrarAviso(av.isEmpty() ? "✓ Conectado! Peça à Gota: \"resume meus e-mails de hoje\"." : "✓ Conectado. " + av, !av.isEmpty());
                         carregar();
@@ -456,13 +456,13 @@ public class EmailActivity extends Activity {
             StringBuilder ds = new StringBuilder();
             for (int i = 0; de != null && i < de.length(); i++) ds.append(i == 0 ? "" : ", ").append(de.optString(i));
             String desde = new java.text.SimpleDateFormat("dd/MM", java.util.Locale.ROOT).format(new java.util.Date((long) (recebidos.optDouble("primeiro") * 1000)));
-            appBox.addView(texto("📬 " + total + (total == 1 ? " e-mail guardado" : " e-mails guardados") + " desde " + desde
+            appBox.addView(texto(String.valueOf(total) + (total == 1 ? " e-mail guardado" : " e-mails guardados") + " desde " + desde
                     + (ds.length() > 0 ? " · " + ds : ""), 14, false, Color.WHITE));
             appBox.addView(acao("Apagar histórico", VERMELHO, () -> dialogo().setTitle("Apagar os e-mails guardados?")
                     .setMessage("A Gota esquece os e-mails que chegaram pelas notificações. Nada muda no seu app de e-mail.")
                     .setPositiveButton("Apagar", (d, w) -> apagarHistorico()).setNegativeButton("Cancelar", null).show()));
         } else {
-            appBox.addView(texto("📬 Nenhum e-mail guardado ainda. Os que chegarem a partir de agora aparecem para a Gota.", 14, false, TEXTO_2));
+            appBox.addView(texto("Nenhum e-mail guardado ainda. Os que chegarem a partir de agora aparecem para a Gota.", 14, false, TEXTO_2));
         }
         appBox.addView(texto("\nAssim a Gota vê só o que aparece na notificação (quem mandou, o assunto e o começo do texto) e só do que chegar "
                 + "depois de ligado: e-mails antigos e o texto completo continuam só no seu app. Para responder, ela prepara o texto e o botão "
@@ -480,7 +480,7 @@ public class EmailActivity extends Activity {
         mostrarAviso("Instalando as Mãos da Gota… confirme na tela do Android.", false);
         rede.submit(() -> {
             try { Complemento.instalarEmbutido(this); }
-            catch (Exception e) { mostrarAviso("⚠️ Não consegui instalar: " + e.getMessage(), true); }
+            catch (Exception e) { mostrarAviso("Não consegui instalar: " + e.getMessage(), true); }
         });
     }
 
@@ -512,7 +512,7 @@ public class EmailActivity extends Activity {
         rede.submit(() -> {
             try {
                 JSONObject r = chamar("/email/testar", new JSONObject().put("id", id), 120000);
-                if (r.has("erro")) mostrarAviso("⚠️ " + r.optString("erro"), true);
+                if (r.has("erro")) mostrarAviso(r.optString("erro"), true);
                 else mostrarAviso("✓ " + r.optString("ok"), false);
             } catch (Exception e) { mostrarAviso(e.getMessage(), true); }
         });

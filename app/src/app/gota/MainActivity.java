@@ -699,7 +699,7 @@ public class MainActivity extends Activity {
             Cerebro.prefs(this).edit().putBoolean("relogio", v).apply();
             Pulso.convite(this, v);
             if (v) new AlertDialog.Builder(this, Ui.DIALOGO).setTitle("Gota no relógio")
-                    .setMessage("No relógio, abra as notificações e toque em \"💧 Falar com a Gota\" › Responder. Fale ou escreva: a resposta chega ali mesmo e você pode continuar a conversa.\n\n"
+                    .setMessage("No relógio, abra as notificações e toque em \"Falar com a Gota\" › Responder. Fale ou escreva: a resposta chega ali mesmo e você pode continuar a conversa.\n\n"
                             + "Se não aparecer no relógio, no app Galaxy Wearable › Configurações do relógio › Notificações:\n"
                             + "1) ligue a Gota nas notificações de apps;\n"
                             + "2) ligue \"mostrar mesmo com o celular em uso\" (senão só chega com a tela do celular apagada).\n\n"
@@ -801,7 +801,7 @@ public class MainActivity extends Activity {
                 });
                 if (usoTxt != null) {
                     JSONObject u = Cerebro.chamar(this, "/uso", new JSONObject(), 90000, null);
-                    runOnUiThread(() -> usoTxt.setText(u.optString("texto").replaceFirst("^📊 Uso dos planos\\s*", "")));
+                    runOnUiThread(() -> usoTxt.setText(u.optString("texto").replaceFirst("^(\\S+ )?Uso dos planos\\s*", "")));
                 }
             } catch (Exception e) {
                 LinearLayout onde = cartoes != null ? cartoes : ctas != null ? ctas : pils;
@@ -845,7 +845,7 @@ public class MainActivity extends Activity {
         LinearLayout f = new LinearLayout(this);
         f.setOrientation(LinearLayout.VERTICAL);
         f.setPadding(dp(20), dp(8), dp(20), 0);
-        EditText rot = campo("Nome no botão (ex.: 💰 Vendas)", o.optString("rotulo"), false);
+        EditText rot = campo("Nome no botão (ex.: Vendas)", o.optString("rotulo"), false);
         f.addView(rot);
         EditText txt = campo("O que a gota deve fazer quando tocar", o.optString("texto"), true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
@@ -952,7 +952,7 @@ public class MainActivity extends Activity {
         if (ok && !val.isEmpty()) {
             int dias = c.optInt("dias", 999);
             String falta = !aviso ? "" : dias < 0 ? " · vencido" : dias == 0 ? " · vence hoje" : " · faltam " + dias + " dia(s)";
-            t.addView(texto(("ano".equals(c.optString("login")) ? "🔑 " : "") + val + falta, 12, aviso, aviso ? 0xFFFCD34D : TEXTO_2));
+            t.addView(texto(val + falta, 12, aviso, aviso ? 0xFFFCD34D : TEXTO_2));
         }
         boolean renovar = ok && precisaRenovar(c);
         if (renovar) {
@@ -1468,7 +1468,7 @@ public class MainActivity extends Activity {
         if (!Cerebro.prefs(this).getBoolean("maos_ja_ligou", false)) { guiaMaos(); return; }
         new AlertDialog.Builder(this, Ui.DIALOGO).setTitle("Ligar as Mãos")
                 .setMessage("Na próxima tela, ligue \"Mãos da Gota\" e toque em Permitir.\n\n"
-                        + "⚠️ Desligue as Mãos ANTES de abrir qualquer app de banco: o banco bloqueia o celular quando vê a Acessibilidade ligada.\n\n"
+                        + "Atenção: desligue as Mãos ANTES de abrir qualquer app de banco: o banco bloqueia o celular quando vê a Acessibilidade ligada.\n\n"
                         + "Enquanto estiverem ligadas, fica um aviso na barra de notificações com o botão \"Desligar agora\". "
                         + "E elas se desligam sozinhas depois de 5 minutos sem uso.")
                 .setPositiveButton("Ligar", (d, w) -> MaosPonte.abrirTelaLigar(this))
@@ -1500,13 +1500,13 @@ public class MainActivity extends Activity {
         android.os.Bundle st = MaosPonte.status(this);
         boolean inst = MaosPonte.instalado(this) && MaosPonte.versaoInstalada(this) >= MaosPonte.VERSAO;
         boolean acess = st != null && st.getBoolean("acessibilidade"), avisos = st != null && st.getBoolean("notificacoes");
-        String passos = (inst ? "✅" : "1️⃣") + " Instalar as Mãos (um complemento da Gota)\n"
-                + (acess ? "✅" : "2️⃣") + " Liberar e ligar na Acessibilidade\n"
-                + (avisos ? "✅" : "3️⃣") + " Ler notificações (opcional)";
+        String passos = (inst ? "✓" : "1.") + " Instalar as Mãos (um complemento da Gota)\n"
+                + (acess ? "✓" : "2.") + " Liberar e ligar na Acessibilidade\n"
+                + (avisos ? "✓" : "3.") + " Ler notificações (opcional)";
         String msg = "Com as Mãos, a Gota usa os apps por você quando você pedir: lê a tela, toca, escreve e rola.\n\n"
-                + "🔒 Ela nunca age sozinha, não lê senhas e mostra um cartão pedindo sua permissão antes de enviar, "
+                + "Ela nunca age sozinha, não lê senhas e mostra um cartão pedindo sua permissão antes de enviar, "
                 + "pagar, comprar ou apagar qualquer coisa. Para parar na hora, toque na gota.\n\n"
-                + "⚠️ Apps de banco bloqueiam o celular quando veem a Acessibilidade ligada. Por isso as Mãos ficam desligadas: "
+                + "Atenção: apps de banco bloqueiam o celular quando veem a Acessibilidade ligada. Por isso as Mãos ficam desligadas: "
                 + "ligue só quando for usar e desligue antes de abrir o banco (tem o botão \"Desligar agora\" no aviso da barra de cima). "
                 + "Elas também se desligam sozinhas depois de 5 minutos sem uso.\n\n" + passos;
         AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Mãos da Gota").setMessage(msg)
@@ -1564,10 +1564,10 @@ public class MainActivity extends Activity {
         new android.app.AlertDialog.Builder(this)
                 .setTitle("Teclado da Gota")
                 .setMessage("Com ele você dita direto no WhatsApp, e-mail ou qualquer campo, pede para a Gota escrever "
-                        + "a mensagem e melhora textos. Para trocar de teclado, toque em ⌨️ no chat da Gota (ou na notificação dela); "
-                        + "para letras, o 🌐 volta ao seu teclado de sempre.\n\n"
+                        + "a mensagem e melhora textos. Para trocar de teclado, toque no ícone de teclado no chat da Gota (ou na notificação dela); "
+                        + "para letras, a tecla ABC volta ao seu teclado de sempre.\n\n"
                         + "Na tela que abrir, ligue \"Teclado da Gota\" e volte aqui. O Android mostra um aviso padrão para "
-                        + "qualquer teclado novo: a Gota nunca lê campos de senha e só envia o texto para a sua IA quando você toca em 💬 ou ✨.")
+                        + "qualquer teclado novo: a Gota nunca lê campos de senha e só envia o texto para a sua IA quando você toca em Pedir à Gota ou Melhorar texto.")
                 .setPositiveButton("Abrir", (d, w) -> startActivity(new Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS)))
                 .setNegativeButton("Agora não", null).show();
     }
@@ -1597,7 +1597,7 @@ public class MainActivity extends Activity {
                     String[] itens = new String[l.length()];
                     for (int i = 0; i < l.length(); i++) {
                         JSONObject o = l.optJSONObject(i);
-                        itens[i] = (o.optString("tarefa").isEmpty() ? "⏰ " : "🔁 ") + o.optString("texto") + "\n    " + o.optString("descricao");
+                        itens[i] = (o.optString("tarefa").isEmpty() ? "Lembrete: " : "Rotina: ") + o.optString("texto") + "\n    " + o.optString("descricao");
                     }
                     new AlertDialog.Builder(this, Ui.DIALOGO).setTitle("Toque para apagar")
                             .setItems(itens, (d, w) -> {
@@ -1641,9 +1641,9 @@ public class MainActivity extends Activity {
     private void guiaBloqueado() {
         AlertDialog.Builder b = new AlertDialog.Builder(this, Ui.DIALOGO).setTitle("Falar com o celular bloqueado")
                 .setMessage("Com o celular bloqueado a Gota fica no modo seguro: responde perguntas e ajuda com alarme, timer e lembrete, mas não lê mensagens, agenda nem usa as Mãos.\n\n"
-                        + "1️⃣ Botão rápido: puxe a barra de cima e adicione \"Falar com a Gota\" (toque em Adicionar abaixo).\n\n"
-                        + "2️⃣ Botão lateral (Samsung): Configurações › Recursos avançados › Botão lateral › Pressionar duas vezes › Abrir app › \"Falar com a Gota\".\n\n"
-                        + "3️⃣ Ícone: \"Falar com a Gota\" também aparece na sua lista de apps.")
+                        + "1. Botão rápido: puxe a barra de cima e adicione \"Falar com a Gota\" (toque em Adicionar abaixo).\n\n"
+                        + "2. Botão lateral (Samsung): Configurações › Recursos avançados › Botão lateral › Pressionar duas vezes › Abrir app › \"Falar com a Gota\".\n\n"
+                        + "3. Ícone: \"Falar com a Gota\" também aparece na sua lista de apps.")
                 .setPositiveButton("Fechar", null);
         if (android.os.Build.VERSION.SDK_INT >= 33)
             b.setNeutralButton("Adicionar", (d, w) -> getSystemService(android.app.StatusBarManager.class).requestAddTileService(

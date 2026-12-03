@@ -101,7 +101,7 @@ public class FloatService extends Service {
                 if (!avisados.add(ev[0])) continue;
                 h.post(() -> {
                     Bolha t = bolhaTerminal();
-                    String msg = "📅 " + ev[1] + " " + ev[2] + (ev[3].isEmpty() ? "" : " · " + ev[3]);
+                    String msg = ev[1] + " " + ev[2] + (ev[3].isEmpty() ? "" : " · " + ev[3]);
                     if (t != null) t.etiqueta(msg, 12000);
                     Pulso.aviso(this, 300 + Math.abs(ev[0].hashCode() % 500), "Daqui a pouco", msg, null);
                 });
@@ -120,7 +120,7 @@ public class FloatService extends Service {
             if (b.painel == null) b.construirPainel();
             JSONObject x = new JSONObject();
             try { if (bloqueado) x.put("bloqueado", true); } catch (Exception ignored) {}
-            b.enviarTexto("🎙️ " + texto, texto, x, depois);
+            b.enviarTexto(texto, texto, x, depois);
         });
         return true;
     }
@@ -311,9 +311,9 @@ public class FloatService extends Service {
             for (Bolha b : bolhas.values()) { b.gota.setGravando(GravadorService.gravando); b.montarPilulas(); }
             Bolha t = bolhaTerminal();
             if (t == null) return;
-            if ("gravando".equals(est)) t.etiqueta("🎙️ Gravando a reunião. Para parar: 🎙️ no chat ou na notificação", 7000);
-            else if ("enviada".equals(est)) t.etiqueta("📝 Reunião enviada! Aviso quando estiver transcrita", 8000);
-            else if ("erro".equals(est)) t.etiqueta("Algo deu errado com a gravação 😕", 6000);
+            if ("gravando".equals(est)) t.etiqueta("Gravando a reunião. Para parar, toque em Parar reunião no chat ou na notificação", 7000);
+            else if ("enviada".equals(est)) t.etiqueta("Reunião enviada! Aviso quando estiver transcrita", 8000);
+            else if ("erro".equals(est)) t.etiqueta("Algo deu errado com a gravação", 6000);
             return;
         }
         Bolha b = bolhas.get(it.getStringExtra("gota"));
@@ -338,15 +338,15 @@ public class FloatService extends Service {
             if (bb.painel == null) bb.construirPainel();
             JSONObject x = new JSONObject();
             try { x.put("relogio", true); } catch (Exception ignored) {}
-            bb.enviarTexto("⌚ " + tx.trim(), tx.trim(), x, resp -> Pulso.mostrarConversa(this, bb.g, null, Acoes.semAcoes(resp)));
+            bb.enviarTexto("Relógio: " + tx.trim(), tx.trim(), x, resp -> Pulso.mostrarConversa(this, bb.g, null, Acoes.semAcoes(resp)));
             return;
         }
         if ("CODIGO".equals(acao)) {
             String cod = it.getStringExtra("codigo");
             if (cod != null) {
-                b.etiqueta("🔑 Chegou o código " + cod + " (copie na notificação)", 10000);
+                b.etiqueta("Chegou o código " + cod + " (copie na notificação)", 10000);
                 Pulso.aviso(this, 299, "Código de verificação: " + cod, "Toque em Copiar para colar onde precisar. A Gota não envia esse código para a IA.",
-                        new String[]{"📋 Copiar", cod});
+                        new String[]{"Copiar", cod});
             }
             return;
         }
@@ -370,7 +370,7 @@ public class FloatService extends Service {
         if (fraca && !avisouBateria) {
             avisouBateria = true;
             Bolha t = bolhaTerminal();
-            if (t != null) t.etiqueta("🪫 Bateria em " + nivelBateria + "%… tô ficando com soninho", 6000);
+            if (t != null) t.etiqueta("Bateria em " + nivelBateria + "%… tô ficando com soninho", 6000);
         }
         if (!fraca) avisouBateria = false;
     }
@@ -411,7 +411,7 @@ public class FloatService extends Service {
             case "trabalho": b.trabalhando(txt, origem); break;
             case "pronto": b.pronto(txt, origem); break;
             case "aviso":
-                b.etiqueta("🔔 " + txt, 9000);
+                b.etiqueta(txt, 9000);
                 Sons.tocar(this, R.raw.gota_msg);
                 break;
             case "aprovar": b.pedirAprovacao(e); break;
@@ -1072,7 +1072,7 @@ public class FloatService extends Service {
             if (!consulta) {
                 if (!acao.equals("notificacoes") && painelAberto) fecharPainel(true);
                 maosAte = SystemClock.uptimeMillis() + 15000;
-                etiqueta("🖐️ Usando o celular… (toque na gota para parar)", 15000);
+                etiqueta("Usando o celular… (toque na gota para parar)", 15000);
             } else definirStatus(acao.equals("contatos") ? "procurando o contato…" : acao.matches("agenda_(criar|alterar|apagar)") ? "mexendo na agenda…" : "olhando a agenda…");
             estado(GotaView.PENSANDO);
             rede.submit(() -> {
@@ -1087,7 +1087,7 @@ public class FloatService extends Service {
             if (SystemClock.uptimeMillis() < maosAte) {   // a Gota estava usando o celular: o toque é o "pare"
                 maosAte = 0;
                 MaosPonte.paradoAte = System.currentTimeMillis() + 60000;
-                etiqueta("✋ Parei de usar o celular", 4000);
+                etiqueta("Parei de usar o celular", 4000);
                 return;
             }
             if (painelAberto) { fecharPainel(true); return; }
@@ -1307,7 +1307,7 @@ public class FloatService extends Service {
             String nome = prefs.getString("apelido", "").trim();
             int hora = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
             String oi = hora < 5 ? "Ainda acordado" : hora < 12 ? "Bom dia" : hora < 18 ? "Boa tarde" : "Boa noite";
-            String abre = oi + (nome.isEmpty() ? "" : ", " + nome) + (hora < 5 ? "? 🌙" : hora < 12 ? "! ☀️" : hora < 18 ? "! 👋" : "! 🌙");
+            String abre = oi + (nome.isEmpty() ? "" : ", " + nome) + (hora < 5 ? "?" : "!");
             String[] convites = {
                 "Em que posso te ajudar agora?",
                 "O que vamos resolver juntos?",
@@ -1316,7 +1316,7 @@ public class FloatService extends Service {
                 "Tô por aqui. É só pedir!"
             };
             String convite = convites[new java.util.Random().nextInt(convites.length)];
-            if (!g.pronta) return abre + " Aqui é a " + g.nome + ". Para a gente começar, conecte uma conta de IA: toque na ⚙️ aqui em cima e escolha Claude ou ChatGPT. É rapidinho!";
+            if (!g.pronta) return abre + " Aqui é a " + g.nome + ". Para a gente começar, conecte uma conta de IA: toque na engrenagem aqui em cima e escolha Claude ou ChatGPT. É rapidinho!";
             return abre + " Aqui é a " + g.nome + ". " + convite;
         }
 
@@ -1338,7 +1338,7 @@ public class FloatService extends Service {
             if (s == null && remota()) {
                 status.setOnClickListener(null);
                 status.setClickable(false);
-                status.setText("● 🌐 " + (servidorNome.isEmpty() ? "outro servidor" : servidorNome) + " · " + g.rotulo());
+                status.setText("● " + (servidorNome.isEmpty() ? "outro servidor" : servidorNome) + " · " + g.rotulo());
                 status.setTextColor(0xFF6EE7B7);
                 return;
             }
@@ -1497,7 +1497,7 @@ public class FloatService extends Service {
                             prefs.edit().putStringSet("lembretes_feitos", f).apply();
                             rot.setText("✓ " + (a.optString("tarefa").isEmpty() ? "Lembrete criado" : "Rotina criada"));
                             botao.setAlpha(0.75f);
-                            Toast.makeText(FloatService.this, "⏰ " + l.optString("descricao"), Toast.LENGTH_LONG).show();
+                            Toast.makeText(FloatService.this, l.optString("descricao"), Toast.LENGTH_LONG).show();
                         } else {
                             botao.setEnabled(true);
                             Toast.makeText(FloatService.this, res.optString("erro", "Não consegui criar"), Toast.LENGTH_LONG).show();
@@ -1640,12 +1640,12 @@ public class FloatService extends Service {
                 rolarFim();
                 return f;
             }
-            // gotas do Claude/ChatGPT: botão "⏹ Parar" ao lado do pensando
+            // gotas do Claude/ChatGPT: botão "Parar" ao lado do pensando
             LinearLayout linha = new LinearLayout(tela);
             linha.setOrientation(LinearLayout.HORIZONTAL);
             linha.setGravity(Gravity.CENTER_VERTICAL);
             linha.addView(f, new LinearLayout.LayoutParams(-2, -2));
-            TextView parar = botaoTexto("⏹  Parar", 0xFF303035, null);
+            TextView parar = botaoTexto("Parar", 0xFF303035, null);
             parar.setTextSize(13);
             parar.setPadding(dp(14), dp(7), dp(14), dp(7));
             parar.setOnClickListener(v -> { v.setEnabled(false); v.setAlpha(0.5f); parar(); });
@@ -1667,7 +1667,7 @@ public class FloatService extends Service {
         View linhaCorrigir, digitandoAtual;
 
         void parar() {
-            definirStatus("⏹️ parando…");
+            definirStatus("parando…");
             final String gid = g.id, sid = servidor;
             rede.submit(() -> {
                 try {
@@ -1723,7 +1723,7 @@ public class FloatService extends Service {
 
         // ----- fila: mensagens escritas enquanto a gota responde vão todas juntas quando ela terminar -----
 
-        /** Textos na fila e as marquinhas "🕓 na fila" das bolhas (tiradas quando a fila é enviada). */
+        /** Textos na fila e as marquinhas "na fila" das bolhas (tiradas quando a fila é enviada). */
         final List<String> fila = new ArrayList<>();
         final List<View> marcasFila = new ArrayList<>();
 
@@ -1733,7 +1733,7 @@ public class FloatService extends Service {
             bolha(t, true);
             gravarHist = antes;
             TextView marca = new TextView(tela);
-            marca.setText("🕓 na fila");
+            marca.setText("na fila");
             marca.setTextSize(11);
             marca.setTextColor(0xFFC4B5FD);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
@@ -1743,7 +1743,7 @@ public class FloatService extends Service {
             mensagens.addView(marca, lp);
             fila.add(t);
             marcasFila.add(marca);
-            definirStatus("🕓 " + fila.size() + (fila.size() == 1 ? " mensagem" : " mensagens") + " na fila: mando assim que eu terminar");
+            definirStatus(fila.size() + (fila.size() == 1 ? " mensagem" : " mensagens") + " na fila: mando assim que eu terminar");
             rolarFim();
         }
 
@@ -1790,7 +1790,7 @@ public class FloatService extends Service {
             if (digitandoAtual != null) { mensagens.removeView(digitandoAtual); digitandoAtual = null; }
             JSONArray ax = new JSONArray();
             StringBuilder nomesAx = new StringBuilder();
-            for (String[] a : anexos) { ax.put(a[0]); nomesAx.append("\n📎 ").append(a[1]); }
+            for (String[] a : anexos) { ax.put(a[0]); nomesAx.append("\nAnexo: ").append(a[1]); }
             anexos.clear();
             montarAnexos();
             if (mostrar != null) bolha((mostrar + nomesAx).trim(), true);
@@ -1837,7 +1837,7 @@ public class FloatService extends Service {
             bolha(fim, false);
             if (abrirJa != null && Acoes.rotulo(abrirJa) != null) executarAcao(abrirJa);   // o toque no botão foi agora
             if (depois != null) depois.accept(fim);
-            if (!painelAberto && depois == null) { Sons.tocar(FloatService.this, R.raw.gota_msg); etiqueta("💬 Respondi! Toque para ver", 6000); }
+            if (!painelAberto && depois == null) { Sons.tocar(FloatService.this, R.raw.gota_msg); etiqueta("Respondi! Toque para ver", 6000); }
             definirStatus(null);
             estado(GotaView.FALANDO);
             if (!painelAberto) gota.setNovidade(true);
@@ -2011,10 +2011,10 @@ public class FloatService extends Service {
         void trabalhando(String txt, String origem) {
             if (origem.equals("gota") && !ocupado) return;   // resto de uma conversa que já respondeu
             if (gota.getEstado() != GotaView.PRECISA) estado(GotaView.PENSANDO);
-            if (aprovacoes.isEmpty()) etiqueta((origem.equals("terminal") ? "🖥️ " : "") + txt, 0);
+            if (aprovacoes.isEmpty()) etiqueta((origem.equals("terminal") ? "Terminal: " : "") + txt, 0);
             h.removeCallbacks(fimTrabalho);
             h.postDelayed(fimTrabalho, 120000);
-            if (origem.equals("terminal")) widget("⏳ " + txt, false);
+            if (origem.equals("terminal")) widget(txt, false);
         }
 
         void pronto(String txt, String origem) {
@@ -2042,7 +2042,7 @@ public class FloatService extends Service {
             tirarEtiqueta();
             Sons.tocar(FloatService.this, R.raw.gota_alerta);
             mostrarCartao();
-            widget("✋ O Claude precisa da sua permissão", true);
+            widget("O Claude precisa da sua permissão", true);
         }
 
         void aprovacaoResolvida(String id) {
@@ -2082,7 +2082,7 @@ public class FloatService extends Service {
             c.setBackground(fc);
             c.setPadding(dp(16), dp(14), dp(16), dp(14));
             TextView t1 = new TextView(tela);
-            t1.setText("✋ A Gota pede sua permissão" + (aprovacoes.size() > 1 ? " (" + aprovacoes.size() + ")" : ""));
+            t1.setText("A Gota pede sua permissão" + (aprovacoes.size() > 1 ? " (" + aprovacoes.size() + ")" : ""));
             t1.setTextColor(0xFFFDBA74);
             t1.setTextSize(13);
             c.addView(t1);
@@ -2131,7 +2131,7 @@ public class FloatService extends Service {
             aprovacoes.removeIf(x -> x.optString("id").equals(id));
             mostrarCartao();
             if (aprovacoes.isEmpty()) estado(GotaView.PENSANDO);
-            etiqueta(resposta.equals("permitir") ? "👍 Permitido" : resposta.equals("negar") ? "✋ Negado" : "Ok, responda no terminal", 3000);
+            etiqueta(resposta.equals("permitir") ? "Permitido" : resposta.equals("negar") ? "Negado" : "Ok, responda no terminal", 3000);
             rede.submit(() -> { try { Cerebro.chamar(FloatService.this, "/aprovacao", new JSONObject().put("id", id).put("resposta", resposta), 15000, null); } catch (Exception ignored) {} });
         }
 
@@ -2143,11 +2143,11 @@ public class FloatService extends Service {
             String titulo = e.optString("titulo");
             if (!painelAberto) {
                 gota.setNovidade(true);
-                etiqueta("💬 " + (titulo.isEmpty() ? "Mensagem nova" : titulo), 9000);
+                etiqueta((titulo.isEmpty() ? "Mensagem nova" : titulo), 9000);
                 notificar(titulo, Acoes.semAcoes(e.optString("texto")), e.optString("id"));
             }
             Sons.tocar(FloatService.this, R.raw.gota_msg);
-            widget("💬 " + (titulo.isEmpty() ? "Mensagem nova" : titulo), true);
+            widget((titulo.isEmpty() ? "Mensagem nova" : titulo), true);
             String mid = e.optString("id");
             rede.submit(() -> { try { Cerebro.chamar(FloatService.this, "/caixa/lida", new JSONObject().put("id", mid), 15000, null); } catch (Exception ignored) {} });
         }
@@ -2203,7 +2203,7 @@ public class FloatService extends Service {
             String acao = o.optString("acao");
             if (acao.equals("uso")) {
                 gravarHist = false;
-                TextView t = bolha("📊 Vendo o uso dos planos…", false);
+                TextView t = bolha("Vendo o uso dos planos…", false);
                 gravarHist = true;
                 rede.submit(() -> {
                     String s;
@@ -2241,7 +2241,7 @@ public class FloatService extends Service {
             anexosView.removeAllViews();
             for (String[] a : new ArrayList<>(anexos)) {
                 TextView t = new TextView(tela);
-                t.setText("📎 " + a[1] + "   ✕");
+                t.setText(a[1] + "   ✕");
                 t.setTextColor(Color.WHITE);
                 t.setTextSize(13);
                 t.setSingleLine(true);
@@ -2304,7 +2304,7 @@ public class FloatService extends Service {
         void carinho() {
             gota.carinho();
             Sons.tocar(FloatService.this, R.raw.gota_risada);
-            String[] f = {"hihi 💙", "Que carinho bom!", "😊", "Eba!", "Tô aqui!"};
+            String[] f = {"hihi", "Que carinho bom!", "Hehe", "Eba!", "Tô aqui!"};
             etiqueta(f[(int) (Math.random() * f.length)], 1800);
         }
 
@@ -2323,7 +2323,7 @@ public class FloatService extends Service {
             Sons.tocar(FloatService.this, R.raw.gota_pop);
             if (ouvido == null) ouvido = SpeechRecognizer.createSpeechRecognizer(FloatService.this);
             ouvido.setRecognitionListener(new RecognitionListener() {
-                @Override public void onReadyForSpeech(Bundle b) { estado(GotaView.OUVINDO); etiqueta("🎙️ Pode falar… vou escrever onde você está digitando", 0); }
+                @Override public void onReadyForSpeech(Bundle b) { estado(GotaView.OUVINDO); etiqueta("Pode falar… vou escrever onde você está digitando", 0); }
                 @Override public void onBeginningOfSpeech() {}
                 @Override public void onRmsChanged(float v) {}
                 @Override public void onBufferReceived(byte[] b) {}
@@ -2338,13 +2338,13 @@ public class FloatService extends Service {
                     String texto = l.get(0);
                     estado(GotaView.FELIZ);
                     getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Ditado da Gota", texto));
-                    etiqueta("✍️ " + texto, 3500);
+                    etiqueta(texto, 3500);
                     // fica copiado: a pessoa segura o campo e toca em Colar
                     h.postDelayed(() -> etiqueta("Copiei o texto: segure o campo e toque em Colar", 5000), 250);
                 }
                 @Override public void onPartialResults(Bundle b) {
                     ArrayList<String> l = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    if (l != null && !l.isEmpty() && !l.get(0).isEmpty()) etiqueta("🎙️ " + l.get(0), 0);
+                    if (l != null && !l.isEmpty() && !l.get(0).isEmpty()) etiqueta(l.get(0), 0);
                 }
                 @Override public void onEvent(int t, Bundle b) {}
             });

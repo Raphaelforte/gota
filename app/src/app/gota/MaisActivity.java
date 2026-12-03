@@ -443,7 +443,7 @@ public class MaisActivity extends Activity {
     // ---------- Tópicos ----------
 
     private static final String[][] GRUPOS = {{"precisa erro", "Precisa de você"}, {"trabalhando", "Trabalhando"},
-            {"espera", "🕒 Em espera"}, {"pronto", "✅ Pronto"}, {"concluido", "📦 Concluído"}};
+            {"espera", "Em espera"}, {"pronto", "Pronto"}, {"concluido", "Concluído"}};
 
     private static String nomeEstado(String e) {
         switch (e) {
@@ -657,13 +657,13 @@ public class MaisActivity extends Activity {
 
     private static String iconeEtapa(String tipo) {
         switch (tipo) {
-            case "gota": return "💧";
-            case "aprovacao": return "✋";
-            case "web": return "🌐";
-            case "condicao": return "🔀";
-            case "imagem": return "🖼️";
-            case "avisar": return "🔔";
-            default: return "•";
+            case "gota": return "Gota";
+            case "aprovacao": return "Aprovação";
+            case "web": return "Web";
+            case "condicao": return "Condição";
+            case "imagem": return "Imagem";
+            case "avisar": return "Aviso";
+            default: return "Etapa";
         }
     }
 
@@ -680,13 +680,13 @@ public class MaisActivity extends Activity {
                     for (int i = 0; i < d.length(); i++) { int x = d.optInt(i); if (x >= 0 && x < 7) n.append(n.length() > 0 ? ", " : "").append(DIAS[x]); }
                     dias = n.toString();
                 }
-                return "⏰ " + g.optString("hora") + " · " + dias;
+                return g.optString("hora") + " · " + dias;
             }
             case "mensal":
-                return "📅 todo dia " + g.optInt("dia", 1) + " · " + g.optString("hora");
+                return "todo dia " + g.optInt("dia", 1) + " · " + g.optString("hora");
             case "intervalo": {
                 int m = g.optInt("minutos", 60);
-                return "🔁 a cada " + (m % 60 == 0 ? (m / 60) + " h" : m + " min");
+                return "a cada " + (m % 60 == 0 ? (m / 60) + " h" : m + " min");
             }
             default: return "▶ quando você mandar";
         }
@@ -701,13 +701,13 @@ public class MaisActivity extends Activity {
 
     private static String nomeExecucao(String e) {
         switch (e) {
-            case "ok": return "✅ concluído";
-            case "rodando": return "⏳ rodando";
-            case "esperando": return "✋ esperando aprovação";
-            case "negado": return "🚫 não aprovado";
-            case "sem-novidade": return "➖ sem novidade";
+            case "ok": return "concluído";
+            case "rodando": return "rodando";
+            case "esperando": return "esperando aprovação";
+            case "negado": return "não aprovado";
+            case "sem-novidade": return "sem novidade";
             case "parado": return "■ parado";
-            case "erro": return "⚠️ erro";
+            case "erro": return "erro";
             default: return e;
         }
     }
@@ -735,7 +735,7 @@ public class MaisActivity extends Activity {
             k.addView(texto(gatilho(f.optJSONObject("gatilho")) + (ativo ? "" : " · desligado"), 12, false, ativo ? AZUL : TEXTO_2));
             k.addView(texto(etapas(f.optJSONArray("etapas")), 15, false, Color.WHITE));
             String ult = quando(f.optDouble("ultimo", 0));
-            if (roda) k.addView(texto("⏳ rodando agora", 12, false, AZUL));
+            if (roda) k.addView(texto("rodando agora", 12, false, AZUL));
             else if (!ult.isEmpty()) k.addView(texto("Última vez: " + ult, 12, false, TEXTO_2));
             k.addView(linhaAcoes(
                     roda ? null : acao("▶ Rodar", VERDE, () -> fazer("Rodando…", "✓ O fluxo começou. Acompanhe em Últimas execuções.", () ->
@@ -779,7 +779,7 @@ public class MaisActivity extends Activity {
         for (int i = 0; ps != null && i < ps.length(); i++) {
             JSONObject p = ps.optJSONObject(i);
             if (p == null) continue;
-            s.append(iconeEtapa(p.optString("tipo"))).append(" ").append(nomeExecucao(p.optString("estado")));
+            s.append(iconeEtapa(p.optString("tipo"))).append(": ").append(nomeExecucao(p.optString("estado")));
             String saida = semMarcas(p.optString("saida"));
             if (!saida.isEmpty()) s.append("\n").append(saida.length() > 600 ? saida.substring(0, 600) + "…" : saida);
             s.append("\n\n");
@@ -802,7 +802,7 @@ public class MaisActivity extends Activity {
             ms.add(m);
             nomes.add(iconeFluxo(m) + m.optString("nome") + "\n" + m.optString("descricao"));
         }
-        if (ms.isEmpty()) { mostrarAviso("⚠️ Esse servidor não mandou modelos de fluxo.", true); return; }
+        if (ms.isEmpty()) { mostrarAviso("Esse servidor não mandou modelos de fluxo.", true); return; }
         dialogo().setTitle("Escolha um modelo")
                 .setItems(nomes.toArray(new String[0]), (d, w) -> criarDoModelo(ms.get(w)))
                 .setNegativeButton("Cancelar", null).show();
@@ -820,7 +820,7 @@ public class MaisActivity extends Activity {
                 .setPositiveButton("Criar", (d, w) -> {
                     try {
                         JSONObject f = new JSONObject().put("nome", nome.getText().toString().trim().isEmpty() ? m.optString("nome") : nome.getText().toString().trim())
-                                .put("icone", m.optString("icone", "🔀")).put("gatilho", m.optJSONObject("gatilho"))
+                                .put("icone", m.optString("icone", "")).put("gatilho", m.optJSONObject("gatilho"))
                                 .put("etapas", m.optJSONArray("etapas")).put("ativo", true).put("modelo", m.optString("modelo"))
                                 .put("gota", gs.get(Math.max(0, sp.getSelectedItemPosition()))[0]);
                         fazer("Criando…", "✓ Fluxo criado.", () -> op("fluxo_salvar", new JSONObject().put("fluxo", f), 75_000), null);

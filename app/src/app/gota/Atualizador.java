@@ -112,7 +112,7 @@ final class Atualizador {
         Log.escrever(c, "cérebro atualizado pela internet: v" + cer.optInt("versao"));
         Linux.desligarCerebro(c);
         Linux.ligarCerebro(c);
-        avisar(c, 51, "A Gota aprendeu coisas novas ✨", cer.optString("novidades", "Atualizei sozinha para a versão mais nova."), null);
+        avisar(c, 51, "A Gota aprendeu coisas novas", cer.optString("novidades", "Atualizei sozinha para a versão mais nova."), null);
     }
 
     private static void atualizarApp(Context c, JSONObject app) throws Exception {

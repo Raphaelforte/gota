@@ -900,16 +900,16 @@ def botoes(r):
 def resumo(r):
     """Texto mostrado na conversa antes de executar: é a confirmação (o quê, de qual conta, para quem)."""
     if r['tipo'] == 'email_app':
-        cab = ('✉️ E-mail pronto (' + (f'para {r["para"]}' if r['para'] else 'sem destinatário: você escolhe no app')
+        cab = ('E-mail pronto (' + (f'para {r["para"]}' if r['para'] else 'sem destinatário: você escolhe no app')
                + (f', cópia para {r["cc"]}' if r.get('cc') else '') + ')')
         return (f'{cab}\nAssunto: {r["assunto"]}\n\n{r["texto"]}\n\n"Abrir no app de e-mail" abre o seu app já preenchido: '
                 f'confira e toque em Enviar lá.\n\n{botoes(r)}')
     if r['tipo'] == 'email':
-        cab = f'✉️ E-mail pronto (de {r["de"]} para {r["para"]}' + (f', cópia para {r["cc"]}' if r.get('cc') else '') + ')'
+        cab = f'E-mail pronto (de {r["de"]} para {r["para"]}' + (f', cópia para {r["cc"]}' if r.get('cc') else '') + ')'
         return f'{cab}\nAssunto: {r["assunto"]}\n\n{r["texto"]}\n\n{botoes(r)}'
     if r['tipo'] == 'lixeira':
-        return f'🗑️ Mandar para a lixeira ({r["de"]}): {r["resumo_msg"]}\n\n{botoes(r)}'
-    return f'📁 Mover para "{r["destino_nome"]}" ({r["de"]}): {r["resumo_msg"]}\n\n{botoes(r)}'
+        return f'Mandar para a lixeira ({r["de"]}): {r["resumo_msg"]}\n\n{botoes(r)}'
+    return f'Mover para "{r["destino_nome"]}" ({r["de"]}): {r["resumo_msg"]}\n\n{botoes(r)}'
 
 
 def pendentes():

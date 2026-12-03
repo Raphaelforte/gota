@@ -815,9 +815,9 @@ def remover_conta(cid):
 
 # ---------- parar e corrigir uma gota no meio da resposta ----------
 # Guarda o processo (claude -p / codex exec) que cada gota está rodando agora, para que a rota /parar consiga
-# matá-lo (com os filhos) e o /chat que esperava responda "⏹️ Parei." sem tentar de novo.
+# matá-lo (com os filhos) e o /chat que esperava responda "Parei." sem tentar de novo.
 
-RESPOSTA_PARADO = '⏹️ Parei.'
+RESPOSTA_PARADO = 'Parei.'
 _procs, _trava_procs = {}, threading.Lock()
 
 
@@ -1028,7 +1028,7 @@ def responder_api(g, texto, anexos=None):
             corpo = ex.read().decode(errors='ignore')[:300]
             log(f'{prov} {ex.code}: {corpo}')
             if ex.code == 429:
-                return 'Esse modelo está congestionado agora (limite do provedor). 😅 Tente de novo daqui a pouco ou escolha outro modelo para mim.'
+                return 'Esse modelo está congestionado agora (limite do provedor). Tente de novo daqui a pouco ou escolha outro modelo para mim.'
             if ex.code in (401, 403):
                 return f'O {CATALOGO[prov]["nome"]} recusou a chave. Confira a chave no app Gota, em Provedores.'
             if ex.code == 402:
@@ -1096,7 +1096,7 @@ def erro_amigavel(t):
     b = (t or '').lower()
     regras = [
         (('not logged in', 'please run /login', 'invalid api key', 'oauth token', 'authentication', '401', 'unauthorized', 'login'),
-         'Sua conta parece desconectada. Toque na ⚙️ e conecte de novo.'),
+         'Sua conta parece desconectada. Toque na engrenagem e conecte de novo.'),
         (('rate limit', 'usage limit', 'limit reached', '429', 'quota', 'overloaded', '529'),
          'O limite de uso da sua conta acabou por agora. Tente mais tarde ou use outra conta.'),
         (('timed out', 'timeout', 'temporarily unavailable', 'connection', 'network', 'getaddrinfo', 'econn', 'enotfound', 'name resolution'),
@@ -1458,7 +1458,7 @@ def executar_maos(c):
     if res.get('confirmar'):
         aid = uuid.uuid4().hex[:8]
         a = {'resposta': None}
-        a['ev'] = publicar('aprovar', id=aid, gota='gota', texto='🖐️ ' + res['confirmar'], detalhe='')
+        a['ev'] = publicar('aprovar', id=aid, gota='gota', texto=res['confirmar'], detalhe='')
         with _ev:
             _aprov[aid] = a
             fim = time.time() + 120
@@ -1587,7 +1587,7 @@ def processar_reuniao(rid, titulo):
         with open(dest, 'w') as f:
             f.write(f'# {titulo or "Reunião"} ({quando}, {max(1, round(segundos / 60))} min)\n\n{resumo}\n\n---\n\n## Transcrição\n\n{texto}\n')
         st['estado'] = 'pronta'
-        publicar_mensagem(gid, f'📝 Reunião transcrita ({max(1, round(segundos / 60))} min).\n\n{limpar(resumo)}\n\n'
+        publicar_mensagem(gid, f'Reunião transcrita ({max(1, round(segundos / 60))} min).\n\n{limpar(resumo)}\n\n'
                                f'Texto completo: Documentos › Reuniões › {nome_arq}.md', 'Reunião transcrita')
         log(f'reunião {rid} pronta ({segundos:.0f}s)')
     except Exception as ex:
@@ -1610,19 +1610,19 @@ PROMPT_SEMANA = ('Faça o resumo da minha semana (últimos 7 dias), curto e em t
                  '2) arquivos novos importantes em /sdcard/Documents e /sdcard/Download, se der para ler, '
                  '3) pendências que ficaram abertas. Termine com 3 sugestões para a semana.')
 PILULAS_PADRAO = [
-    {'id': 'organizar', 'rotulo': '📝 Organizar o dia', 'texto': 'Me ajuda a organizar o meu dia: pergunte o que eu preciso fazer e monte uma lista curta, por prioridade.'},
-    {'id': 'ideias', 'rotulo': '💡 Ideias', 'texto': 'Me dá 3 ideias rápidas e criativas. Antes, pergunte sobre o que eu quero ideias.'},
-    {'id': 'uso', 'rotulo': '📊 Uso', 'acao': 'uso'},
-    {'id': 'print', 'rotulo': '📸 Print', 'acao': 'print'},
-    {'id': 'semana', 'rotulo': '🗓️ Semana', 'texto': PROMPT_SEMANA},
+    {'id': 'organizar', 'rotulo': 'Organizar o dia', 'texto': 'Me ajuda a organizar o meu dia: pergunte o que eu preciso fazer e monte uma lista curta, por prioridade.'},
+    {'id': 'ideias', 'rotulo': 'Ideias', 'texto': 'Me dá 3 ideias rápidas e criativas. Antes, pergunte sobre o que eu quero ideias.'},
+    {'id': 'uso', 'rotulo': 'Uso', 'acao': 'uso'},
+    {'id': 'print', 'rotulo': 'Print', 'acao': 'print'},
+    {'id': 'semana', 'rotulo': 'Semana', 'texto': PROMPT_SEMANA},
 ]
 
 # atalhos que chegaram depois: entram uma vez na lista de quem já tinha a Gota (na frente)
 PILULAS_NOVAS = [
-    {'id': 'explicar', 'rotulo': '🔎 O que é isso?', 'acao': 'explicar'},
-    {'id': 'perdi', 'rotulo': '📬 O que perdi?', 'texto': 'O que eu perdi? Veja minhas notificações (e, se precisar, abra as '
+    {'id': 'explicar', 'rotulo': 'O que é isso?', 'acao': 'explicar'},
+    {'id': 'perdi', 'rotulo': 'O que perdi?', 'texto': 'O que eu perdi? Veja minhas notificações (e, se precisar, abra as '
      'conversas com as Mãos) e me faça um resumo curto por pessoa ou grupo, destacando o que precisa da minha resposta.'},
-    {'id': 'responder', 'rotulo': '✍️ Responder', 'texto': 'Veja nas notificações as mensagens que estão esperando minha '
+    {'id': 'responder', 'rotulo': 'Responder', 'texto': 'Veja nas notificações as mensagens que estão esperando minha '
      'resposta e sugira uma resposta curta para cada uma, no meu jeito de escrever. Mostre as sugestões numeradas e só envie '
      '(com maos responder) as que eu aprovar.'},
 ]
@@ -1639,6 +1639,14 @@ def pilulas():
         l = [x for x in PILULAS_NOVAS if x['id'] not in ids] + l
         gravar_json(PILULAS, l)
         cfg['pilulas_v2'] = True
+        gravar_json(AGENDA, cfg)
+    if not cfg.get('pilulas_v3'):   # atalhos padrão perderam o emoji do rótulo (só os que ninguém editou)
+        antigos = {'📝 Organizar o dia', '💡 Ideias', '📊 Uso', '📸 Print', '🗓️ Semana', '🔎 O que é isso?', '📬 O que perdi?', '✍️ Responder'}
+        for x in l:
+            if x.get('rotulo') in antigos:
+                x['rotulo'] = x['rotulo'].split(' ', 1)[1]
+        gravar_json(PILULAS, l)
+        cfg['pilulas_v3'] = True
         gravar_json(AGENDA, cfg)
     return l
 
@@ -1735,7 +1743,7 @@ def uso():
     for s in saida:
         partes = [f'{i["nome"]}: {i["pct"]}%' + (f' (renova {i["renova"]})' if i['renova'] else '') for i in s['itens']]
         linhas.append(f'{s["conta"]}\n' + ('\n'.join('• ' + p for p in partes) if partes else '• sem dados') + (f'\n({s["obs"]})' if s['obs'] else ''))
-    r = {'contas': saida, 'texto': '📊 Uso dos planos\n\n' + ('\n\n'.join(linhas) if linhas else 'Nenhuma conta conectada ainda. Conecte a sua em Configurações › Contas.')}
+    r = {'contas': saida, 'texto': 'Uso dos planos\n\n' + ('\n\n'.join(linhas) if linhas else 'Nenhuma conta conectada ainda. Conecte a sua em Configurações › Contas.')}
     _uso_cache[:] = [time.time(), r]
     return r
 
@@ -1751,7 +1759,7 @@ def resumo_semanal():
         os.makedirs(PASTA_GOTA_SD, exist_ok=True)
         with open(f'{PASTA_GOTA_SD}/Resumo da semana {time.strftime("%Y-%m-%d")}.md', 'w') as f:
             f.write(f'# Resumo da semana ({time.strftime("%d/%m/%Y")})\n\n{txt}\n')
-        publicar_mensagem(gid, '🗓️ Resumo da semana\n\n' + limpar(txt), 'Resumo da semana')
+        publicar_mensagem(gid, 'Resumo da semana\n\n' + limpar(txt), 'Resumo da semana')
         log('resumo semanal pronto')
     except Exception as ex:
         log(f'resumo semanal erro: {ex}')
@@ -2048,7 +2056,7 @@ def preparar_evento(c):
         l.append(r)
         gravar_json(AGENDA_PEND, l[-100:], privado=True)
     if acao == 'evento_novo':
-        txt = (f'📅 Novo compromisso: {campos["titulo"]}\nQuando: {_quando_evento(ini, fim, dia_todo)}'
+        txt = (f'Novo compromisso: {campos["titulo"]}\nQuando: {_quando_evento(ini, fim, dia_todo)}'
                + (f'\nOnde: {campos["local"]}' if campos.get('local') else '')
                + (f'\nObs.: {campos["descricao"][:200]}' if campos.get('descricao') else '')
                + f'\n\n[[opções: Salvar na agenda {r["id"]} | Descartar {r["id"]}]]')
@@ -2058,10 +2066,10 @@ def preparar_evento(c):
         if ini or fim: mud.append('quando: ' + (_quando_evento(ini, fim, dia_todo) if ini else f'termina {fim:%d/%m %H:%M}'))
         if 'local' in campos: mud.append(f'local: {campos["local"]}')
         if 'descricao' in campos: mud.append('descrição nova')
-        txt = (f'✏️ Mudar compromisso:\n{atual}\n\nFica assim → ' + '; '.join(mud)
+        txt = (f'Mudar compromisso:\n{atual}\n\nFica assim → ' + '; '.join(mud)
                + f'\n\n[[opções: Alterar evento {r["id"]} | Descartar {r["id"]}]]')
     else:
-        txt = f'🗑️ Apagar compromisso:\n{atual}\n\n[[opções: Apagar evento {r["id"]} | Descartar {r["id"]}]]'
+        txt = f'Apagar compromisso:\n{atual}\n\n[[opções: Apagar evento {r["id"]} | Descartar {r["id"]}]]'
     log(f'agenda: {acao} preparado {r["id"]}')
     return {'ok': 'Preparado (NADA mudou ainda). Termine sua mensagem com este bloco, exatamente igual (a pessoa decide no botão):\n\n' + txt}
 
@@ -2088,7 +2096,7 @@ def executar_evento(rid):
             x['estado'] = 'feito' if res.get('ok') else 'pendente'
             gravar_json(AGENDA_PEND, l, privado=True)
     log(f'agenda: {r["acao"]} {rid} → {"ok" if res.get("ok") else res.get("erro", "")[:80]}')
-    return ('✅ ' + res['ok']) if res.get('ok') else ('⚠️ Não consegui: ' + str(res.get('erro') or 'o aparelho não respondeu'))
+    return res['ok'] if res.get('ok') else ('Não consegui: ' + str(res.get('erro') or 'o aparelho não respondeu'))
 
 
 def descartar_evento(rid):
@@ -2164,23 +2172,23 @@ def tratar_botao(g, verbo, rid):
             lembrar_gota(g['id'], f'(A pessoa abriu o e-mail {rid} no app de e-mail dela, já preenchido'
                          + (f' para {r["para"]}' if r.get('para') else '') + f', assunto "{r["assunto"][:80]}". '
                          'Quem envia é ela, no app; você não sabe se ela enviou.)')
-            return {'resposta': ('✉️ Abri o seu app de e-mail já preenchido: confira e toque em Enviar lá. '
+            return {'resposta': ('Abri o seu app de e-mail já preenchido: confira e toque em Enviar lá. '
                                  'Se não abriu, toque no botão abaixo.\n' + E.marca_acao(acao)), 'abrir': acao}
         if verbo in ('enviar e-mail', 'enviar pela gota') and pe['tipo'] == 'email':
             r, aviso = E.enviar(rid)
             log(f'e-mail {rid} enviado (conta {r["conta"]})')
             lembrar_gota(g['id'], f'(O e-mail {rid} para {r["para"]}, assunto "{r["assunto"][:80]}", foi ENVIADO pela pessoa no botão.)')
-            return {'resposta': f'✅ E-mail enviado de {r["de"]} para {r["para"]}.{aviso}'}
+            return {'resposta': f'E-mail enviado de {r["de"]} para {r["para"]}.{aviso}'}
         if verbo in ('mover e-mail', 'apagar e-mail') and pe['tipo'] in ('mover', 'lixeira'):
             r = E.executar_mover(rid)
             log(f'e-mail {rid}: {r["tipo"]} ok')
             lembrar_gota(g['id'], f'(Pedido {rid} feito: e-mail movido para "{r["destino_nome"]}".)')
-            return {'resposta': f'✅ Pronto: movi para "{r["destino_nome"]}".' if r['tipo'] == 'mover' else '✅ Pronto: mandei para a lixeira.'}
+            return {'resposta': f'Pronto: movi para "{r["destino_nome"]}".' if r['tipo'] == 'mover' else 'Pronto: mandei para a lixeira.'}
         if verbo in ('enviar e-mail', 'enviar pela gota') and pe['tipo'] == 'email_app':
             return {'resposta': 'Este rascunho é para o seu app de e-mail: toque em "Abrir no app de e-mail" (lá você toca em Enviar).'}
     except E.Erro as ex:
         log(f'e-mail {rid}: {verbo} falhou')
-        return {'resposta': f'⚠️ Não consegui: {ex}'}
+        return {'resposta': f'Não consegui: {ex}'}
     if verbo == 'editar' and pe['tipo'] in ('email', 'email_app'):
         if pe['estado'] == 'enviado':
             return {'resposta': 'Esse e-mail já foi enviado.'}
