@@ -266,3 +266,58 @@ input.curto { width:auto; margin:0; }
 
 .cartao.estreito { padding:22px; }
 @media (max-width: 760px) { .email-grade { grid-template-columns:1fr; height:auto; } .busca-tela { width:140px; } }
+
+/* Visual 2 das telas (mesmas regras do cerebro/app/estilo.css: Tópicos, Uso, Loja, Biblioteca, E-mail, CRM) */
+:root { --f1:#1e1e21; --f2:#171719; --painel:#212124; --bolha:#29292d; --campo:#232326; --menu:#252528; --fraco2:#6b6b72; --vidro:rgba(255,255,255,.055); --ativo:rgba(255,255,255,.09); --borda:rgba(255,255,255,.085); --linha:rgba(255,255,255,.06); --acento:#8b7cf6; --laranja:#FDBA74; --raio-s:7px; --raio:10px; --raio-l:14px; --sombra:0 12px 36px rgba(0,0,0,.45); }
+.vazio-tela { padding:48px 10px; }
+.vazio-tela canvas { width:96px; height:96px; display:block; margin:0 auto 6px; }
+.vazio-tela p:first-of-type { color:var(--texto); font-weight:600; font-size:14px; }
+
+/* tópicos: título em destaque e compositor no meio */
+.topicos-hero { text-align:center; margin:42px auto 18px; max-width:620px; }
+.topicos-hero h1 { font-size:30px; line-height:1.18; font-weight:600; margin:0 0 10px; letter-spacing:-.02em; }
+.topicos-hero h1 .apagado { color:var(--fraco); }
+.topicos-hero h1 .destaque { color:#a5b4fc; font-family:Georgia, "Times New Roman", serif; font-style:italic; font-weight:500; }
+.topicos-hero p { color:var(--fraco); margin:0; }
+.compositor-central { display:flex; align-items:center; gap:6px; max-width:620px; margin:18px auto 26px; background:var(--campo); border:1px solid var(--borda); border-radius:var(--raio-l); padding:5px 5px 5px 8px; }
+.compositor-central select { width:auto; border:0; background:var(--vidro); margin:0; font-size:12.5px; padding:5px 8px; }
+.compositor-central input { border:0; background:none; margin:0; box-shadow:none !important; }
+.grupo-top { max-width:760px; margin:0 auto; }
+.grupo-top h5 { font-size:12px; color:var(--fraco); font-weight:500; margin:16px 0 4px; display:flex; gap:6px; }
+.linha-top { display:flex; align-items:center; gap:10px; width:100%; border:0; background:none; text-align:left; padding:8px 8px; border-radius:var(--raio); color:var(--texto); }
+.linha-top:hover { background:var(--vidro); }
+.linha-top .t { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.linha-top .e { font-size:12px; color:var(--fraco); white-space:nowrap; }
+.linha-top canvas { width:22px; height:22px; flex-shrink:0; }
+
+/* uso: número grande, provedores e barras empilhadas */
+.uso-topo { display:grid; grid-template-columns:minmax(220px, 300px) minmax(0, 1fr); gap:28px; align-items:start; margin-top:6px; }
+.uso-total { font-size:40px; font-weight:600; letter-spacing:-.03em; line-height:1.1; }
+.uso-prov { display:flex; flex-direction:column; gap:12px; margin-top:16px; }
+.uso-prov .p { display:grid; grid-template-columns:10px 1fr auto; gap:2px 8px; align-items:center; }
+.uso-prov .p i { width:8px; height:8px; border-radius:50%; }
+.uso-prov .p small { grid-column:2 / 4; color:var(--fraco); font-size:11.5px; }
+.barras-emp { display:flex; align-items:flex-end; gap:3px; height:170px; border-bottom:1px solid var(--linha); padding-top:8px; }
+.barras-emp .col { flex:1; min-width:4px; display:flex; flex-direction:column-reverse; border-radius:3px 3px 0 0; overflow:hidden; position:relative; }
+.barras-emp .col:hover { filter:brightness(1.2); }
+.barras-emp .col:hover::after { content:attr(data-v); position:absolute; bottom:100%; left:50%; transform:translateX(-50%); font-size:11px; white-space:nowrap; background:#2c2c30; padding:2px 6px; border-radius:6px; }
+.totais { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:16px 20px; margin-top:10px; }
+.totais small { display:block; color:var(--fraco); font-size:11.5px; }
+.totais b { font-size:17px; font-weight:500; }
+.aba-sub { display:inline-flex; align-items:center; gap:6px; border:0; background:none; color:var(--fraco); border-radius:var(--raio-s); padding:6px 10px; font-size:13px; }
+.aba-sub:hover { background:var(--vidro); color:var(--texto); }
+.aba-sub.sel { background:var(--ativo); color:var(--texto); }
+.lista-apps { display:grid; grid-template-columns:repeat(auto-fill, minmax(330px, 1fr)); gap:2px 18px; margin-top:12px; }
+.app-linha { display:flex; align-items:center; gap:11px; padding:9px 4px; border-bottom:1px solid var(--linha); min-width:0; }
+.app-logo { width:34px; height:34px; border-radius:9px; display:grid; place-items:center; font-weight:700; font-size:15px; color:#fff; flex-shrink:0; box-shadow:inset 0 0 0 1px rgba(255,255,255,.12); }
+.app-txt { flex:1; min-width:0; display:flex; flex-direction:column; }
+.app-txt b { font-weight:500; display:flex; align-items:center; gap:5px; }
+.app-txt small { color:var(--fraco); font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.verif { display:inline-grid; place-items:center; width:14px; height:14px; border-radius:50%; background:#3b82f6; color:#fff; }
+.app-linha .secundario { white-space:nowrap; }
+.aba-sub .conta-sub { font-size:11.5px; color:var(--fraco); background:var(--vidro); border-radius:9px; padding:0 6px; line-height:17px; }
+.miniatura svg { color:var(--fraco); opacity:.8; }
+.email-conta { display:flex; align-items:center; gap:4px; }
+.email-conta svg, .pasta-bt svg { color:var(--fraco); flex-shrink:0; }
+.ponto-et { display:inline-block; width:8px; height:8px; border-radius:50%; vertical-align:middle; }
+.com-icone { display:inline-flex; align-items:center; gap:5px; }
