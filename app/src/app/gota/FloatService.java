@@ -87,6 +87,7 @@ public class FloatService extends Service {
     /** Forma do bonequinho de cada gota daqui (id → forma; o Gota.java ainda não guarda a forma). */
     private final Map<String, String> formas = new java.util.HashMap<>();
     private static final int MAX_DOCK = 6;   // mais gotas que isso ficam só no app
+    private String pedida;   // gota de outro aparelho aberta pela lista (servidor/gota)
 
     static final String EXPLICAR = "O que é isso na tela? Explique em palavras simples o que aparece e o que eu posso fazer. "
             + "Se tiver qualquer sinal de golpe, me avise primeiro.";
@@ -319,7 +320,9 @@ public class FloatService extends Service {
         Bolha b = bolhas.get(it.getStringExtra("gota"));
         if (b == null && it.getBooleanExtra("exata", false)) {   // aberta pela lista do app: só a gota pedida
             int tent = it.getIntExtra("tentativa", 0);
-            if (tent < 12 && (it.getStringExtra("gota") + "").contains("/")) {   // as dos outros servidores chegam depois
+            String pedida_ = it.getStringExtra("gota") + "";
+            if (tent < 50 && pedida_.contains("/")) {   // as dos outros servidores chegam depois (ou acabaram de ser adicionadas)
+                if (tent == 0) { pedida = pedida_; atualizarDock(); }   // relê os servidores já, e deixa essa entrar no dock
                 it.putExtra("tentativa", tent + 1);
                 h.postDelayed(() -> tratar(it), 500);
                 return;
@@ -683,8 +686,9 @@ public class FloatService extends Service {
                     if (b != null && !b.painelAberto && o.has("nao_lidas")) b.marcarNaoLidas(o.optInt("nao_lidas"));
                     continue;
                 }
-                if (locais + manter.size() >= MAX_DOCK || !noDock(sid, o.optString("id"))) continue;
                 String chave = sid + "/" + o.optString("id");
+                boolean pedidaAgora = chave.equals(pedida);   // aberta pela lista: entra mesmo fora do filtro do dock
+                if (!pedidaAgora && (locais + manter.size() >= MAX_DOCK || !noDock(sid, o.optString("id")))) continue;
                 manter.add(chave);
                 Gota g = Gota.de(o);
                 Bolha b = bolhas.get(chave);
