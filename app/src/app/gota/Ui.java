@@ -383,6 +383,19 @@ final class Ui {
         return lp;
     }
 
+    /** Tira emoji/símbolos do começo de um rótulo ("🔎 O que é isso?" -> "O que é isso?"): no padrão do PC, sem emoji como ícone. */
+    static String semEmoji(String s) {
+        if (s == null) return "";
+        int i = 0;
+        while (i < s.length()) {
+            int cp = s.codePointAt(i);
+            if (Character.isLetterOrDigit(cp) || cp == '"' || cp == '(' || cp == '\'') break;
+            i += Character.charCount(cp);
+        }
+        String r = s.substring(i).trim();
+        return r.isEmpty() ? s.trim() : r;
+    }
+
     /** Hora curta à direita da linha: "14:05" hoje, "ontem", ou "03/12". t em segundos. */
     static String hora(double t) {
         if (t <= 0) return "";

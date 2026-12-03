@@ -1994,12 +1994,13 @@ public class FloatService extends Service {
                 if (o == null) continue;
                 boolean grava = o.optString("acao").equals("reuniao") && GravadorService.gravando;
                 TextView t = new TextView(tela);
-                t.setText(grava ? "⏹️ Parar reunião" : o.optString("rotulo"));
-                t.setTextColor(Color.WHITE);
+                t.setText(grava ? "Parar reunião" : Ui.semEmoji(o.optString("rotulo")));
+                t.setTextColor(Ui.TEXTO);
                 t.setTextSize(13);
                 t.setSingleLine(true);
-                GradientDrawable d = fundo(grava ? 0xFFB91C1C : Color.argb(24, 255, 255, 255), 16);
-                if (!grava) d.setStroke(dp(1), Color.argb(26, 255, 255, 255));
+                // pílula com contorno, como os chips da janela do PC (sem emoji de ícone)
+                GradientDrawable d = fundo(grava ? 0xFFB91C1C : 0x00000000, 8);
+                if (!grava) d.setStroke(Math.max(1, dp(1)), 0x29FFFFFF);
                 t.setBackground(d);
                 t.setPadding(dp(12), dp(7), dp(12), dp(7));
                 t.setOnClickListener(v -> pilula(o));
