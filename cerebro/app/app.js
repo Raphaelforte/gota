@@ -216,6 +216,7 @@ function desenharLista() {
     for (const c of itens) box.append(itemConversa(c));
   }
   desenharTrilho();   // contador de não lidas no ícone de Gotas
+  desenharServidorTrilho();
 }
 
 function itemConversa(c) {
@@ -906,6 +907,91 @@ function menuServidores(ev) {
   abrirMenu(ev.currentTarget);
 }
 
+// ---------- trilho: anéis de uso dos planos e o avatar do servidor (menu de servidores) ----------
+
+/** Anéis de uso: um por assinatura conectada (Claude/ChatGPT), com a janela de 5 horas (ou a mais cheia). */
+async function atualizarUsoTrilho() {
+  try {
+    const r = await apiOk('/servidores/op', { servidor: 'local', op: 'uso', args: { so_planos: true } });
+    est.planos = (r.planos || []).filter(p => p.itens && p.itens.length);
+  } catch { est.planos = est.planos || []; }
+  desenharUsoTrilho();
+}
+
+function anel(pct, tam = 30, letra = '') {
+  const ns = 'http://www.w3.org/2000/svg', r = tam / 2 - 2.5, circ = 2 * Math.PI * r;
+  const cor = pct >= 85 ? '#f87171' : pct >= 60 ? '#fbbf24' : '#4ade80';
+  const s = document.createElementNS(ns, 'svg');
+  s.setAttribute('width', tam); s.setAttribute('height', tam); s.setAttribute('viewBox', `0 0 ${tam} ${tam}`);
+  const c = (extra) => { const e = document.createElementNS(ns, 'circle'); e.setAttribute('cx', tam / 2); e.setAttribute('cy', tam / 2); e.setAttribute('r', r); e.setAttribute('fill', 'none'); for (const [k, v] of Object.entries(extra)) e.setAttribute(k, v); return e; };
+  s.append(c({ stroke: 'rgba(255,255,255,.12)', 'stroke-width': 2.5 }),
+    c({ stroke: cor, 'stroke-width': 2.5, 'stroke-linecap': 'round', 'stroke-dasharray': `${circ * Math.max(0.02, (100 - pct) / 100)} ${circ}`, transform: `rotate(-90 ${tam / 2} ${tam / 2})` }));
+  if (letra) { const t = document.createElementNS(ns, 'text'); t.setAttribute('x', tam / 2); t.setAttribute('y', tam / 2 + 4); t.setAttribute('text-anchor', 'middle'); t.setAttribute('font-size', 11); t.setAttribute('font-weight', 600); t.setAttribute('fill', 'currentColor'); t.textContent = letra; s.append(t); }
+  return s;
+}
+const maiorUso = p => Math.max(...p.itens.map(i => i.pct));
+
+function desenharUsoTrilho() {
+  const box = $('#trilho-uso'); box.replaceChildren();
+  for (const p of est.planos || []) {
+    const pct = maiorUso(p), letra = /^claude/i.test(p.conta) ? 'C' : /^chatgpt/i.test(p.conta) ? 'G' : p.conta[0];
+    box.append(el('button', { class: 'trilho-uso', 'data-dica': `${p.conta}: ${100 - pct}% restante`, 'aria-label': `Uso de ${p.conta}`, onclick: ev => menuUso(ev.currentTarget) }, anel(pct, 30, letra)));
+  }
+}
+
+function menuUso(ancora) {
+  const m = $('#menu-flutuante');
+  m.replaceChildren(el('div', { class: 'menu-tit' }, 'Uso dos planos'),
+    ...(est.planos || []).map(p => el('div', { class: 'uso-menu' }, el('b', {}, p.conta),
+      ...p.itens.map(i => el('div', { class: 'uso-linha' }, el('span', {}, i.nome), el('small', {}, `${100 - i.pct}% restante` + (i.renova ? ' · renova ' + i.renova : '')),
+        el('div', { class: 'medidor' + (i.pct >= 85 ? ' alto' : '') }, el('i', { style: `width:${Math.min(100, i.pct)}%` })))))),
+    el('div', { class: 'menu-sep' }), itemMenu('uso', 'Ver uso detalhado', () => mostrarVista('uso')));
+  abrirMenu(ancora);
+  m._ancora = ancora;
+}
+
+/** O avatar do servidor no pé do trilho: a inicial do servidor filtrado (ou de todos) com o ponto de estado. */
+function desenharServidorTrilho() {
+  const b = $('#bt-servidor'); if (!b) return;
+  const sv = est.servidores.find(s => s.id === est.filtroServ);
+  const on = sv ? sv.online !== false : est.servidores.some(s => s.id === 'local');
+  b.replaceChildren(sv ? el('span', { class: 'ini' }, sv.nome.trim()[0].toUpperCase()) : icone('servidor', 18), el('i', { class: 'ponto' + (on ? ' on' : '') }));
+  b.dataset.dica = sv ? sv.nome : 'Servidores';
+}
+
+async function menuServidorTrilho(ev) {
+  const ancora = ev.currentTarget;
+  const sv = est.servidores.find(s => s.id === est.filtroServ);
+  const alvo = sv || est.servidores.find(s => s.id === 'local');
+  const linha = (s, sel, fn) => el('button', { class: 'menu-linha serv-linha', onclick: ev2 => { ev2.stopPropagation(); fecharMenu(); fn(); } },
+    s ? el('span', { class: 'serv-ini' }, s.nome.trim()[0].toUpperCase(), el('i', { class: 'ponto' + (s.online !== false ? ' on' : '') })) : el('span', { class: 'serv-ini todos' }, icone('servidor', 15)),
+    el('span', { class: 'menu-txt' }, s ? s.nome + (s.id === 'local' ? ' (este)' : '') : 'Todos os servidores',
+      el('small', {}, s ? (s.id === 'local' ? 'Local' : s.online ? 'online' : 'offline') + ((s.servidor || {}).versao ? ' · cérebro ' + s.servidor.versao : '') + ` · ${(s.gotas || []).length} gota(s)` : `${est.servidores.length} servidor(es)`)),
+    sel ? el('span', { class: 'check' }, icone('check', 16)) : null);
+  const hoje = el('div', { class: 'uso-hoje fraco pequeno' }, 'Hoje: …');
+  const m = $('#menu-flutuante');
+  m.replaceChildren(...[
+    el('div', { class: 'menu-tit' }, 'Uso'), hoje,
+    ...(est.planos || []).map(p => el('button', { class: 'menu-linha', onclick: () => { fecharMenu(); mostrarVista('uso'); } }, anel(maiorUso(p), 20), el('span', { class: 'menu-txt' }, p.conta), el('small', { class: 'menu-dica' }, `${100 - maiorUso(p)}% restante`))),
+    el('div', { class: 'menu-sep' }), el('div', { class: 'menu-tit' }, 'Servidores'),
+    linha(null, est.filtroServ === 'todos', () => { est.filtroServ = 'todos'; desenharLista(); desenharServidorTrilho(); }),
+    ...est.servidores.map(s => linha(s, est.filtroServ === s.id, () => { est.filtroServ = s.id; desenharLista(); desenharServidorTrilho(); })),
+    itemMenu('mais', 'Adicionar servidor', () => abrirConfig('servidores')),
+    el('div', { class: 'menu-sep' }),
+    itemMenu('config', 'Configurações do servidor', () => abrirConfig('servidores', alvo ? alvo.id : 'local'), { dica: alvo ? alvo.nome : '' }),
+    itemMenu('reiniciar', 'Reiniciar ' + (alvo && alvo.id !== 'local' ? alvo.nome : 'este computador'), () => reiniciarServidor(alvo ? alvo.id : 'local'), { desligado: alvo && alvo.id !== 'local' && !alvo.online }),
+    alvo && alvo.id !== 'local' ? itemMenu('lixo', 'Remover ' + alvo.nome, () => removerServidor(alvo), { perigo: true }) : null].filter(Boolean));
+  abrirMenu(ancora);
+  const r0 = ancora.getBoundingClientRect();
+  m.style.top = Math.max(8, Math.min(r0.bottom - m.offsetHeight, innerHeight - m.offsetHeight - 8)) + 'px';
+  m._ancora = ancora;
+  try {
+    const u = await apiOk('/servidores/op', { servidor: 'local', op: 'uso', args: { sem_planos: true } });
+    const d = (u.dias || [])[u.dias.length - 1] || {};
+    hoje.textContent = `Hoje: ${d.msgs || 0} resposta(s) · ${((d.tokens || 0) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil tokens` + (d.custo ? ` · US$ ${d.custo.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '');
+  } catch { hoje.textContent = ''; }
+}
+
 async function reiniciarServidor(sid) {
   const s = est.servidores.find(x => x.id === sid);
   if (!confirm(`Reiniciar o cérebro do ${s ? s.nome : 'servidor'}? As respostas em andamento param.`)) return;
@@ -1574,6 +1660,7 @@ async function iniciar() {
   });
   ouvirEventos();
   atualizarRemotos();
+  atualizarUsoTrilho(); setInterval(atualizarUsoTrilho, 5 * 60 * 1000);
   setInterval(() => carregarServidores().then(atualizarRemotos).catch(() => {}), 30000);
   setInterval(() => { if (!document.hidden && est.vista === 'gotas') desenharCab(); }, 1500);   // a gota volta de "feliz" para "parada"
   if (!est.provedores.some(p => p.pronto)) abrirConfig('contas');
@@ -1616,6 +1703,7 @@ $('#sel-esforco').addEventListener('change', salvarCfgConv);
 $('#bt-config').addEventListener('click', () => abrirConfig());
 $('#bt-mais').addEventListener('click', menuMais);
 $('#servidor-menu').addEventListener('click', menuServidores);
+$('#bt-servidor').addEventListener('click', menuServidorTrilho);
 $('#nova-gota').addEventListener('click', async () => { await abrirConfig('gotas'); editarGota(null); });
 for (const id of ['#abrir-lista', '#abrir-lista2']) $(id).addEventListener('click', () => document.body.classList.toggle('lista-aberta'));
 $('#busca').addEventListener('input', ev => { est.busca = ev.target.value; desenharLista(); });
@@ -1628,7 +1716,7 @@ $('#fechar-config').addEventListener('click', () => { $('#config').hidden = true
 $('#config').addEventListener('click', ev => { if (ev.target.id === 'config') $('#fechar-config').click(); });
 let buscaCfgT = 0;
 $('#busca-config').addEventListener('input', ev => { clearTimeout(buscaCfgT); buscaCfgT = setTimeout(() => buscarConfig(ev.target.value), 180); });
-document.addEventListener('click', ev => { const m = $('#menu-flutuante'); if (!m.hidden && !m.contains(ev.target) && !ev.target.closest('#bt-mais, #servidor-menu') && !(m._ancora && m._ancora.contains(ev.target))) fecharMenu(); });
+document.addEventListener('click', ev => { const m = $('#menu-flutuante'); if (!m.hidden && !m.contains(ev.target) && !ev.target.closest('#bt-mais, #servidor-menu, #bt-servidor') && !(m._ancora && m._ancora.contains(ev.target))) fecharMenu(); });
 document.addEventListener('keydown', ev => {
   if (ev.key === 'Escape') { if (!$('#menu-flutuante').hidden) fecharMenu(); else if (!$('#config').hidden) $('#fechar-config').click(); else document.body.classList.remove('lista-aberta'); }
   if ((ev.ctrlKey || ev.metaKey) && ev.key === ',') { ev.preventDefault(); abrirConfig(); }
