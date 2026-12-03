@@ -4,7 +4,8 @@
 // memória desta aba.
 import * as C from './cripto.js';
 import { textoRico, configurarRico, el } from './rico.js';
-import { Gota as Desenho, PARADO, PENSANDO, PRECISA, cores, hex as hexCor } from './gota-desenho.js';
+import { Gota as Desenho, PARADO, PENSANDO, PRECISA, cores, hex as hexCor, icone } from './gota-desenho.js';
+import { TELAS, ctxTelas, telaAtiva } from './telas.js';
 
 const API = location.pathname.replace(/\/web(\/.*)?$/, '') || '/conta';   // /conta/web/ → /conta; getgota.com.br/web/ → /conta
 const $ = s => document.querySelector(s);
@@ -160,7 +161,7 @@ async function abrirPainel() {
   est.nome = nomeNavegador();
   await carregarHist();
   mostrarTela('painel');
-  desenharLista();
+  desenharLista(); desenharTelasNav();
   est.ligado = true;
   lacoCaixa(); lacoPresenca(); lacoLista(); lacoAssinar();
   atualizarGotasV2();
@@ -247,6 +248,7 @@ function achar(apId, gotaId) {
 const chaveConv = () => est.atual ? est.atual.ap + '/' + est.atual.gota : '';
 
 async function abrirChat(apId, gotaId) {
+  if (est.vista) fecharVista();
   est.atual = { ap: apId, gota: gotaId };
   document.body.classList.add('vendo-chat');
   $('#voltar').hidden = false; $('#vazio').hidden = true; $('#conversa').hidden = false;
@@ -266,6 +268,47 @@ async function abrirChat(apId, gotaId) {
     const inf = infoGota(a, { id: gotaId }); inf.nao_lidas = 0;
   }
 }
+
+// ---------- telas novas (as mesmas da janela do computador, em telas.js) pela rede v2 ----------
+
+const NOMES_TELAS = [['topicos', '📌 Tópicos'], ['fluxos', '🔀 Fluxos'], ['uso', '📊 Uso'], ['biblioteca', '🗂️ Biblioteca'], ['email', '✉️ E-mail'], ['crm', '👥 CRM'], ['loja', '🧩 Loja']];
+
+function desenharTelasNav() {
+  $('#telas-nav').replaceChildren(...NOMES_TELAS.map(([id, nome]) => el('button', { class: 'tela-bt' + (est.vista === id ? ' ativo' : ''), onclick: () => mostrarVista(id) }, nome)));
+}
+
+function fecharVista() { est.vista = ''; $('#vista-outra').hidden = true; $('#vazio').hidden = !!est.atual; $('#conversa').hidden = !est.atual; desenharTelasNav(); }
+
+function mostrarVista(v) {
+  est.vista = v;
+  document.body.classList.add('vendo-chat'); $('#voltar').hidden = false;
+  $('#vazio').hidden = true; $('#conversa').hidden = true; $('#vista-outra').hidden = false;
+  desenharTelasNav();
+  $('#vista-titulo').textContent = (NOMES_TELAS.find(x => x[0] === v) || ['', v])[1].replace(/^\S+ /, '');
+  $('#vista-acoes').replaceChildren();
+  const box = $('#vista-conteudo');
+  box.replaceChildren(el('p', { class: 'fraco' }, 'Carregando…'));
+  if (!servidores().some(ehV2)) { box.replaceChildren(el('p', { class: 'fraco' }, 'Estas telas precisam de um servidor com a Gota atualizada (cérebro 27 ou mais novo) ligado.')); return; }
+  Promise.resolve(TELAS[v](ctxWeb)).then(nos => { if (est.vista === v) box.replaceChildren(...[].concat(nos || [])); })
+    .catch(e => { if (e instanceof SessaoExpirou) return sessaoExpirou(); box.replaceChildren(el('p', { class: 'aviso' }, e.message)); });
+}
+
+const ctxWeb = ctxTelas({
+  el, icone, textoRico, aviso, hora: t => hora(t), PLAT: PLATAFORMA,
+  bolinha: (cor, tam, roupa, forma) => { const cv = el('canvas', { class: 'av', style: `width:${tam}px;height:${tam}px` }); try { cv._g = new Desenho(cv, { cor: cores(cor) ? cor : 'azul', roupa, mini: true, forma }); } catch {} return cv; },
+  servidores: () => servidores().filter(ehV2).map(a => ({ id: a.id, nome: a.nome, v: a.v, online: a.online, servidor: a.servidor, gotas: est.gotasV2[a.id] || a.gotas || [] })),
+  servidorFiltro: () => 'todos', conversas: () => [], acoes: () => $('#vista-acoes'), recarregar: () => est.vista && mostrarVista(est.vista),
+  atualizarServidores: () => atualizarLista(false),
+  abrirConversa: (s, g) => abrirChat(s, g),
+  enviarPara: async (s, g, texto) => { await abrirChat(s, g); return enviarTexto(texto); },
+  abrir: async o => { if (o && o.url) window.open(o.url, '_blank', 'noopener'); },
+  api: async (rota, corpo) => ctxWeb.apiOk(rota, corpo),
+  apiOk: async (rota, corpo = {}) => {
+    if (rota === '/servidores/op') return rpc(corpo.servidor, corpo.op, corpo.args || {}, 70000);
+    if (rota === '/servidores/arquivo') { await baixar(corpo.servidor, corpo.caminho); return { caminho: '' }; }
+    throw new Error('Não disponível na web.');
+  },
+});
 
 async function carregarMais(primeira = false) {
   const k = chaveConv(), { a } = achar(est.atual.ap, est.atual.gota);
@@ -463,6 +506,8 @@ function tratarEvento(sid, e) {
     case 'lida': { const inf = (est.gotasV2[sid] || []).find(x => x.id === e.gota); if (inf) inf.nao_lidas = 0; break; }
     case 'aprovar': est.aprov[sid + ':' + e.id] = Object.assign({ servidor: sid }, e); break;
     case 'aprovado': delete est.aprov[sid + ':' + e.id]; break;
+    case 'topico': if (est.vista === 'topicos') mostrarVista('topicos'); break;
+    case 'fluxo': if (est.vista === 'fluxos' && !telaAtiva().editor) mostrarVista('fluxos'); break;
   }
 }
 
@@ -552,7 +597,9 @@ async function iniciar() {
   $('#form-entrar').addEventListener('submit', entrar);
   $('#form-msg').addEventListener('submit', enviar);
   $('#sair').addEventListener('click', sair);
-  $('#voltar').addEventListener('click', fecharChat);
+  $('#voltar').addEventListener('click', () => { if (est.vista) fecharVista(); fecharChat(); });
+  $('#fechar-tela').addEventListener('click', () => { fecharVista(); fecharChat(); });
+  document.addEventListener('click', ev => { const m = $('#menu-flutuante'); if (!m.hidden && !m.contains(ev.target)) m.hidden = true; });
   $('#atualizar').addEventListener('click', () => atualizarLista(true));
   $('#add-servidor').addEventListener('click', ajudaServidor);
   $('#anexar').addEventListener('click', () => $('#arquivo').click());

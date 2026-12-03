@@ -38,6 +38,7 @@
       <span>Conversas</span>
       <button id="atualizar" class="icone" title="Atualizar">↻</button>
     </div>
+    <nav id="telas-nav"></nav>
     <div id="filtros">
       <button data-filtro="todos" class="filtro ativo">Todos</button>
       <button data-filtro="nao-lidas" class="filtro">Não lidas</button>
@@ -46,6 +47,10 @@
     <button id="add-servidor" class="link pequeno">+ Adicionar servidor</button>
   </aside>
   <section id="chat">
+    <div id="vista-outra" hidden>
+      <header class="vista-cab"><button id="fechar-tela" class="icone" title="Voltar às conversas">‹</button><h2 id="vista-titulo"></h2><div id="vista-acoes"></div></header>
+      <div id="vista-conteudo"></div>
+    </div>
     <div id="vazio" class="fraco centro">Escolha uma gota ao lado para conversar.</div>
     <div id="conversa" hidden>
       <div id="cab-chat">
@@ -68,5 +73,6 @@
 </main>
 <div id="carregando" hidden><div class="gota-pulsa">💧</div><div id="carregando-texto"></div></div>
 <div id="avisinho" hidden></div>
+<div id="menu-flutuante" hidden></div>
 </body>
 </html>
