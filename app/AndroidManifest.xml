@@ -112,6 +112,44 @@
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:windowSoftInputMode="adjustResize" />
+        <!-- Servidores: abre pelo QR do servidor novo (a câmera do celular lê gota://parear?c=…) -->
+        <activity
+            android:name=".ServidoresActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="gota" android:host="parear" />
+            </intent-filter>
+            <!-- o mesmo link pelo site (só abre direto no app quando o site publicar o assetlinks.json; senão vai ao navegador) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="getgota.com.br" android:path="/parear" />
+            </intent-filter>
+        </activity>
+        <!-- "Este celular é servidor": mantém a Gota acordada para atender os outros aparelhos -->
+        <service
+            android:name=".ServidorService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Servidor pessoal: mantém o assistente do aparelho atendendo os outros aparelhos do usuário" />
+        </service>
+        <receiver
+            android:name=".ServidorService$Inicio"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <activity
             android:name=".AnexoActivity"
             android:exported="true"

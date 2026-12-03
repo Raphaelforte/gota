@@ -84,6 +84,7 @@ public class MainActivity extends Activity {
             return;
         }
         FloatService.garantir(this);
+        ServidorService.garantir(this);   // "Este celular é servidor" volta sozinho se o Android derrubou o serviço
         Sincronia.talvezAutomatico(this, true);   // Conta Gota: sincroniza ao abrir o app (só quando não há conflito)
         Sincronia.redeAoAbrir(this);   // rede de gotas: o cérebro vê e conversa com as gotas dos outros aparelhos
         if (Cerebro.prefs(this).getBoolean("maos_instalar", false) && getPackageManager().canRequestPackageInstalls()) {
@@ -186,7 +187,7 @@ public class MainActivity extends Activity {
         return e;
     }
 
-    private void cabecalho(String sub) {
+    private LinearLayout cabecalho(String sub) {
         LinearLayout topo = new LinearLayout(this);
         topo.setGravity(Gravity.CENTER_VERTICAL);
         GotaView g = new GotaView(this, true);
@@ -198,6 +199,26 @@ public class MainActivity extends Activity {
         t.addView(texto(sub, 14, false, TEXTO_2));
         topo.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         lista.addView(topo);
+        return topo;
+    }
+
+    /** Atalho para os Servidores no topo, com a bolinha verde quando "Este celular é servidor" está ligado. */
+    private View botaoServidores() {
+        LinearLayout b = new LinearLayout(this);
+        b.setOrientation(LinearLayout.VERTICAL);
+        b.setGravity(Gravity.CENTER_HORIZONTAL);
+        b.setBackground(fundo(CARTAO, 16));
+        b.setPadding(dp(12), dp(6), dp(12), dp(6));
+        TextView t = texto("🖥️ Servidores", 13, true, Color.WHITE);
+        t.setPadding(0, 0, 0, 0);
+        b.addView(t);
+        if (ServidorService.ligado(this)) {
+            TextView l = texto("● servidor ligado", 11, false, 0xFF6EE7B7);
+            l.setPadding(0, 0, 0, 0);
+            b.addView(l);
+        }
+        b.setOnClickListener(v -> startActivity(new Intent(this, ServidoresActivity.class)));
+        return b;
     }
 
     // ---------- tela principal ----------
@@ -209,7 +230,7 @@ public class MainActivity extends Activity {
         boolean sobrepor = Settings.canDrawOverlays(this);
         boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
         boolean notif = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
-        cabecalho("Assistentes em forma de gota, por cima de qualquer app.");
+        LinearLayout topo = cabecalho("Assistentes em forma de gota, por cima de qualquer app.");
         android.content.SharedPreferences pf = Cerebro.prefs(this);
 
         if (!pf.getBoolean("bemvindo", false)) { boasVindas(); return; }
@@ -259,6 +280,8 @@ public class MainActivity extends Activity {
                             + "• Toque nela para falar.\n• Arraste para o meio da tela para abrir o chat.\n• Arraste para a outra borda para trocar de lado.")
                     .setPositiveButton("Entendi", null).show();
         }
+
+        topo.addView(botaoServidores());
 
         // ----- abas -----
         HorizontalScrollView rolaAbas = new HorizontalScrollView(this);
@@ -415,6 +438,10 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lpc = new LinearLayout.LayoutParams(-1, -2);
         lpc.topMargin = dp(16);
         corpo.addView(conta, lpc);
+
+        // Servidores: este celular, computadores e VPS da conta
+        corpo.addView(linhaAcao("🖥️ Servidores (este celular, computador, VPS)", ServidorService.ligado(this) ? "● servidor ligado" : "abrir", false,
+                () -> startActivity(new Intent(this, ServidoresActivity.class))));
 
         corpo.addView(titulo("Contas"));
         b.ctas = caixa();

@@ -80,6 +80,9 @@ final class Sincronia {
     }
 
     static String nomeAparelho(Context c) {
+        // nome que a pessoa deu em Servidores › Configurações (senão o ligarRede de cada abertura desfaria a troca)
+        String proprio = prefs(c).getString("nome_proprio", "").trim();
+        if (!proprio.isEmpty()) return proprio;
         try {
             String n = android.provider.Settings.Global.getString(c.getContentResolver(), "device_name");
             if (n != null && !n.trim().isEmpty()) return n.trim();
