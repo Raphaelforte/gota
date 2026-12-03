@@ -1010,7 +1010,8 @@ async function abaNovidades() {
     it('📊 Mensagens ricas', 'Tabelas e diagramas (fluxo, sequência, pizza) com Prévia, Código, Copiar e Expandir.'),
     it('🧵 Tópicos, Biblioteca e Uso', 'Delegue tarefas em paralelo, ache todo arquivo que as gotas criaram e veja o uso de cada plano.'),
     it('🔀 Fluxos', 'Rotinas visuais com etapas entre gotas e etapa de aprovação, com modelos prontos.'),
-    it('🧸 Pelúcias', 'Cada gota pode ter forma (gota, nuvem, seixo, fantasminha, água-viva, polvinho…), cor e roupa próprias.'),
+    it('🧸 Pelúcias e dock', 'Cada gota pode ter forma (gota, nuvem, seixo, fantasminha, água-viva, polvinho…), cor e roupa próprias. A gotinha da tela vira um dock com várias gotas e mini chat.'),
+    it('✉️ E-mail, 👥 CRM e 🧩 Loja', 'Pastas, etiquetas e resposta escrita pela IA; clientes e pagamentos (importa CSV do Mercado Pago e da Hotmart); apps, gotas prontas e habilidades.'),
     el('h3', {}, 'Ajuda rápida'),
     el('p', { class: 'fraco pequeno' }, 'Enter envia, Shift+Enter quebra a linha. Arraste arquivos para a conversa para anexar. Ctrl+K busca uma conversa. Esc fecha as janelas.'),
     el('p', { class: 'fraco pequeno' }, 'Terminal: "gota servidor" mostra o estado deste servidor; "gota servidor parear" mostra um QR para outro aparelho.')];

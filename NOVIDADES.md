@@ -1,5 +1,19 @@
 # Novidades
 
+## Próxima versão (em teste)
+- **🖥️ Servidores:** qualquer aparelho com a Gota vira servidor (celular, computador ou VPS) e todos os seus aparelhos
+  conversam com as gotas de todos eles, com histórico completo. Adicione um servidor lendo o QR com a câmera do
+  celular, colando o código ou com o comando de instalação para VPS. No celular, "Este celular é servidor" mantém a
+  Gota acordada (com aviso fixo e dica de bateria).
+- **Janela nova no computador e na web:** barra de ícones (Gotas, Fluxos, Tópicos, Uso, Biblioteca, E-mail, CRM, Loja),
+  lista de conversas com não lidas e pastas, abas, modelo e esforço por conversa.
+- **📌 Tópicos:** delegue uma tarefa para uma gota e volte depois para a resposta; várias andam ao mesmo tempo.
+- **🔀 Fluxos:** rotinas em etapas (gota faz → você aprova → gota avisa), com modelos prontos.
+- **📊 Uso, 🗂️ Biblioteca, ✉️ E-mail com etiquetas e resposta pela IA, 👥 CRM simples e 🧩 Loja** (apps, gotas prontas,
+  habilidades).
+- **🧸 Gotas de pelúcia:** novas formas (nuvem, fantasma, água-viva, polvo, estrela…) e o dock com várias gotas na borda
+  da tela, com mini chat.
+
 ## 0.5.0 (01/12/2026)
 - **☁️ Conta Gota (opcional):** crie uma conta e use a Gota em mais de um aparelho. Gotas, atalhos, preferências,
   conversas e memória vão para a nuvem **trancados com a sua frase de segurança** (o servidor não consegue abrir) e
