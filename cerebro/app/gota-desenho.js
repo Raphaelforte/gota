@@ -83,6 +83,78 @@ function feltro() {
   return cv;
 }
 
+
+// ---- Pelúcia pré-renderizada (scripts/pelucia/pelucia.py) ----
+// Cada forma vem num mapa neutro: R = sombreamento, G = brilho do pelo, A = cobertura (com os pelinhos soltos).
+// Aqui ele é colorido com uma rampa de tons da cor da gota (sombra funda → c2 → c1 → luz) e guardado em cache.
+// Se a imagem ainda não carregou (ou faltar), o desenho antigo em código entra no lugar.
+const PEL = { cx: 0.5, cy: 0.53, r: 0.30 };
+const pelImgs = new Map();   // 'forma-tam' -> { ok, dados, w, baixo }
+const pelCores = new Map();  // 'forma-tam-c1-c2' -> canvas colorido (LRU simples)
+function pelBase(forma, tam) {
+  const k = forma + '-' + tam;
+  let e = pelImgs.get(k);
+  if (e) return e.ok ? e : null;
+  e = { ok: false };
+  pelImgs.set(k, e);
+  if (typeof Image === 'undefined') return null;
+  const im = new Image();
+  im.onload = () => {
+    try {
+      const cv = document.createElement('canvas'); cv.width = im.width; cv.height = im.height;
+      const c = cv.getContext('2d', { willReadFrequently: true }); c.drawImage(im, 0, 0);
+      e.dados = c.getImageData(0, 0, im.width, im.height); e.w = im.width;
+      // onde termina o corpo embaixo (para a sombra no chão), em múltiplos de R a partir do centro
+      const d = e.dados.data, w = im.width; let fundo = 0;
+      for (let y = w - 1; y > 0 && !fundo; y--) for (let x = Math.floor(w * 0.3); x < w * 0.7; x++) if (d[(y * w + x) * 4 + 3] > 140) { fundo = y; break; }
+      e.baixo = fundo ? (fundo / w - PEL.cy) / PEL.r : 1;
+      e.ok = true;
+    } catch (_) { /* sem permissão de ler pixels: fica no desenho antigo */ }
+  };
+  im.src = new URL(`pelucia/${k}.webp`, import.meta.url).href;
+  return null;
+}
+const _rgb = c => [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255];
+function pelRampa(c1, c2) {
+  const a = _rgb(c1), b = _rgb(c2), mix = (p, q, f) => p.map((v, i) => v + (q[i] - v) * f);
+  const meio = mix(b, a, 0.5);
+  const pts = [[0, [b[0] * 0.30, b[1] * 0.28, b[2] * 0.40]], [0.32, b.map(v => v * 0.78)], [0.6, mix(b, a, 0.4)], [0.86, mix(meio, a, 0.6)], [1, a.map(v => v * 0.9 + 0.1)]];
+  const r = new Float32Array(768);
+  for (let i = 0; i < 256; i++) {
+    const t = i / 255; let j = 1; while (j < pts.length - 1 && t > pts[j][0]) j++;
+    const [t0, p0] = pts[j - 1], [t1, p1] = pts[j]; let u = Math.min(1, Math.max(0, (t - t0) / (t1 - t0))); u = u * u * (3 - 2 * u);
+    for (let k = 0; k < 3; k++) r[i * 3 + k] = p0[k] + (p1[k] - p0[k]) * u;
+  }
+  return r;
+}
+function pelucia(forma, tam, c1, c2) {
+  const base = pelBase(forma, tam);
+  if (!base) return null;
+  c1 &= 0xF8F8F8; c2 &= 0xF8F8F8;   // tons próximos dividem a mesma imagem (as transições de cor não recolorem a cada quadro)
+  const k = `${forma}-${tam}-${c1}-${c2}`;
+  let cv = pelCores.get(k);
+  if (cv) { pelCores.delete(k); pelCores.set(k, cv); return cv; }
+  const w = base.w, src = base.dados.data;
+  cv = document.createElement('canvas'); cv.width = cv.height = w;
+  const c = cv.getContext('2d'), out = c.createImageData(w, w), o = out.data;
+  const ram = pelRampa(c1, c2), a = _rgb(c1), luz = [a[0] * 0.48 + 0.32, a[1] * 0.48 + 0.32, a[2] * 0.48 + 0.32];
+  for (let i = 0; i < src.length; i += 4) {
+    const al = src[i + 3];
+    if (!al) continue;
+    const s3 = src[i] * 3, b = src[i + 1] / 255;
+    o[i] = Math.min(255, (ram[s3] + b * luz[0]) * 255);
+    o[i + 1] = Math.min(255, (ram[s3 + 1] + b * luz[1]) * 255);
+    o[i + 2] = Math.min(255, (ram[s3 + 2] + b * luz[2]) * 255);
+    o[i + 3] = al;
+  }
+  c.putImageData(out, 0, 0);
+  pelCores.set(k, cv);
+  if (pelCores.size > 80) pelCores.delete(pelCores.keys().next().value);
+  return cv;
+}
+/** true quando a pelúcia daquela forma já carregou (senão o desenho em código está valendo). */
+export function peluciaPronta(forma) { return !!pelBase(formaValida(forma), 128); }
+
 const todas = new Set();
 let laco = 0;
 function quadro() {
@@ -123,6 +195,75 @@ export class Gota {
   setCor(cor) { this.base = cores(cor); }
   setRoupa(r) { this.roupa = roupaEfetiva(r); }
   setForma(f) { const n = formaValida(f); if (n !== this.forma) { this.forma = n; this.splat(); } }
+  /** Rosto de pelúcia: olhos de botão (pretinhos e brilhantes, com reflexo), bochechas rosadas e boquinha bordada. */
+  desenharRosto(c, ex, ey, R, esp, abre, est, estaTonta, sono, t, c2) {
+    const escuro = '#1a1426', pequeno = R < 13;
+    const ew = R * (est === OUVINDO || est === PRECISA ? 0.24 : 0.215);
+    const eh = R * (est === OUVINDO || est === PRECISA ? 0.3 : est === PENSANDO ? 0.24 : 0.275);
+    // bochechas (feltro rosado, bem macio)
+    if (!estaTonta) for (const s of [-1, 1]) {
+      const bx = ex + s * esp * 0.86, by = ey + R * 0.25, br = R * (pequeno ? 0.2 : 0.17);
+      const g = c.createRadialGradient(bx, by, 0, bx, by, br);
+      g.addColorStop(0, `rgba(255,110,150,${est === FELIZ ? 0.62 : 0.46})`); g.addColorStop(1, 'rgba(255,110,150,0)');
+      c.fillStyle = g; c.beginPath(); c.arc(bx, by, br, 0, 2 * Math.PI); c.fill();
+    }
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    if (estaTonta) {
+      c.strokeStyle = escuro; c.lineWidth = Math.max(1, R * 0.05);
+      for (const s of [-1, 1]) {
+        const ox = ex + s * esp / 2, rr = ew * 0.75, a0 = ((t * 720 * s) % 360) * Math.PI / 180;
+        c.beginPath(); c.arc(ox, ey, rr, a0, a0 + 1.5 * Math.PI); c.stroke();
+        c.beginPath(); c.arc(ox, ey, rr * 0.4, a0 + Math.PI, a0 + Math.PI + 240 * Math.PI / 180); c.stroke();
+      }
+    } else if (est === FELIZ || abre < 0.5 || sono > 0.7) {
+      // olhinhos fechados: ^ ^ (feliz) ou ‿ ‿ (piscando / dormindo)
+      c.strokeStyle = escuro; c.lineWidth = Math.max(1.1, R * 0.06);
+      for (const s of [-1, 1]) {
+        const ox = ex + s * esp / 2, w = ew * 0.62;
+        c.beginPath();
+        if (est === FELIZ) { c.moveTo(ox - w, ey + eh * 0.12); c.quadraticCurveTo(ox, ey - eh * 0.5, ox + w, ey + eh * 0.12); }
+        else { c.moveTo(ox - w, ey); c.quadraticCurveTo(ox, ey + eh * 0.36, ox + w, ey); }
+        c.stroke();
+      }
+    } else {
+      const ab = Math.max(0.3, 1 - 0.55 * sono);
+      for (const s of [-1, 1]) {
+        const ox = ex + s * esp / 2, rx = ew / 2, ry = eh / 2 * ab;
+        if (!pequeno) {   // sombrinha onde o olho afunda no pelo
+          c.fillStyle = 'rgba(0,0,0,.22)'; c.beginPath(); c.ellipse(ox, ey + ry * 0.18, rx * 1.18, ry * 1.14, 0, 0, 2 * Math.PI); c.fill();
+        }
+        const g = c.createRadialGradient(ox - rx * 0.3, ey - ry * 0.35, 0, ox, ey, Math.max(rx, ry) * 1.1);
+        g.addColorStop(0, '#3b3352'); g.addColorStop(0.55, '#17121f'); g.addColorStop(1, '#0a0810');
+        c.fillStyle = g; c.beginPath(); c.ellipse(ox, ey, rx, ry, 0, 0, 2 * Math.PI); c.fill();
+        if (!pequeno) {   // luz refletida embaixo (bolinha de vidro)
+          c.strokeStyle = rgba(c2, 0.55); c.lineWidth = Math.max(0.8, R * 0.022);
+          c.beginPath(); c.ellipse(ox, ey, rx * 0.78, ry * 0.8, 0, 0.25 * Math.PI, 0.75 * Math.PI); c.stroke();
+        }
+        c.fillStyle = 'rgba(255,255,255,.96)';
+        c.beginPath(); c.ellipse(ox - rx * 0.3, ey - ry * 0.36, rx * 0.36, ry * 0.3, -0.4, 0, 2 * Math.PI); c.fill();
+        if (!pequeno) { c.fillStyle = 'rgba(255,255,255,.75)'; c.beginPath(); c.arc(ox + rx * 0.34, ey + ry * 0.34, rx * 0.15, 0, 2 * Math.PI); c.fill(); }
+      }
+    }
+    // boquinha bordada
+    if (R >= 11 && !estaTonta) {
+      const my = ey + R * 0.25, mw = R * 0.075;
+      c.strokeStyle = escuro; c.lineWidth = Math.max(1, R * 0.04);
+      if (est === FALANDO) {
+        const m = R * (0.04 + 0.1 * Math.abs(Math.sin(t * 9)));
+        c.fillStyle = '#3a1020'; c.beginPath(); c.ellipse(ex, my + m * 0.3, mw * 1.1, m * 0.7 + R * 0.02, 0, 0, 2 * Math.PI); c.fill();
+      } else if (est === FELIZ) {
+        c.fillStyle = '#3a1020'; c.beginPath(); c.moveTo(ex - mw * 1.4, my - R * 0.01); c.quadraticCurveTo(ex, my + R * 0.16, ex + mw * 1.4, my - R * 0.01); c.closePath(); c.fill();
+        c.fillStyle = '#ff7a9a'; c.beginPath(); c.ellipse(ex, my + R * 0.05, mw * 0.7, R * 0.025, 0, 0, 2 * Math.PI); c.fill();
+      } else if (est === PRECISA || est === OUVINDO) {
+        c.fillStyle = '#3a1020'; c.beginPath(); c.ellipse(ex, my + R * 0.02, mw * 0.55, R * 0.045, 0, 0, 2 * Math.PI); c.fill();
+      } else {   // "w" de bichinho
+        c.beginPath(); c.moveTo(ex - mw * 1.25, my - R * 0.012);
+        c.quadraticCurveTo(ex - mw * 0.62, my + R * 0.06, ex, my); c.quadraticCurveTo(ex + mw * 0.62, my + R * 0.06, ex + mw * 1.25, my - R * 0.012);
+        c.stroke();
+      }
+    }
+  }
+
   /** Anel de notificação: n > 0 = anel com o número de mensagens não lidas; 0 = sem anel. */
   setAnel(n) { this.anel = Math.max(0, Math.floor(Number(n) || 0)); }
   setNovidade(n) { this.novidade = !!n; }
@@ -167,8 +308,9 @@ export class Gota {
     let achata = 1 - 0.38 * enc;
     if (!Number.isNaN(this.parede)) achata = Math.max(achata, (this.parede + 0.16 * R) / R);
     let cy = H * (mini ? 0.55 : 0.56);
-    if (mini && (fm === 'agua-viva')) cy -= R * 0.12;   // os tentáculos precisam de espaço embaixo
-    const livre = 1 - enc * 0.7;
+    if (mini && (fm === 'agua-viva' || fm === 'fantasma')) cy -= R * 0.12;   // tentáculos/barra precisam de espaço embaixo
+    else if (mini && fm === 'polvo') cy -= R * 0.07;
+    const cy0 = cy, livre = 1 - enc * 0.7;
     cy += Math.sin(t * (est === PENSANDO ? 4.5 : est === PRECISA ? 7 : 1.8 - this.sono * 0.9)) * R * (est === PENSANDO ? 0.035 : est === PRECISA ? 0.05 : 0.06) * livre;
     const estaTonta = agora < this.tontaAte;
 
@@ -201,6 +343,34 @@ export class Gota {
     const pts = [];
     const forma = contorno(1, pts);
 
+    // pelúcia pré-renderizada (quando a imagem já carregou); senão, o desenho em código
+    const tamPx = R * (window.devicePixelRatio || 1), tamSpr = tamPx > 70 ? 512 : tamPx > 34 ? 256 : 128;
+    const spr = pelucia(fm, tamSpr, c1, c2);
+    if (spr) {
+      const base = pelImgs.get(fm + '-' + tamSpr);
+      // sombra macia no chão (fica parada enquanto o corpo flutua)
+      const chao = cy0 + R * Math.min(1.25, base.baixo || 1) * (mini ? 0.96 : 1.0);
+      const sw = R * (mini ? 0.95 : 1.05) * (1 - 0.3 * enc), sh2 = R * (mini ? 0.2 : 0.24);
+      const sg = c.createRadialGradient(cx, chao, 0, cx, chao, sw);
+      sg.addColorStop(0, `rgba(0,0,0,${mini ? 0.5 : 0.6})`); sg.addColorStop(0.5, 'rgba(0,0,0,.28)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
+      c.save(); c.translate(cx, chao); c.scale(1, sh2 / sw); c.translate(-cx, -chao);
+      c.fillStyle = sg; c.beginPath(); c.arc(cx, chao, sw, 0, 2 * Math.PI); c.fill(); c.restore();
+      // brilho colorido em volta (só o grande)
+      if (!mini) {
+        const gl = c.createRadialGradient(cx, cy, R * 0.6, cx, cy, R * 1.7);
+        gl.addColorStop(0, rgba(c2, 0.22)); gl.addColorStop(1, rgba(c2, 0));
+        c.fillStyle = gl; c.fillRect(cx - R * 2, cy - R * 2, R * 4, R * 4);
+      }
+      const esc = R / (PEL.r * spr.width);
+      const meia = 1 - (1 - achata) / 2;
+      c.save();
+      c.translate(cx - lado * R * (1 - achata) * 0.5, cy);
+      c.rotate(rot);
+      c.scale(esc * sx * meia, esc * sy);
+      c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high';
+      c.drawImage(spr, -PEL.cx * spr.width, -PEL.cy * spr.width);
+      c.restore();
+    } else {
     // água-viva: tentáculos de feltro balançando atrás do corpo
     if (fm === 'agua-viva') {
       c.save(); c.lineCap = 'round'; c.lineWidth = R * 0.1;
@@ -225,6 +395,8 @@ export class Gota {
     c.fill(forma);
     c.restore();
 
+    }
+
     // anel de "pensando" (girando), de "ouvindo" (pulsando) e de "precisa de você"
     c.lineCap = 'round';
     if (!mini && est === PENSANDO) {
@@ -246,6 +418,7 @@ export class Gota {
       c.strokeStyle = `rgba(253,186,116,${0.9 * (1 - f)})`; c.beginPath(); c.arc(cx, cy, R * (mini ? 1.04 + 0.22 * f : 1.05 + 0.5 * f), 0, 2 * Math.PI); c.stroke();
     }
 
+    if (!spr) {
     // feltro: volume macio (luz em cima, sombra na beirada), textura de fibras, brilho fosco e a costura
     c.save();
     c.clip(forma);
@@ -287,6 +460,8 @@ export class Gota {
       c.lineWidth = Math.max(0.6, R * 0.04); c.strokeStyle = 'rgba(255,255,255,.18)'; c.stroke(forma);
     }
 
+    }
+
     // olhar: passeia; encaixada, espia para dentro; pensando, olha para cima
     if (agora > this.proxOlhar) {
       this.alvoX = (Math.random() * 2 - 1) * 0.8; this.alvoY = (Math.random() * 2 - 1) * 0.5;
@@ -302,36 +477,10 @@ export class Gota {
     const abre = agora < this.piscarAte ? 0.12 : 1;
 
     const ex = cx - lado * enc * R * 0.42 + this.gx * R * 0.16;
-    const ey = cy + R * (fm === 'agua-viva' ? -0.08 : 0.02) + this.gy * R * 0.12;
-    const esp = R * 0.36;
+    const ey = cy + R * (fm === 'agua-viva' ? -0.06 : fm === 'gota' ? 0.08 : 0.02) + this.gy * R * 0.12;
+    const esp = R * 0.5;
     const sonoAgora = est === PARADO ? this.sono : this.sono * 0.3;
-    const ew = R * (est === OUVINDO || est === PRECISA ? 0.21 : 0.17);
-    const eh = R * (est === OUVINDO || est === PRECISA ? 0.36 : est === PENSANDO ? 0.24 : 0.30) * abre * (1 - 0.6 * sonoAgora);
-    c.fillStyle = '#fff'; c.strokeStyle = '#fff';
-    if (estaTonta) {
-      c.lineWidth = R * 0.06;
-      for (const s of [-1, 1]) {
-        const ox = ex + s * esp / 2, rr = ew * 0.95, a0 = ((t * 720 * s) % 360) * Math.PI / 180;
-        c.beginPath(); c.arc(ox, ey, rr, a0, a0 + 1.5 * Math.PI); c.stroke();
-        c.beginPath(); c.arc(ox, ey, rr * 0.45, a0 + Math.PI, a0 + Math.PI + 240 * Math.PI / 180); c.stroke();
-      }
-    } else if (est === FELIZ) {
-      c.lineWidth = R * 0.09;
-      for (const s of [-1, 1]) {
-        const ox = ex + s * esp / 2, rx = ew * 0.9, top = ey - eh * 0.25, bot = ey + eh * 0.55;
-        c.beginPath(); c.ellipse(ox, (top + bot) / 2, rx, (bot - top) / 2, 0, 200 * Math.PI / 180, 340 * Math.PI / 180); c.stroke();
-      }
-    } else {
-      for (const s of [-1, 1]) {
-        const ox = ex + s * esp / 2;
-        c.beginPath(); c.roundRect(ox - ew / 2, ey - eh / 2, ew, Math.max(eh, 0.5), ew / 2); c.fill();
-      }
-    }
-    if (est === FALANDO) {
-      const m = R * (0.05 + 0.12 * Math.abs(Math.sin(t * 9)));
-      c.fillStyle = 'rgba(255,255,255,.86)';
-      c.beginPath(); c.roundRect(ex - R * 0.1, ey + R * 0.27 - m / 2, R * 0.2, m, R * 0.1); c.fill();
-    }
+    this.desenharRosto(c, ex, ey, R, esp, abre, est, estaTonta, sonoAgora, t, c2);
 
     this.desenharRoupa(c, ex, ey, R, esp, t);
 

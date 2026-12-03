@@ -98,6 +98,8 @@ public class GotaView extends View {
     private final float[] pts = new float[2 * 91];
     private final float[][] pelos = new float[90][];   // posição no contorno, tamanho, inclinação, claro (1) ou escuro (0)
     private final Paint textoAnel = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint sprPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    private final Path boca = new Path();
 
     /** Forma do bonequinho (gota, nuvem, seixo, fantasma, agua-viva, polvo, circulo, estrela). */
     void setForma(String f) { String n = formaValida(f); if (!n.equals(forma)) { forma = n; splat(); invalidate(); } }
@@ -128,6 +130,20 @@ public class GotaView extends View {
         v.setCor(Gota.cores(g.cor));
         v.setRoupa(g.roupaEfetiva());
         v.c1 = v.base[0]; v.c2 = v.base[1];
+        v.measure(MeasureSpec.makeMeasureSpec(px, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(px, MeasureSpec.EXACTLY));
+        v.layout(0, 0, px, px);
+        android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888);
+        v.draw(new Canvas(b));
+        return b;
+    }
+    /** Retrato parado de uma cor/forma/roupa (testes e prévias). */
+    static android.graphics.Bitmap retrato(Context c, String cor, String forma, String roupa, int px, int estado) {
+        GotaView v = new GotaView(c, true);
+        v.setForma(forma);
+        v.setCor(Gota.cores(cor));
+        v.setRoupa(roupa);
+        v.c1 = v.base[0]; v.c2 = v.base[1];
+        v.estado = estado; v.felizAte = Long.MAX_VALUE; v.proxPiscar = Long.MAX_VALUE;
         v.measure(MeasureSpec.makeMeasureSpec(px, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(px, MeasureSpec.EXACTLY));
         v.layout(0, 0, px, px);
         android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(px, px, android.graphics.Bitmap.Config.ARGB_8888);
@@ -215,8 +231,9 @@ public class GotaView extends View {
         double achata = 1 - 0.38 * encaixe;
         if (!Float.isNaN(parede)) achata = Math.max(achata, (parede + 0.16f * R) / R);   // estica até a borda (gelatina)
         float cy = H * (mini ? 0.55f : 0.56f);
-        if (mini && forma.equals("agua-viva")) cy -= R * 0.12f;   // os tentáculos precisam de espaço embaixo
-        float livre = 1f - encaixe * 0.7f;
+        if (mini && (forma.equals("agua-viva") || forma.equals("fantasma"))) cy -= R * 0.12f;   // tentáculos/barra precisam de espaço embaixo
+        else if (mini && forma.equals("polvo")) cy -= R * 0.07f;   // os tentáculos precisam de espaço embaixo
+        float cy0 = cy, livre = 1f - encaixe * 0.7f;
         cy += (float) Math.sin(t * (est == PENSANDO ? 4.5 : est == PRECISA ? 7 : 1.8 - sono * 0.9)) * R * (est == PENSANDO ? 0.035f : est == PRECISA ? 0.05f : 0.06f) * livre;
         boolean estaTonta = agora < tontaAte;
 
@@ -253,33 +270,60 @@ public class GotaView extends View {
         costura.close();
         Path forma = contorno;
 
-        // água-viva: tentáculos de feltro balançando atrás do corpo
-        if (fm.equals("agua-viva")) {
-            p.setShader(null);
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeCap(Paint.Cap.ROUND);
-            p.setStrokeJoin(Paint.Join.ROUND);
-            p.setStrokeWidth(R * 0.1f);
-            float comp = R * (mini ? 0.62f : 0.78f);
-            for (int k = 0; k < 5; k++) {
-                float x0 = (float) (cx + (k - 2) * R * 0.3f * achata), y0 = cy + R * 0.45f;
-                int cc = k % 2 == 1 ? c1 : c2;
-                p.setColor(Color.argb(217, Color.red(cc), Color.green(cc), Color.blue(cc)));
-                tentaculo.reset();
-                tentaculo.moveTo(x0, y0);
-                for (int j = 1; j <= 6; j++) tentaculo.lineTo(x0 + (float) Math.sin(t * 2.6 + k * 1.3 + j * 0.9) * R * 0.07f * j / 3f, y0 + comp * j / 6f);
-                c.drawPath(tentaculo, p);
+        // pelúcia pré-renderizada (assets/pelucia); se faltar, o desenho em código
+        int tamSpr = Pelucia.tamanho(R);
+        Bitmap spr = Pelucia.colorida(getContext(), fm, tamSpr, c1, c2);
+        if (spr != null) {
+            // sombra macia no chão (fica parada enquanto o corpo flutua)
+            float chao = cy0 + R * Math.min(1.25f, Pelucia.baixo(getContext(), fm, tamSpr)) * (mini ? 0.96f : 1f);
+            float sw = R * (mini ? 0.95f : 1.05f) * (1 - 0.3f * encaixe), sh2 = R * (mini ? 0.2f : 0.24f);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Color.BLACK);
+            p.setShader(new RadialGradient(cx, chao, sw, new int[]{Color.argb(mini ? 128 : 153, 0, 0, 0), Color.argb(71, 0, 0, 0), 0}, new float[]{0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+            c.save(); c.scale(1, sh2 / sw, cx, chao); c.drawCircle(cx, chao, sw, p); c.restore();
+            if (!mini) {   // brilho colorido em volta
+                p.setShader(new RadialGradient(cx, cy, R * 1.7f, new int[]{Color.argb(56, Color.red(c2), Color.green(c2), Color.blue(c2)), Color.argb(56, Color.red(c2), Color.green(c2), Color.blue(c2)), Color.argb(0, Color.red(c2), Color.green(c2), Color.blue(c2))}, new float[]{0f, 0.35f, 1f}, Shader.TileMode.CLAMP));
+                c.drawRect(cx - R * 2, cy - R * 2, cx + R * 2, cy + R * 2, p);
             }
-        }
+            p.setShader(null);
+            float escS = R / (Pelucia.RAIO * spr.getWidth()), meia = (float) (1 - (1 - achata) / 2);
+            c.save();
+            c.translate(cx - lado * R * (float) (1 - achata) * 0.5f, cy);
+            c.rotate((float) Math.toDegrees(rot));
+            c.scale(escS * sx * meia, escS * sy);
+            sprPaint.setAlpha(255);
+            c.drawBitmap(spr, -Pelucia.CX * spr.getWidth(), -Pelucia.CY * spr.getWidth(), sprPaint);
+            c.restore();
+        } else {
+            // água-viva: tentáculos de feltro balançando atrás do corpo
+            if (fm.equals("agua-viva")) {
+                p.setShader(null);
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeCap(Paint.Cap.ROUND);
+                p.setStrokeJoin(Paint.Join.ROUND);
+                p.setStrokeWidth(R * 0.1f);
+                float comp = R * (mini ? 0.62f : 0.78f);
+                for (int k = 0; k < 5; k++) {
+                    float x0 = (float) (cx + (k - 2) * R * 0.3f * achata), y0 = cy + R * 0.45f;
+                    int cc = k % 2 == 1 ? c1 : c2;
+                    p.setColor(Color.argb(217, Color.red(cc), Color.green(cc), Color.blue(cc)));
+                    tentaculo.reset();
+                    tentaculo.moveTo(x0, y0);
+                    for (int j = 1; j <= 6; j++) tentaculo.lineTo(x0 + (float) Math.sin(t * 2.6 + k * 1.3 + j * 0.9) * R * 0.07f * j / 3f, y0 + comp * j / 6f);
+                    c.drawPath(tentaculo, p);
+                }
+            }
 
-        // brilho/sombra colorida em volta (no retratinho, só uma beirada macia)
-        corpo.setShader(null);
-        corpo.setStyle(Paint.Style.FILL);
-        if (!mini) corpo.setShadowLayer(R * 0.38f, 0, R * 0.14f, Color.argb(110, Color.red(c2), Color.green(c2), Color.blue(c2)));
-        else corpo.setShadowLayer(Math.max(1f, R * 0.1f), 0, 0, Color.argb(128, Color.red(c2), Color.green(c2), Color.blue(c2)));
-        corpo.setShader(new LinearGradient(cx - R, cy - R * 1.2f, cx + R * 0.8f, cy + R, c1, c2, Shader.TileMode.CLAMP));
-        c.drawPath(forma, corpo);
-        corpo.clearShadowLayer();
+            // brilho/sombra colorida em volta (no retratinho, só uma beirada macia)
+            corpo.setShader(null);
+            corpo.setStyle(Paint.Style.FILL);
+            if (!mini) corpo.setShadowLayer(R * 0.38f, 0, R * 0.14f, Color.argb(110, Color.red(c2), Color.green(c2), Color.blue(c2)));
+            else corpo.setShadowLayer(Math.max(1f, R * 0.1f), 0, 0, Color.argb(128, Color.red(c2), Color.green(c2), Color.blue(c2)));
+            corpo.setShader(new LinearGradient(cx - R, cy - R * 1.2f, cx + R * 0.8f, cy + R, c1, c2, Shader.TileMode.CLAMP));
+            c.drawPath(forma, corpo);
+            corpo.clearShadowLayer();
+
+        }
 
         // anel de "pensando" (girando) e de "ouvindo" (pulsando)
         if (!mini && est == PENSANDO) {
@@ -312,6 +356,8 @@ public class GotaView extends View {
             c.drawCircle(cx, cy, R * (mini ? 1.04f + 0.22f * f : 1.05f + 0.5f * f), p);
         }
 
+        float dens = getResources().getDisplayMetrics().density;
+        if (spr == null) {
         // feltro: volume macio (luz em cima, sombra na beirada), textura de fibras, brilho fosco e a costura
         int esc = GotaViewMistura.escurecer(c2);
         c.save();
@@ -324,7 +370,6 @@ public class GotaView extends View {
                         Color.argb(107, Color.red(esc), Color.green(esc), Color.blue(esc))}, new float[]{0f, 0.345f, 1f}, Shader.TileMode.CLAMP));
         c.drawRect(cx - R * 2, cy - R * 2, cx + R * 2, cy + R * 2, p);
         if (texturaFeltro == null) texturaFeltro = new BitmapShader(feltro(), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
-        float dens = getResources().getDisplayMetrics().density;
         float escala = Math.max(0.6f, Math.min(1.6f, R / (30f * dens))) * dens;
         matrizFeltro.setScale(escala, escala);
         texturaFeltro.setLocalMatrix(matrizFeltro);
@@ -366,6 +411,8 @@ public class GotaView extends View {
             c.drawPath(forma, p);
         }
 
+        }
+
         // olhar: passeia; encaixada, espia para dentro; pensando, olha para cima
         if (agora > proxOlhar) {
             alvoX = (rnd.nextFloat() * 2 - 1) * 0.8f;
@@ -383,47 +430,10 @@ public class GotaView extends View {
         float abre = agora < piscarAte ? 0.12f : 1f;
 
         float ex = cx - lado * encaixe * R * 0.42f + gx * R * 0.16f;
-        float ey = cy + R * (fm.equals("agua-viva") ? -0.08f : 0.02f) + gy * R * 0.12f;
-        float esp = R * 0.36f;
+        float ey = cy + R * (fm.equals("agua-viva") ? -0.06f : fm.equals("gota") ? 0.08f : 0.02f) + gy * R * 0.12f;
+        float esp = R * 0.5f;
         float sonoAgora = (est == PARADO) ? sono : sono * 0.3f;
-        float ew = R * (est == OUVINDO || est == PRECISA ? 0.21f : 0.17f),
-              eh = R * (est == OUVINDO || est == PRECISA ? 0.36f : est == PENSANDO ? 0.24f : 0.30f) * abre * (1 - 0.6f * sonoAgora);
-        p.setStyle(Paint.Style.FILL);
-        p.setColor(Color.WHITE);
-        if (estaTonta) {
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeCap(Paint.Cap.ROUND);
-            p.setStrokeWidth(R * 0.06f);
-            for (int s = -1; s <= 1; s += 2) {
-                float ox = ex + s * esp / 2, rr = ew * 0.95f;
-                r.set(ox - rr, ey - rr, ox + rr, ey + rr);
-                c.drawArc(r, (t * 720 * s) % 360, 270, false, p);
-                r.set(ox - rr * 0.45f, ey - rr * 0.45f, ox + rr * 0.45f, ey + rr * 0.45f);
-                c.drawArc(r, (t * 720 * s + 180) % 360, 240, false, p);
-            }
-        } else if (est == FELIZ) {
-            p.setStyle(Paint.Style.STROKE);
-            p.setStrokeCap(Paint.Cap.ROUND);
-            p.setStrokeWidth(R * 0.09f);
-            for (int s = -1; s <= 1; s += 2) {
-                r.set(ex + s * esp / 2 - ew * 0.9f, ey - eh * 0.25f, ex + s * esp / 2 + ew * 0.9f, ey + eh * 0.55f);
-                c.drawArc(r, 200, 140, false, p);
-            }
-        } else {
-            for (int s = -1; s <= 1; s += 2) {
-                float ox = ex + s * esp / 2;
-                r.set(ox - ew / 2, ey - eh / 2, ox + ew / 2, ey + eh / 2);
-                c.drawRoundRect(r, ew / 2, ew / 2, p);
-            }
-        }
-        // boquinha falando
-        if (est == FALANDO) {
-            float m = R * (0.05f + 0.12f * (float) Math.abs(Math.sin(t * 9)));
-            p.setStyle(Paint.Style.FILL);
-            p.setColor(Color.argb(220, 255, 255, 255));
-            r.set(ex - R * 0.1f, ey + R * 0.27f - m / 2, ex + R * 0.1f, ey + R * 0.27f + m / 2);
-            c.drawRoundRect(r, R * 0.1f, R * 0.1f, p);
-        }
+        desenharRosto(c, ex, ey, R, esp, abre, est, estaTonta, sonoAgora, t, dens);
 
         desenharRoupa(c, ex, ey, R, esp, t);
 
@@ -611,4 +621,109 @@ public class GotaView extends View {
         }
         p.setShader(null);
     }
+
+    private static final int ESCURO = 0xFF1A1426;
+
+    /** Rosto de pelúcia: olhos de botão (pretinhos e brilhantes, com reflexo), bochechas rosadas e boquinha bordada. */
+    private void desenharRosto(Canvas c, float ex, float ey, float R, float esp, float abre, int est, boolean tonta, float sono, float t, float dens) {
+        boolean pequeno = R < 13 * dens;
+        float ew = R * (est == OUVINDO || est == PRECISA ? 0.24f : 0.215f);
+        float eh = R * (est == OUVINDO || est == PRECISA ? 0.30f : est == PENSANDO ? 0.24f : 0.275f);
+        p.setStyle(Paint.Style.FILL);
+        if (!tonta) for (int s = -1; s <= 1; s += 2) {   // bochechas
+            float bx = ex + s * esp * 0.86f, by = ey + R * 0.25f, br = R * (pequeno ? 0.2f : 0.17f);
+            p.setColor(Color.BLACK);   // o alfa da tinta multiplica o gradiente
+            p.setShader(new RadialGradient(bx, by, br, Color.argb(est == FELIZ ? 158 : 117, 255, 110, 150), Color.argb(0, 255, 110, 150), Shader.TileMode.CLAMP));
+            c.drawCircle(bx, by, br, p);
+        }
+        p.setShader(null);
+        p.setStrokeCap(Paint.Cap.ROUND);
+        p.setStrokeJoin(Paint.Join.ROUND);
+        if (tonta) {
+            p.setStyle(Paint.Style.STROKE);
+            p.setColor(ESCURO);
+            p.setStrokeWidth(Math.max(1f, R * 0.05f));
+            for (int s = -1; s <= 1; s += 2) {
+                float ox = ex + s * esp / 2, rr = ew * 0.75f;
+                r.set(ox - rr, ey - rr, ox + rr, ey + rr);
+                c.drawArc(r, (t * 720 * s) % 360, 270, false, p);
+                r.set(ox - rr * 0.4f, ey - rr * 0.4f, ox + rr * 0.4f, ey + rr * 0.4f);
+                c.drawArc(r, (t * 720 * s + 180) % 360, 240, false, p);
+            }
+        } else if (est == FELIZ || abre < 0.5f || sono > 0.7f) {   // ^ ^ (feliz) ou ‿ ‿ (piscando / dormindo)
+            p.setStyle(Paint.Style.STROKE);
+            p.setColor(ESCURO);
+            p.setStrokeWidth(Math.max(1.1f, R * 0.06f));
+            for (int s = -1; s <= 1; s += 2) {
+                float ox = ex + s * esp / 2, w = ew * 0.62f;
+                boca.reset();
+                if (est == FELIZ) { boca.moveTo(ox - w, ey + eh * 0.12f); boca.quadTo(ox, ey - eh * 0.5f, ox + w, ey + eh * 0.12f); }
+                else { boca.moveTo(ox - w, ey); boca.quadTo(ox, ey + eh * 0.36f, ox + w, ey); }
+                c.drawPath(boca, p);
+            }
+        } else {
+            float ab = Math.max(0.3f, 1 - 0.55f * sono);
+            for (int s = -1; s <= 1; s += 2) {
+                float ox = ex + s * esp / 2, rx = ew / 2, ry = eh / 2 * ab;
+                p.setStyle(Paint.Style.FILL);
+                if (!pequeno) {   // sombrinha onde o olho afunda no pelo
+                    p.setColor(Color.argb(56, 0, 0, 0));
+                    r.set(ox - rx * 1.18f, ey + ry * 0.18f - ry * 1.14f, ox + rx * 1.18f, ey + ry * 0.18f + ry * 1.14f);
+                    c.drawOval(r, p);
+                }
+                p.setColor(Color.BLACK);
+                p.setShader(new RadialGradient(ox - rx * 0.3f, ey - ry * 0.35f, Math.max(rx, ry) * 1.1f, new int[]{0xFF3B3352, 0xFF17121F, 0xFF0A0810}, new float[]{0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+                r.set(ox - rx, ey - ry, ox + rx, ey + ry);
+                c.drawOval(r, p);
+                p.setShader(null);
+                if (!pequeno) {   // luz refletida embaixo (bolinha de vidro)
+                    p.setStyle(Paint.Style.STROKE);
+                    p.setStrokeWidth(Math.max(0.8f, R * 0.022f));
+                    p.setColor(Color.argb(140, Color.red(c2), Color.green(c2), Color.blue(c2)));
+                    r.set(ox - rx * 0.78f, ey - ry * 0.8f, ox + rx * 0.78f, ey + ry * 0.8f);
+                    c.drawArc(r, 45, 90, false, p);
+                    p.setStyle(Paint.Style.FILL);
+                }
+                p.setColor(Color.argb(245, 255, 255, 255));
+                c.save();
+                c.rotate(-23, ox - rx * 0.3f, ey - ry * 0.36f);
+                r.set(ox - rx * 0.3f - rx * 0.36f, ey - ry * 0.36f - ry * 0.3f, ox - rx * 0.3f + rx * 0.36f, ey - ry * 0.36f + ry * 0.3f);
+                c.drawOval(r, p);
+                c.restore();
+                if (!pequeno) { p.setColor(Color.argb(190, 255, 255, 255)); c.drawCircle(ox + rx * 0.34f, ey + ry * 0.34f, rx * 0.15f, p); }
+            }
+        }
+        if (R >= 11 * dens && !tonta) {   // boquinha bordada
+            float my = ey + R * 0.25f, mw = R * 0.075f;
+            p.setStyle(Paint.Style.FILL);
+            if (est == FALANDO) {
+                float m = R * (0.04f + 0.1f * (float) Math.abs(Math.sin(t * 9)));
+                p.setColor(0xFF3A1020);
+                r.set(ex - mw * 1.1f, my + m * 0.3f - (m * 0.7f + R * 0.02f), ex + mw * 1.1f, my + m * 0.3f + (m * 0.7f + R * 0.02f));
+                c.drawOval(r, p);
+            } else if (est == FELIZ) {
+                p.setColor(0xFF3A1020);
+                boca.reset(); boca.moveTo(ex - mw * 1.4f, my - R * 0.01f); boca.quadTo(ex, my + R * 0.16f, ex + mw * 1.4f, my - R * 0.01f); boca.close();
+                c.drawPath(boca, p);
+                p.setColor(0xFFFF7A9A);
+                r.set(ex - mw * 0.7f, my + R * 0.025f, ex + mw * 0.7f, my + R * 0.075f);
+                c.drawOval(r, p);
+            } else if (est == PRECISA || est == OUVINDO) {
+                p.setColor(0xFF3A1020);
+                r.set(ex - mw * 0.55f, my + R * 0.02f - R * 0.045f, ex + mw * 0.55f, my + R * 0.02f + R * 0.045f);
+                c.drawOval(r, p);
+            } else {   // "w" de bichinho
+                p.setStyle(Paint.Style.STROKE);
+                p.setColor(ESCURO);
+                p.setStrokeWidth(Math.max(1f, R * 0.04f));
+                boca.reset();
+                boca.moveTo(ex - mw * 1.25f, my - R * 0.012f);
+                boca.quadTo(ex - mw * 0.62f, my + R * 0.06f, ex, my);
+                boca.quadTo(ex + mw * 0.62f, my + R * 0.06f, ex + mw * 1.25f, my - R * 0.012f);
+                c.drawPath(boca, p);
+            }
+        }
+        p.setStyle(Paint.Style.FILL);
+    }
+
 }

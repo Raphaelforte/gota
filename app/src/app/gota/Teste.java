@@ -48,6 +48,26 @@ public class Teste extends BroadcastReceiver {
                 } else if (acao.equals("complemento")) {
                     Complemento.instalar(c, new File(c.getCacheDir(), "maos.apk"));
                     s.append("instalação do complemento pedida\n");
+                } else if (acao.equals("pelucia")) {   // folha com todas as formas/cores em alguns tamanhos -> cache/pelucia.png
+                    String[] cs = {"azul", "roxo", "laranja", "verde", "rosa", "amarelo", "vermelho", "grafite"};
+                    int[] tams = {i.getIntExtra("px", 300), 160, 110, 64};
+                    int larg = 0, alt = 0;
+                    for (int t : tams) { larg = Math.max(larg, t * 8); alt += t; }
+                    android.graphics.Bitmap folha = android.graphics.Bitmap.createBitmap(larg, alt, android.graphics.Bitmap.Config.ARGB_8888);
+                    android.graphics.Canvas cv = new android.graphics.Canvas(folha);
+                    cv.drawColor(0xFF18181B);
+                    int y = 0;
+                    for (int t : tams) {
+                        for (int k = 0; k < 8; k++) {
+                            int est = t == tams[0] ? new int[]{0, 0, 4, 2, 5, 3, 0, 0}[k] : 0;
+                            cv.drawBitmap(GotaView.retrato(c, cs[k], GotaView.FORMAS[k], "nenhuma", t, est), k * t, y, null);
+                        }
+                        y += t;
+                    }
+                    try (java.io.FileOutputStream o = new java.io.FileOutputStream(new File(c.getCacheDir(), "pelucia.png"))) {
+                        folha.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, o);
+                    }
+                    s.append("pelucia.png ").append(larg).append('x').append(alt).append('\n');
                 } else if (acao.equals("estado")) {
                     s.append("pronto=").append(Linux.pronto(c)).append(" cerebro=").append(Linux.cerebroVivo())
                      .append(" versaoCerebro=").append(Atualizador.versaoInstalada(c)).append('\n');

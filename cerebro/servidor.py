@@ -4297,6 +4297,8 @@ def rota_servidores(p, d):
 ARQ_APP = {'index.html': 'text/html; charset=utf-8', 'app.js': 'text/javascript; charset=utf-8',
            'estilo.css': 'text/css; charset=utf-8', 'gota.svg': 'image/svg+xml', 'gota-desenho.js': 'text/javascript; charset=utf-8', 'rico.js': 'text/javascript; charset=utf-8', 'telas.js': 'text/javascript; charset=utf-8',
            'gotinha.html': 'text/html; charset=utf-8', 'gotinha.js': 'text/javascript; charset=utf-8', 'gotinha.css': 'text/css; charset=utf-8'}
+ARQ_APP.update({f'pelucia/{f}-{t}.webp': 'image/webp' for f in ('gota', 'nuvem', 'seixo', 'fantasma', 'agua-viva', 'polvo', 'circulo', 'estrela')
+                for t in (128, 256, 512)})   # pelúcias pré-renderizadas (scripts/pelucia/pelucia.py)
 CSP_APP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
@@ -4326,7 +4328,7 @@ class H(BaseHTTPRequestHandler):
                 b = open(f'{APP_WEB}/{nome}', 'rb').read()
                 self.send_response(200); self.send_header('Content-Type', ARQ_APP[nome])
                 self.send_header('Content-Security-Policy', CSP_APP); self.send_header('X-Content-Type-Options', 'nosniff')
-                self.send_header('Referrer-Policy', 'no-referrer'); self.send_header('Cache-Control', 'no-cache')
+                self.send_header('Referrer-Policy', 'no-referrer'); self.send_header('Cache-Control', 'max-age=86400' if nome.endswith('.webp') else 'no-cache')
                 self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
                 return
         if self.path == '/rede' and (self._ok() or self._ok_hook()):

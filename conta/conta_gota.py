@@ -45,6 +45,8 @@ WEB_ARQUIVOS = {'index.html': 'text/html; charset=utf-8', 'app.js': 'text/javasc
                 'cripto.js': 'text/javascript; charset=utf-8', 'estilo.css': 'text/css; charset=utf-8',
                 'rico.js': 'text/javascript; charset=utf-8', 'gota-desenho.js': 'text/javascript; charset=utf-8',
                 'telas.js': 'text/javascript; charset=utf-8'}   # cópias de cerebro/app
+WEB_ARQUIVOS.update({f'pelucia/{f}-{t}.webp': 'image/webp' for f in ('gota', 'nuvem', 'seixo', 'fantasma', 'agua-viva', 'polvo', 'circulo', 'estrela')
+                     for t in (128, 256, 512)})   # pelúcias pré-renderizadas (scripts/pelucia)
 WEB_CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; "
            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 _trava = threading.Lock()
