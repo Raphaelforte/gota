@@ -118,7 +118,10 @@ const _rgb = c => [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 
 function pelRampa(c1, c2) {
   const a = _rgb(c1), b = _rgb(c2), mix = (p, q, f) => p.map((v, i) => v + (q[i] - v) * f);
   const meio = mix(b, a, 0.5);
-  const pts = [[0, [b[0] * 0.30, b[1] * 0.28, b[2] * 0.40]], [0.32, b.map(v => v * 0.78)], [0.6, mix(b, a, 0.4)], [0.86, mix(meio, a, 0.6)], [1, a.map(v => v * 0.9 + 0.1)]];
+  // sombra funda ainda colorida, corpo saturado (c2 puxado para c1) e pontas claras: mais vivo em 40 px, sem lavar no grande
+  const sat = (p, f) => { const m = (p[0] + p[1] + p[2]) / 3; return p.map(v => Math.min(1, Math.max(0, m + (v - m) * f))); };
+  const pts = [[0, sat([b[0] * 0.40, b[1] * 0.38, b[2] * 0.50], 1.15)], [0.30, sat(mix(b, a, 0.10).map(v => v * 0.9), 1.18)], [0.58, sat(mix(b, a, 0.40), 1.12)],
+    [0.85, sat(mix(meio, a, 0.62), 1.06)], [1, a.map(v => v * 0.9 + 0.1)]];
   const r = new Float32Array(768);
   for (let i = 0; i < 256; i++) {
     const t = i / 255; let j = 1; while (j < pts.length - 1 && t > pts[j][0]) j++;

@@ -58,18 +58,29 @@ final class Pelucia {
 
     private static float[] rgb(int c) { return new float[]{((c >> 16) & 255) / 255f, ((c >> 8) & 255) / 255f, (c & 255) / 255f}; }
 
+    /** Satura um tom em volta da média (f > 1 = mais vivo). */
+    private static float[] sat(float[] p, float f) {
+        float m = (p[0] + p[1] + p[2]) / 3f;
+        float[] o = new float[3];
+        for (int k = 0; k < 3; k++) o[k] = Math.max(0f, Math.min(1f, m + (p[k] - m) * f));
+        return o;
+    }
+
+    /** Mesma rampa do gota-desenho.js: sombra funda ainda colorida, corpo saturado e pontas claras. */
     private static float[] rampa(int c1, int c2) {
         float[] a = rgb(c1), b = rgb(c2), r = new float[768];
         float[][] p = new float[5][3];
-        float[] tt = {0f, 0.32f, 0.6f, 0.86f, 1f};
+        float[] tt = {0f, 0.30f, 0.58f, 0.85f, 1f};
+        float[] p0 = new float[3], p1 = new float[3], p2 = new float[3], p3 = new float[3];
         for (int k = 0; k < 3; k++) {
             float meio = b[k] + (a[k] - b[k]) * 0.5f;
-            p[0][k] = b[k] * (k == 2 ? 0.40f : k == 1 ? 0.28f : 0.30f);
-            p[1][k] = b[k] * 0.78f;
-            p[2][k] = b[k] + (a[k] - b[k]) * 0.4f;
-            p[3][k] = meio + (a[k] - meio) * 0.6f;
+            p0[k] = b[k] * (k == 2 ? 0.50f : k == 1 ? 0.38f : 0.40f);
+            p1[k] = (b[k] + (a[k] - b[k]) * 0.10f) * 0.9f;
+            p2[k] = b[k] + (a[k] - b[k]) * 0.40f;
+            p3[k] = meio + (a[k] - meio) * 0.62f;
             p[4][k] = a[k] * 0.9f + 0.1f;
         }
+        p[0] = sat(p0, 1.15f); p[1] = sat(p1, 1.18f); p[2] = sat(p2, 1.12f); p[3] = sat(p3, 1.06f);
         for (int i = 0; i < 256; i++) {
             float t = i / 255f;
             int j = 1;
