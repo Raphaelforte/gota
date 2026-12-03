@@ -6,6 +6,10 @@ Aqui ficam só: e-mail, hash da senha (scrypt), sessões, lista de aparelhos e o
 Rede de gotas (/v1/rede…): cada aparelho publica a lista das suas gotas e troca pedidos com os outros aparelhos da MESMA
 conta; tudo chega aqui já trancado com a frase (ver cerebro/rede.py) e o servidor só guarda e repassa os blobs.
 
+Rede v2 (servidores, aditivo): /v1/blob guarda anexos e arquivos já trancados (com validade e cota por conta);
+/v1/parear e /v1/convite levam um servidor novo para a conta com um código de uso único "ID.SEGREDO": aqui chega só o
+ID e um blob trancado com o SEGREDO (a frase nunca passa aberta por aqui).
+
 Esqueci a senha (/v1/recuperar): sem e-mail. Quem sabe a frase de segurança prova isso com um verificador derivado dela
 (PBKDF2 no aparelho → sha256); o servidor guarda só o scrypt do verificador, nunca a frase.
 
@@ -25,12 +29,21 @@ MAX_PENDENTES = 500             # mensagens esperando por aparelho
 MSG_DIAS = 7
 ONLINE_S = 120
 ESPERA_MAX = 30
+MAX_BLOB = 24 * 1024 * 1024     # um anexo trancado (texto base64url)
+COTA_BLOBS = 300 * 1024 * 1024  # soma dos blobs vivos de uma conta
+BLOB_DIAS_MAX = 7
+PAREAR_S = 120                  # código do QR (servidor novo esperando o app)
+CONVITE_S = 15 * 60             # convite para instalar um servidor
 os.makedirs(PASTA, exist_ok=True)
 os.chmod(PASTA, 0o700)
 DB = os.path.join(PASTA, 'conta.db')
+BLOBS = os.path.join(PASTA, 'blobs')
+os.makedirs(BLOBS, exist_ok=True)
+os.chmod(BLOBS, 0o700)
 WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'web')   # Gota na web (página estática; a cripto roda no navegador)
 WEB_ARQUIVOS = {'index.html': 'text/html; charset=utf-8', 'app.js': 'text/javascript; charset=utf-8',
-                'cripto.js': 'text/javascript; charset=utf-8', 'estilo.css': 'text/css; charset=utf-8'}
+                'cripto.js': 'text/javascript; charset=utf-8', 'estilo.css': 'text/css; charset=utf-8',
+                'rico.js': 'text/javascript; charset=utf-8', 'gota-desenho.js': 'text/javascript; charset=utf-8'}   # cópias de cerebro/app
 WEB_CSP = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; "
            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 _trava = threading.Lock()
@@ -53,6 +66,9 @@ with db() as c:
     create table if not exists rede_presenca(conta text, aparelho text, blob text, hora real, primary key(conta, aparelho));
     create table if not exists rede_msgs(id text primary key, conta text, para text, de text, blob text, criada real);
     create index if not exists rede_msgs_para on rede_msgs(conta, para, criada);
+    create table if not exists rede_blobs(id text primary key, conta text, tamanho integer, criada real, expira real);
+    create table if not exists pareamentos(id text primary key, conta text default '', blob text default '', nome text default '',
+                                           criado real, expira real, aparelho text default '');
     ''')
     if 'recuperacao' not in [x[1] for x in c.execute('pragma table_info(contas)')]:
         # verificador da frase de segurança (o aparelho manda sha256 de uma chave derivada da frase; aqui fica só o scrypt disso)
@@ -112,6 +128,24 @@ def _caixa_de(conta, aparelho, limite=50):
     with db() as c:
         return [dict(x) for x in c.execute('select id, de, blob, criada from rede_msgs where conta=? and para=? and criada>=? '
                                            'order by criada limit ?', (conta, aparelho, time.time() - MSG_DIAS * 86400, limite))]
+
+
+def _arq_blob(bid):
+    return os.path.join(BLOBS, f'{bid}.blob')
+
+
+def _limpar_blobs(c):
+    for r in c.execute('select id from rede_blobs where expira<?', (time.time(),)).fetchall():
+        try:
+            os.remove(_arq_blob(r['id']))
+        except FileNotFoundError:
+            pass
+    c.execute('delete from rede_blobs where expira<?', (time.time(),))
+    c.execute('delete from pareamentos where expira<?', (time.time(),))
+
+
+def _id_codigo(i):
+    return isinstance(i, str) and re.fullmatch(r'[A-Z2-9]{16}', i) is not None
 
 
 def _arquivo(conta):
@@ -189,6 +223,8 @@ class H(BaseHTTPRequestHandler):
                 return
             if caminho.startswith('/web/'):
                 return self._web(caminho[5:] or 'index.html')
+            if caminho.startswith('/v1/parear/'):
+                return self._parear_buscar(caminho[len('/v1/parear/'):])
             s = self._sessao()
             if not s:
                 return self._json(401, {'erro': 'entre na sua conta de novo'})
@@ -215,6 +251,20 @@ class H(BaseHTTPRequestHandler):
                         _caixa.wait(min(5.0, max(0.05, fim - time.time())))   # acorda ao chegar mensagem (ou confere de 5 em 5 s)
                     msgs = _caixa_de(s['conta'], s['aparelho'])
                 return self._json(200, {'mensagens': msgs})
+            if rota.startswith('/v1/blob/'):
+                bid = rota[len('/v1/blob/'):]
+                with db() as c:
+                    r = c.execute('select expira from rede_blobs where id=? and conta=?', (bid, s['conta'])).fetchone()
+                if not r or r['expira'] < time.time() or not os.path.exists(_arq_blob(bid)):
+                    return self._json(404, {'erro': 'arquivo não encontrado (pode ter vencido)'})
+                b = open(_arq_blob(bid), 'rb').read()
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/plain; charset=us-ascii')
+                self.send_header('Content-Length', str(len(b)))
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                self.wfile.write(b)
+                return
             if self.path == '/v1/eu':
                 with db() as c:
                     ct = c.execute('select email, nome, criada, recuperacao from contas where id=?', (s['conta'],)).fetchone()
@@ -252,6 +302,8 @@ class H(BaseHTTPRequestHandler):
                 with db() as c:
                     c.execute('insert or replace into rede_presenca values(?,?,?,?)', (s['conta'], s['aparelho'], d['blob'], time.time()))
                 return self._json(200, {'ok': True})
+            if self.path.split('?', 1)[0] == '/v1/blob':
+                return self._blob_guardar(s)
             if self.path != '/v1/pacote':
                 return self._json(404, {'erro': 'não encontrado'})
             base = int(self.headers.get('X-Versao-Base') or 0)   # versão que o aparelho tinha: evita perder mudança de outro aparelho
@@ -277,6 +329,50 @@ class H(BaseHTTPRequestHandler):
             return self._json(413, {'erro': str(e)})
         except Exception as e:
             return self._json(500, {'erro': str(e)[:200]})
+
+    def _blob_guardar(self, s):
+        n = int(self.headers.get('Content-Length') or 0)
+        if n > MAX_BLOB:
+            return self._json(413, {'erro': 'arquivo grande demais'})
+        b = self._corpo(MAX_BLOB)
+        if len(b) < 40 or b.strip(b'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'):
+            return self._json(400, {'erro': 'arquivo inválido (precisa vir trancado)'})
+        try:
+            dias = max(0.01, min(float((urllib.parse.parse_qs(self.path.partition('?')[2]).get('dias') or ['3'])[0]), BLOB_DIAS_MAX))
+        except ValueError:
+            dias = 3.0
+        bid = secrets.token_hex(12)
+        agora = time.time()
+        with _trava, db() as c:
+            _limpar_blobs(c)
+            usado = c.execute('select coalesce(sum(tamanho), 0) from rede_blobs where conta=?', (s['conta'],)).fetchone()[0]
+            if usado + len(b) > COTA_BLOBS:
+                return self._json(429, {'erro': 'muitos arquivos guardados agora; espere alguns vencerem'})
+            tmp = _arq_blob(bid) + '.tmp'
+            with open(tmp, 'wb') as f:
+                f.write(b)
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, _arq_blob(bid))
+            c.execute('insert into rede_blobs values(?,?,?,?,?)', (bid, s['conta'], len(b), agora, agora + dias * 86400))
+        return self._json(200, {'id': bid, 'expira': agora + dias * 86400})
+
+    def _parear_buscar(self, i):
+        """Servidor novo perguntando se o app já aceitou o código (ou buscando o convite). Uso único."""
+        if not _id_codigo(i):
+            return self._json(400, {'erro': 'código inválido'})
+        if not _limite('parear-ip:' + self._ip(), 400, 900):
+            return self._json(429, {'erro': 'muitas tentativas; espere 15 minutos'})
+        with _trava, db() as c:
+            _limpar_blobs(c)
+            r = c.execute('select * from pareamentos where id=?', (i,)).fetchone()
+            if not r:
+                return self._json(404, {'erro': 'código vencido ou já usado; gere outro'})
+            if not r['conta'] or not r['blob']:
+                return self._json(200, {'estado': 'esperando', 'expira': r['expira']})
+            ap = r['aparelho'] or ('srv-' + secrets.token_hex(6))
+            tok = _nova_sessao(c, r['conta'], ap, r['nome'] or 'Servidor')
+            c.execute('delete from pareamentos where id=?', (i,))
+        return self._json(200, {'estado': 'pronto', 'token': tok, 'conta': r['conta'], 'aparelho': ap, 'nome': r['nome'], 'blob': r['blob']})
 
     def do_POST(self):
         try:
@@ -324,9 +420,60 @@ class H(BaseHTTPRequestHandler):
                     c.execute('delete from sessoes where conta=?', (r['id'],))
                     tok = _nova_sessao(c, r['id'], ap, str(d.get('nome_aparelho', 'Aparelho'))[:60])
                 return self._json(200, {'token': tok, 'conta': r['id'], 'aparelho': ap})
+            if self.path == '/v1/parear/novo':   # servidor novo mostrando o QR: ainda não tem conta
+                i = str(d.get('id', ''))
+                if not _id_codigo(i):
+                    return self._json(400, {'erro': 'código inválido'})
+                if not _limite('parear-novo:' + self._ip(), 30, 900):
+                    return self._json(429, {'erro': 'muitas tentativas; espere 15 minutos'})
+                with _trava, db() as c:
+                    _limpar_blobs(c)
+                    if c.execute('select 1 from pareamentos where id=?', (i,)).fetchone():
+                        return self._json(409, {'erro': 'código repetido; gere outro'})
+                    agora = time.time()
+                    c.execute('insert into pareamentos(id, conta, blob, nome, criado, expira, aparelho) values(?,?,?,?,?,?,?)',
+                              (i, '', '', str(d.get('nome', 'Servidor'))[:60], agora, agora + PAREAR_S, ''))
+                return self._json(200, {'ok': True, 'expira': agora + PAREAR_S})
             s = self._sessao()
             if not s:
                 return self._json(401, {'erro': 'entre na sua conta de novo'})
+            if self.path == '/v1/parear/aceitar':   # o app leu o QR: o servidor entra na conta de quem leu
+                i = str(d.get('id', ''))
+                if not _id_codigo(i) or not _blob_ok(d.get('blob'), 16 * 1024):
+                    return self._json(400, {'erro': 'código inválido'})
+                with _trava, db() as c:
+                    _limpar_blobs(c)
+                    r = c.execute('select conta from pareamentos where id=?', (i,)).fetchone()
+                    if not r:
+                        return self._json(404, {'erro': 'código vencido ou já usado; gere outro no servidor'})
+                    if r['conta']:
+                        return self._json(409, {'erro': 'esse código já foi usado'})
+                    c.execute('update pareamentos set conta=?, blob=?, aparelho=? where id=?',
+                              (s['conta'], d['blob'], 'srv-' + secrets.token_hex(6), i))
+                return self._json(200, {'ok': True})
+            if self.path == '/v1/convite':   # o app gera um convite para instalar um servidor novo (vale 15 min)
+                i = str(d.get('id', ''))
+                if not _id_codigo(i) or not _blob_ok(d.get('blob'), 16 * 1024):
+                    return self._json(400, {'erro': 'convite inválido'})
+                with _trava, db() as c:
+                    _limpar_blobs(c)
+                    n = c.execute('select count(*) from pareamentos where conta=?', (s['conta'],)).fetchone()[0]
+                    if n >= 10:
+                        return self._json(429, {'erro': 'muitos convites abertos; espere alguns vencerem'})
+                    agora = time.time()
+                    c.execute('insert or replace into pareamentos(id, conta, blob, nome, criado, expira, aparelho) values(?,?,?,?,?,?,?)',
+                              (i, s['conta'], d['blob'], str(d.get('nome', 'Servidor'))[:60], agora, agora + CONVITE_S, 'srv-' + secrets.token_hex(6)))
+                return self._json(200, {'ok': True, 'expira': agora + CONVITE_S})
+            if self.path == '/v1/blob/apagar':
+                bid = str(d.get('id', ''))
+                with db() as c:
+                    n = c.execute('delete from rede_blobs where id=? and conta=?', (bid, s['conta'])).rowcount
+                if n and re.fullmatch(r'[a-f0-9]{24}', bid):
+                    try:
+                        os.remove(_arq_blob(bid))
+                    except FileNotFoundError:
+                        pass
+                return self._json(200, {'ok': True})
             if self.path == '/v1/recuperacao':
                 verif = str(d.get('verificador', ''))
                 if not re.fullmatch(r'[0-9a-f]{64}', verif):
@@ -383,7 +530,12 @@ class H(BaseHTTPRequestHandler):
                     r = c.execute('select senha from contas where id=?', (s['conta'],)).fetchone()
                     if not _confere(str(d.get('senha', '')), r['senha']):
                         return self._json(401, {'erro': 'senha incorreta'})
-                    for t in ('sessoes', 'aparelhos', 'pacotes', 'rede_presenca', 'rede_msgs'):
+                    for r in c.execute('select id from rede_blobs where conta=?', (s['conta'],)).fetchall():
+                        try:
+                            os.remove(_arq_blob(r['id']))
+                        except FileNotFoundError:
+                            pass
+                    for t in ('sessoes', 'aparelhos', 'pacotes', 'rede_presenca', 'rede_msgs', 'rede_blobs', 'pareamentos'):
                         c.execute(f'delete from {t} where conta=?', (s['conta'],))
                     c.execute('delete from contas where id=?', (s['conta'],))
                 try:

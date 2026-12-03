@@ -41,13 +41,17 @@ export async function derivar(frase, conta, iteracoes = ITERACOES) {
 }
 
 async function fluxo(kc, nonce, n) {
-  const blocos = [];
-  for (let i = 0; i < Math.ceil(n / 32); i++) {
-    const cont = new Uint8Array(8);
-    new DataView(cont.buffer).setBigUint64(0, BigInt(i));
-    blocos.push(sutil.sign('HMAC', kc, junta(nonce, cont)));
+  const total = Math.ceil(n / 32), out = new Uint8Array(total * 32);
+  for (let ini = 0; ini < total; ini += 4096) {   // em lotes: arquivos grandes não criam milhões de promessas de uma vez
+    const lote = [];
+    for (let i = ini; i < Math.min(total, ini + 4096); i++) {
+      const cont = new Uint8Array(8);
+      new DataView(cont.buffer).setBigUint64(0, BigInt(i));
+      lote.push(sutil.sign('HMAC', kc, junta(nonce, cont)));
+    }
+    (await Promise.all(lote)).forEach((x, k) => out.set(new Uint8Array(x), (ini + k) * 32));
   }
-  return junta(...(await Promise.all(blocos)).map(x => new Uint8Array(x))).subarray(0, n);
+  return out.subarray(0, n);
 }
 
 function xor(a, b) {
@@ -56,17 +60,20 @@ function xor(a, b) {
   return out;
 }
 
-/** objeto/texto -> blob */
+/** objeto/texto/bytes (Uint8Array) -> blob */
 export async function cifrar(ch, dados) {
-  const txt = typeof dados === 'string' ? dados : JSON.stringify(dados);
-  const d = cod.encode(txt), nonce = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  const d = dados instanceof Uint8Array ? dados : cod.encode(typeof dados === 'string' ? dados : JSON.stringify(dados));
+  const nonce = globalThis.crypto.getRandomValues(new Uint8Array(16));
   const ct = xor(d, await fluxo(ch.kc, nonce, d.length));
   const tag = new Uint8Array(await sutil.sign('HMAC', ch.km, junta(V1, nonce, ct)));
   return b64(junta(V1, nonce, ct, tag));
 }
 
 /** blob -> texto (lança erro se não abrir) */
-export async function decifrar(ch, blob) {
+export async function decifrar(ch, blob) { return dec.decode(await decifrarBytes(ch, blob)); }
+
+/** blob -> bytes (anexos e arquivos) */
+export async function decifrarBytes(ch, blob) {
   let b;
   try { b = deb64(blob); } catch { throw new Error('formato inválido'); }
   if (b.length < 50 || b[0] !== V1[0] || b[1] !== V1[1]) throw new Error('formato inválido');
@@ -75,7 +82,7 @@ export async function decifrar(ch, blob) {
   let dif = 0;
   for (let i = 0; i < 32; i++) dif |= certo[i] ^ tag[i];
   if (dif) throw new Error('não abriu (frase diferente ou dado adulterado)');
-  return dec.decode(xor(ct, await fluxo(ch.kc, nonce, ct.length)));
+  return xor(ct, await fluxo(ch.kc, nonce, ct.length));
 }
 
 export async function decifrarJson(ch, blob) {

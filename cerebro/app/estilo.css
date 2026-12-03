@@ -113,3 +113,30 @@ h3 { margin:18px 0 4px; font-size:15px; font-weight:500; }
 @keyframes entra { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
 @keyframes ponto { 0%, 60%, 100% { transform:translateY(0); opacity:.5; } 30% { transform:translateY(-4px); opacity:1; } }
 @keyframes pisca { 50% { opacity:.3; } }
+
+/* ----- mensagens ricas (rico.js): tabelas, código e diagramas ----- */
+.rico-bloco { display:block; margin:8px 0; border:1px solid rgba(255,255,255,.10); border-radius:12px; overflow:hidden; background:rgba(0,0,0,.22); white-space:normal; }
+.rico-barra { display:flex; align-items:center; gap:4px; padding:5px 8px; font-size:12px; color:#9AA3B8; border-bottom:1px solid rgba(255,255,255,.07); }
+.rico-barra span { flex:1; }
+.rico-bt { background:rgba(255,255,255,.07); border:1px solid transparent; color:#cbd5e1; border-radius:8px; padding:2px 8px; font-size:12px; }
+.rico-bt:hover:not(:disabled) { background:rgba(255,255,255,.14); } .rico-bt.ativo { border-color:rgba(255,255,255,.25); color:#fff; }
+.rico-bloco pre { margin:0; border-radius:0; background:none; white-space:pre; overflow-x:auto; padding:10px 12px; }
+.rico-rolar { overflow-x:auto; }
+.rico-previa { padding:10px; text-align:center; }
+.rico-tabela { border-collapse:collapse; width:100%; font-size:13px; }
+.rico-tabela th, .rico-tabela td { padding:6px 10px; border-bottom:1px solid rgba(255,255,255,.08); white-space:nowrap; }
+.rico-tabela th { color:#e2e8f0; background:rgba(255,255,255,.05); font-weight:600; }
+.rico-tabela tr:last-child td { border-bottom:0; }
+.rico-svg { max-width:100%; height:auto; color:#94a3b8; font:13px system-ui, sans-serif; }
+.rico-no { fill:#242A3D; stroke:#7DD3FC; stroke-width:1.4; }
+.rico-texto { fill:#f1f5f9; font-size:13px; }
+.rico-rotulo { fill:#cbd5e1; font-size:11px; }
+.rico-rotulo-fundo { fill:#181B29; }
+.rico-aresta { stroke:#94a3b8; stroke-width:1.5; fill:none; } .rico-aresta.tracejada { stroke-dasharray:5 4; } .rico-aresta.grossa { stroke-width:3; }
+.rico-titulo { display:inline-block; margin-top:4px; }
+.rico-hr { border:0; border-top:1px solid rgba(255,255,255,.12); margin:6px 0; }
+.rico-citacao { display:inline-block; border-left:3px solid rgba(255,255,255,.25); padding-left:8px; color:#cbd5e1; }
+.rico-expandido { position:fixed; inset:0; z-index:50; background:rgba(5,6,12,.8); display:grid; place-items:center; padding:20px; }
+.rico-expandido-caixa { background:#181B29; border-radius:18px; padding:16px; max-width:96vw; max-height:92vh; overflow:auto; position:relative; }
+.rico-expandido-caixa svg { width:min(90vw, 1400px); height:auto; }
+.rico-fechar { position:sticky; top:0; float:right; }

@@ -57,3 +57,65 @@ input:focus, textarea:focus { outline:2px solid var(--roxo); border-color:transp
   #quem { display:none; }
   .estreito { margin:3vh 12px; }
 }
+
+/* ----- mensagens ricas (rico.js): tabelas, código e diagramas ----- */
+.rico-bloco { display:block; margin:8px 0; border:1px solid rgba(255,255,255,.10); border-radius:12px; overflow:hidden; background:rgba(0,0,0,.22); white-space:normal; }
+.rico-barra { display:flex; align-items:center; gap:4px; padding:5px 8px; font-size:12px; color:#9AA3B8; border-bottom:1px solid rgba(255,255,255,.07); }
+.rico-barra span { flex:1; }
+.rico-bt { background:rgba(255,255,255,.07); border:1px solid transparent; color:#cbd5e1; border-radius:8px; padding:2px 8px; font-size:12px; }
+.rico-bt:hover:not(:disabled) { background:rgba(255,255,255,.14); } .rico-bt.ativo { border-color:rgba(255,255,255,.25); color:#fff; }
+.rico-bloco pre { margin:0; border-radius:0; background:none; white-space:pre; overflow-x:auto; padding:10px 12px; }
+.rico-rolar { overflow-x:auto; }
+.rico-previa { padding:10px; text-align:center; }
+.rico-tabela { border-collapse:collapse; width:100%; font-size:13px; }
+.rico-tabela th, .rico-tabela td { padding:6px 10px; border-bottom:1px solid rgba(255,255,255,.08); white-space:nowrap; }
+.rico-tabela th { color:#e2e8f0; background:rgba(255,255,255,.05); font-weight:600; }
+.rico-tabela tr:last-child td { border-bottom:0; }
+.rico-svg { max-width:100%; height:auto; color:#94a3b8; font:13px system-ui, sans-serif; }
+.rico-no { fill:#242A3D; stroke:#7DD3FC; stroke-width:1.4; }
+.rico-texto { fill:#f1f5f9; font-size:13px; }
+.rico-rotulo { fill:#cbd5e1; font-size:11px; }
+.rico-rotulo-fundo { fill:#181B29; }
+.rico-aresta { stroke:#94a3b8; stroke-width:1.5; fill:none; } .rico-aresta.tracejada { stroke-dasharray:5 4; } .rico-aresta.grossa { stroke-width:3; }
+.rico-titulo { display:inline-block; margin-top:4px; }
+.rico-hr { border:0; border-top:1px solid rgba(255,255,255,.12); margin:6px 0; }
+.rico-citacao { display:inline-block; border-left:3px solid rgba(255,255,255,.25); padding-left:8px; color:#cbd5e1; }
+.rico-expandido { position:fixed; inset:0; z-index:50; background:rgba(5,6,12,.8); display:grid; place-items:center; padding:20px; }
+.rico-expandido-caixa { background:#181B29; border-radius:18px; padding:16px; max-width:96vw; max-height:92vh; overflow:auto; position:relative; }
+.rico-expandido-caixa svg { width:min(90vw, 1400px); height:auto; }
+.rico-fechar { position:sticky; top:0; float:right; }
+
+/* ----- rede v2 (servidores) ----- */
+#filtros { display:flex; gap:6px; padding:0 4px 10px; }
+.filtro { background:var(--cartao); color:var(--fraco); border:1px solid transparent; border-radius:14px; padding:5px 12px; font-size:13px; }
+.filtro.ativo { color:#fff; border-color:#3b4270; background:var(--cartao2); }
+.av-caixa { position:relative; flex-shrink:0; width:34px; height:34px; }
+.av { display:block; }
+.selo { position:absolute; top:-4px; right:-6px; min-width:18px; height:18px; padding:0 5px; border-radius:9px; background:#FF3B5C; color:#fff; font:bold 11px/18px sans-serif; text-align:center; box-shadow:0 0 0 2px var(--cartao); }
+.ocupada { position:absolute; bottom:0; right:-2px; width:8px; height:8px; border-radius:50%; background:var(--amarelo); animation:pulsa 1s infinite; }
+.gtxt { min-width:0; flex:1; } .gnome { display:flex; gap:6px; align-items:center; }
+.gota small { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.papel { font-style:normal; font-size:11px; color:#c4b5fd; background:rgba(124,58,237,.18); border-radius:8px; padding:0 6px; margin-left:6px; }
+#cab-chat { display:flex; align-items:center; gap:10px; }
+#cab-chat .nomes { flex:1; min-width:0; }
+.avatar { width:38px; height:38px; flex-shrink:0; }
+.perigo { background:none; color:var(--vermelho); border:1px solid rgba(252,165,165,.35); border-radius:12px; padding:6px 12px; }
+.sistema { align-self:center; font-size:12px; color:var(--fraco); }
+.mais { align-self:center; }
+.titulo { font-size:12px; color:var(--amarelo); margin-bottom:2px; }
+.acao { align-self:flex-start; display:flex; flex-direction:column; text-align:left; border:0; border-radius:14px; padding:8px 13px; color:#fff; background:var(--roxo); text-decoration:none; max-width:88%; }
+.acao small { opacity:.85; font-size:12px; } .acao.so-aparelho { background:var(--cartao2); }
+.opcoes { display:flex; flex-direction:column; gap:6px; align-self:flex-start; }
+.opcao { border:0; border-radius:16px; padding:8px 14px; background:var(--cartao2); color:#fff; text-align:left; } .opcao.primeira { background:var(--roxo); }
+.digitando { align-self:flex-start; padding:10px 14px; background:var(--cartao); border-radius:14px; display:flex; gap:5px; align-items:center; }
+.digitando i { width:7px; height:7px; border-radius:50%; background:var(--fraco); animation:pulsa 1.2s infinite; }
+.digitando span { font-size:12px; color:var(--fraco); margin-left:6px; }
+#aprovacoes { padding:0 18px; }
+.aprovar { margin-top:10px; background:rgba(234,88,12,.14); border:1px solid rgba(253,186,116,.5); border-radius:14px; padding:10px 12px; }
+.aprovar .det { font-family:ui-monospace, monospace; font-size:12px; color:var(--fraco); max-height:90px; overflow:auto; white-space:pre-wrap; word-break:break-all; margin:6px 0; }
+.linha { display:flex; gap:8px; align-items:center; margin-top:8px; }
+#anexos { display:flex; gap:6px; flex-wrap:wrap; padding:0 18px; }
+.chip { background:var(--cartao2); border-radius:12px; padding:3px 10px; font-size:13px; display:flex; gap:6px; margin-top:6px; }
+.chip button { background:none; border:0; color:var(--fraco); }
+#avisinho { position:fixed; bottom:80px; left:50%; transform:translateX(-50%); background:#2E3550; padding:9px 16px; border-radius:14px; z-index:60; font-size:14px; }
+#add-servidor { margin:4px 6px; }

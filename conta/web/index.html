@@ -20,7 +20,7 @@
 <main id="entrar" hidden>
   <div class="cartao estreito">
     <h1>Entrar na Conta Gota</h1>
-    <p class="fraco">Converse com as gotas dos seus aparelhos pelo navegador. Os pedidos vão trancados com a sua frase de segurança: ela fica só neste navegador e nunca é enviada.</p>
+    <p class="fraco">Converse com as gotas dos seus servidores (celular, computador, VPS) pelo navegador. Tudo vai trancado com a sua frase de segurança: ela fica só neste navegador e nunca é enviada.</p>
     <form id="form-entrar" autocomplete="on">
       <label>E-mail<input id="email" type="email" autocomplete="username" required></label>
       <label>Senha da conta<input id="senha" type="password" autocomplete="current-password" required></label>
@@ -34,21 +34,39 @@
 
 <main id="painel" hidden>
   <aside id="lista">
-    <div class="titulo-lista">Seus aparelhos <button id="atualizar" class="icone" title="Atualizar">↻</button></div>
+    <div class="titulo-lista">
+      <span>Conversas</span>
+      <button id="atualizar" class="icone" title="Atualizar">↻</button>
+    </div>
+    <div id="filtros">
+      <button data-filtro="todos" class="filtro ativo">Todos</button>
+      <button data-filtro="nao-lidas" class="filtro">Não lidas</button>
+    </div>
     <div id="aparelhos"></div>
+    <button id="add-servidor" class="link pequeno">+ Adicionar servidor</button>
   </aside>
   <section id="chat">
     <div id="vazio" class="fraco centro">Escolha uma gota ao lado para conversar.</div>
     <div id="conversa" hidden>
-      <div id="cab-chat"><div id="nome-chat"></div><div id="estado-chat" class="fraco pequeno"></div></div>
+      <div id="cab-chat">
+        <canvas id="avatar-chat" class="avatar"></canvas>
+        <div class="nomes"><div id="nome-chat"></div><div id="estado-chat" class="fraco pequeno"></div></div>
+        <button id="parar" class="perigo pequeno" hidden>⏹ Parar</button>
+        <button id="nova" class="icone" title="Nova conversa">✎</button>
+      </div>
+      <div id="aprovacoes"></div>
       <div id="mensagens"></div>
+      <div id="anexos"></div>
       <form id="form-msg">
-        <textarea id="texto" rows="1" placeholder="Peça algo para a gota…" maxlength="8000"></textarea>
+        <input id="arquivo" type="file" multiple hidden>
+        <button id="anexar" type="button" class="icone" title="Anexar arquivo">📎</button>
+        <textarea id="texto" rows="1" placeholder="Escreva para a gota…" maxlength="4000"></textarea>
         <button class="principal" type="submit">Enviar</button>
       </form>
     </div>
   </section>
 </main>
 <div id="carregando" hidden><div class="gota-pulsa">💧</div><div id="carregando-texto"></div></div>
+<div id="avisinho" hidden></div>
 </body>
 </html>

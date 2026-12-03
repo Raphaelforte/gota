@@ -24,6 +24,7 @@ PASTA = os.environ.get('GOTA_DIR') or os.path.expanduser('~/gota')
 PORTA = int(os.environ.get('GOTA_PORTA') or 8766)
 CASA = os.path.expanduser('~')
 PC = os.environ.get('GOTA_PLATAFORMA') == 'linux'   # Gota para computador (Linux): sem Android, janela própria em /app/
+SEM_TELA = PC and os.environ.get('GOTA_SEM_TELA') == '1'   # servidor numa VPS (sem janela nem gotinha)
 APP_WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'app')   # janela do computador (index.html, app.js…)
 
 
@@ -901,6 +902,12 @@ def publicar(tipo, **k):
         _eventos.append(e)
         del _eventos[:-300]
         _ev.notify_all()
+    try:
+        repassar_evento(e)   # rede v2: os outros aparelhos que estão olhando este servidor
+    except NameError:
+        pass
+    except Exception as ex:
+        log(f'repassar evento: {ex}')
     return e
 
 
@@ -945,7 +952,8 @@ def publicar_mensagem(gid, texto, titulo=''):
         e['pendente'] = (e.get('pendente') or [])[-4:] + [texto[:6000]]
         gravar_json(f'{EST}/{gid}.json', e)
     publicar('mensagem', **m)
-    if PC and time.time() - _ultimo_poll[0] > 60:   # janela da Gota fechada: avisa pela notificação do sistema
+    conversa_add(gid, 'ela', texto, titulo=titulo, origem='aviso', id_caixa=m['id'])
+    if PC and not SEM_TELA and time.time() - _ultimo_poll[0] > 60:   # janela da Gota fechada: avisa pela notificação do sistema
         try:
             subprocess.Popen(['notify-send', '-a', 'Gota', '-i', 'dialog-information', titulo or 'Gota', curto(texto, 200)],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -1030,13 +1038,14 @@ def receber_hook(d, gota_env):
 def pedir_aprovacao(d, gota_env):
     """PermissionRequest do Claude do terminal: pergunta pela gota; sem resposta, cai na pergunta normal do terminal."""
     tool = d.get('tool_name') or ''
-    if gota_env or tool in ('AskUserQuestion', 'ExitPlanMode') or time.time() - _ultimo_poll[0] > 75:
+    if gota_env or tool in ('AskUserQuestion', 'ExitPlanMode') or (time.time() - _ultimo_poll[0] > 75 and not assinantes_ativos()):
         return {}
     inp = d.get('tool_input') if isinstance(d.get('tool_input'), dict) else {}
     detalhe = inp.get('command') or inp.get('file_path') or inp.get('url') or json.dumps(inp, ensure_ascii=False)
     aid = uuid.uuid4().hex[:8]
     a = {'resposta': None}
-    a['ev'] = publicar('aprovar', id=aid, gota=gota_terminal(), texto=descrever(tool, inp), detalhe=str(detalhe)[:500])
+    a['ev'] = publicar('aprovar', id=aid, gota=gota_terminal(), texto=descrever(tool, inp), detalhe=str(detalhe)[:500],
+                       servidor_nome=nome_local())
     with _ev:
         _aprov[aid] = a
         fim = time.time() + 100
@@ -1055,9 +1064,10 @@ def pedir_aprovacao(d, gota_env):
 
 
 def responder_aprovacao(aid, resposta):
+    """Vale a primeira resposta (de qualquer janela ou aparelho); as outras recebem "aprovado" e fecham o cartão."""
     with _ev:
         a = _aprov.get(aid)
-        if a and resposta in ('permitir', 'negar', 'terminal'):
+        if a and a['resposta'] is None and resposta in ('permitir', 'negar', 'terminal'):
             a['resposta'] = resposta
             _ev.notify_all()
             return True
@@ -1909,6 +1919,9 @@ def gotas_rede():
         if not g.get('visivel', True):
             continue
         x = {'id': g['id'], 'nome': g['nome'], 'cor': g.get('cor', 'azul'), 'provedor': g.get('provedor', '')}
+        for k in ('papel', 'forma', 'roupa'):
+            if g.get(k):
+                x[k] = g[k]
         if g.get('persona'):
             x['descricao'] = g['persona'][:160]
         l.append(x)
@@ -1977,8 +1990,10 @@ def resposta_rede_chegou(m, info):
 
 
 REDE = R.Rede(PASTA, executar=executar_pedido_rede, ao_responder=resposta_rede_chegou, gotas=gotas_rede,
-              app='computador' if PC else 'produto',
-              log=log) if R is not None else None
+              app='computador' if PC else 'produto', log=log,
+              servir=lambda op, a, m: servir_v2(op, a, m),                 # rede v2: este cérebro é um servidor de gotas
+              ao_evento=lambda de, nome, evs: ao_evento_remoto(de, nome, evs),
+              extra_presenca=lambda: info_servidor()) if R is not None else None
 
 
 def rede_lista():
@@ -2180,8 +2195,634 @@ def abrir_no_pc(d):
             return {'erro': 'Arquivo não encontrado.'}
     elif not re.match(r'(https?://|mailto:)', alvo):
         return {'erro': 'Endereço inválido.'}
+    if SEM_TELA:
+        return {'erro': 'Este servidor não tem tela: baixe o arquivo pelo app ou pela janela de outro aparelho.'}
     subprocess.Popen(['xdg-open', alvo], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     return {'ok': True}
+
+
+# ====================== conversa (a mesma para o app, a janela do PC e os outros aparelhos) ======================
+# O histórico de cada gota fica também aqui no cérebro (conversas/<gota>.jsonl), para os outros aparelhos da conta
+# verem a conversa completa (rede v2). O app do celular continua com o histórico próprio dele.
+
+CONVERSAS = f'{PASTA}/conversas'
+LIDAS = f'{PASTA}/conversas-lidas.json'
+os.makedirs(CONVERSAS, mode=0o700, exist_ok=True)
+_trava_conv = threading.Lock()
+CONV_MAX_BYTES = 3 * 1024 * 1024
+
+
+def _arq_conversa(gid):
+    gid = str(gid or '')
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,40}', gid):
+        raise ValueError('gota inválida')
+    return f'{CONVERSAS}/{gid}.jsonl'
+
+
+def conversa_add(gid, de, texto, **extra):
+    """Guarda uma mensagem no histórico da gota e avisa as janelas (e os aparelhos que assinaram) com o evento "conversa".
+    de: 'eu' (a pessoa), 'ela' (a gota) ou 'sistema'. lida=True: quem pediu já está vendo (não conta como não lida)."""
+    lida = extra.pop('lida', False)
+    m = {'id': uuid.uuid4().hex[:12], 'de': de, 'texto': str(texto or '')[:20000], 't': round(time.time(), 3)}
+    m.update({k: v for k, v in extra.items() if v not in (None, '', [], False)})
+    try:
+        arq = _arq_conversa(gid)
+    except ValueError:
+        return m
+    with _trava_conv:
+        with open(arq, 'a') as f:
+            f.write(json.dumps(m, ensure_ascii=False) + '\n')
+        os.chmod(arq, 0o600)
+        if os.path.getsize(arq) > CONV_MAX_BYTES:   # guarda só o fim (as conversas antigas continuam no app de cada aparelho)
+            linhas = open(arq).read().splitlines()[-1500:]
+            with open(arq + '.novo', 'w') as f:
+                f.write('\n'.join(linhas) + '\n')
+            os.replace(arq + '.novo', arq)
+        if lida or de == 'eu':
+            l = ler_json(LIDAS, {})
+            l[gid] = m['t']
+            gravar_json(LIDAS, l)
+    publicar('conversa', gota=gid, msg=m)
+    return m
+
+
+def conversa_ler(gid, antes=None, limite=30):
+    """Mensagens da gota (as mais novas por último). antes: só as de antes desse horário (para ir carregando para cima)."""
+    try:
+        arq = _arq_conversa(gid)
+    except ValueError:
+        return [], False
+    if not os.path.exists(arq):
+        return [], False
+    l = []
+    for linha in open(arq, errors='ignore'):
+        try:
+            m = json.loads(linha)
+        except Exception:
+            continue
+        if antes is None or float(m.get('t') or 0) < float(antes):
+            l.append(m)
+    return l[-limite:], len(l) > limite
+
+
+def conversa_resumo(gid):
+    """Última mensagem e quantas não lidas (para a lista de conversas e os contadores nos avatares)."""
+    try:
+        arq = _arq_conversa(gid)
+    except ValueError:
+        return {}
+    if not os.path.exists(arq):
+        return {'nao_lidas': 0}
+    with open(arq, 'rb') as f:
+        f.seek(0, 2)
+        f.seek(max(0, f.tell() - 65536))
+        linhas = f.read().decode(errors='ignore').splitlines()[1:] if f.tell() > 65536 else None
+    if linhas is None:
+        linhas = open(arq, errors='ignore').read().splitlines()
+    msgs = []
+    for x in linhas:
+        try:
+            msgs.append(json.loads(x))
+        except Exception:
+            pass
+    lida = float(ler_json(LIDAS, {}).get(gid) or 0)
+    ult = next((m for m in reversed(msgs) if m.get('de') in ('eu', 'ela')), None)
+    return {'nao_lidas': sum(1 for m in msgs if m.get('de') == 'ela' and float(m.get('t') or 0) > lida),
+            'ultima': {'de': ult['de'], 'texto': curto(ult.get('texto') or '', 90), 't': ult.get('t')} if ult else None}
+
+
+def conversa_lida(gid):
+    with _trava_conv:
+        l = ler_json(LIDAS, {})
+        l[str(gid)] = time.time()
+        gravar_json(LIDAS, l)
+    publicar('lida', gota=str(gid))
+
+
+def conversa_apagar(gid):
+    try:
+        os.remove(_arq_conversa(gid))
+    except Exception:
+        pass
+
+
+# ----- gota reserva: o plano chegou no limite → tenta outra conta/provedor e avisa no chat -----
+
+LIMITE_RE = re.compile(r'usage limit|limit reached|rate.?limit|hit your limit|usage_limit|quota|\b429\b|limite de uso|out of credits|'
+                       r'insufficient_quota', re.I)
+
+
+def nome_conta(g):
+    prov = g.get('provedor')
+    base = 'Claude' if prov == 'claude' else 'ChatGPT' if prov == 'codex' else CATALOGO.get(prov, {}).get('nome', prov or '?').split(' (')[0]
+    c = next((x for x in contas() if x['id'] == g.get('conta')), None)
+    if c and c.get('dir'):
+        em = info_conta(c).get('email') or ''
+        base += f' ({em.split("@")[0]})' if em else ' (conta extra)'
+    return base
+
+
+def reserva_para(g):
+    """Outra conta conectada (mesmo provedor primeiro, depois o outro plano). None = não há reserva."""
+    if not ler_json(CONFIG, {}).get('reserva', True) or g.get('provedor') not in ('claude', 'codex'):
+        return None
+    atual = g.get('conta') or f"{g['provedor']}-principal"
+    ordem = [g['provedor'], 'codex' if g['provedor'] == 'claude' else 'claude']
+    for prov in ordem:
+        for c in contas():
+            if c['provedor'] != prov or c['id'] == atual:
+                continue
+            if info_conta(c).get('conectada'):
+                return dict(g, provedor=prov, conta='' if not c.get('dir') else c['id'], modelo=g.get('modelo') if prov == g['provedor'] else '')
+    return None
+
+
+def responder_com(g, texto, anexos):
+    return (responder_claude(g, texto_com_anexos(texto, anexos)) if g['provedor'] == 'claude'
+            else responder_codex(g, texto_com_anexos(texto, anexos)) if g['provedor'] == 'codex'
+            else responder_api(g, texto, anexos))
+
+
+def conversar(d, origem='app'):
+    """Uma mensagem para uma gota deste cérebro. d: {gota, texto, anexos, mostrar?, relogio?, bloqueado?}.
+    origem: 'app' (o app/janela daqui) ou 'remoto:<aparelho>' (outro aparelho da conta, pela rede v2)."""
+    texto = (d.get('texto') or '').strip()[:4000]
+    anexos = anexos_validos(d.get('anexos'))
+    if not texto and not anexos:
+        return {'erro': 'mensagem vazia', '_codigo': 400}
+    g = gota(d.get('gota', 'gota'))
+    gid0 = g['id']
+    remoto = origem.startswith('remoto')
+    lida = not remoto or bool(d.get('lida'))
+    conversa_add(gid0, 'eu', str(d.get('mostrar') or texto)[:4000], origem=origem,
+                 anexos=[os.path.basename(a)[16:] for a in anexos])
+    mb = re.fullmatch(BOTOES, texto.strip().lower())
+    if mb:
+        r_ = tratar_botao(g, mb.group(1), mb.group(2))
+        if isinstance(r_, dict):
+            conversa_add(gid0, 'ela', r_.get('resposta') or r_.get('erro') or '', origem=origem, lida=lida)
+            return r_
+        if r_:   # "Editar": vira um pedido para a gota reescrever
+            texto = r_
+    if not gota_pronta(g):
+        if g['provedor'] == 'auto':
+            msg = ('Para eu conseguir responder, conecte uma conta de IA: toque na engrenagem ⚙️ aqui em cima '
+                   'e escolha Claude ou ChatGPT. Leva menos de um minuto!')
+        elif g['provedor'] in ('claude', 'codex'):
+            nome_p = 'do Claude' if g['provedor'] == 'claude' else 'do ChatGPT'
+            msg = (f'Esta gota usa a sua conta {nome_p}, que ainda não está conectada: toque na engrenagem ⚙️ '
+                   'aqui em cima e depois em Conectar.')
+        else:
+            msg = (f'Esta gota usa o {CATALOGO[g["provedor"]]["nome"].split(" (")[0]}, que precisa de uma chave: '
+                   'toque na engrenagem ⚙️ e cole a chave em Provedores.')
+        if PC:
+            msg = msg.replace('toque na engrenagem ⚙️ aqui em cima', 'clique em ⚙️ Configurações (embaixo, à esquerda)') \
+                     .replace('toque na engrenagem ⚙️', 'clique em ⚙️ Configurações').replace('depois em Conectar', 'depois em Contas de IA › Conectar').replace('em Provedores', 'em Contas de IA')
+        if remoto:
+            msg += f' (Isso é no aparelho {nome_local()}.)'
+        conversa_add(gid0, 'ela', msg, origem=origem, lida=lida)
+        return {'resposta': msg}
+    g = efetivo(g)
+    if d.get('modelo_conversa') and g['provedor'] in ('claude', 'codex', 'openrouter', 'openai', 'gemini', 'deepseek', 'groq', 'ollama'):
+        g = dict(g, modelo=str(d['modelo_conversa'])[:120])   # seletor de modelo da conversa (sem mudar a gota)
+    if remoto:
+        publicar('trabalho', gota=gid0, origem='remoto', texto='Pensando…')
+    with trava(g['id']):
+        e = estado(g['id'])
+        pend = e.pop('pendente', None)
+        if pend:
+            gravar_json(f'{EST}/{g["id"]}.json', e)
+            texto = ('[Contexto: desde a última conversa você (a gota) mostrou sozinha estas mensagens à pessoa:\n'
+                     + '\n---\n'.join(pend) + ']\n\n' + texto)
+        if d.get('relogio'):
+            texto = ('[Mensagem enviada pelo relógio: responda em no máximo 2 frases curtas, sem listas e sem '
+                     'botões de ação, porque aparece numa tela pequena]\n' + texto)
+        if d.get('bloqueado'):
+            texto = ('[O celular está BLOQUEADO e qualquer pessoa pode estar falando: responda só perguntas gerais e '
+                     'ajude com alarme, timer e lembrete. Não use as Mãos, não leia mensagens, agenda, contatos nem '
+                     'arquivos, e não fale de dados pessoais; para isso peça para desbloquear]\n' + texto)
+        if remoto:
+            texto = (f'[{usuario()} está escrevendo de outro aparelho dele ({origem[7:] or "outro aparelho"}), pela Conta Gota; '
+                     f'é a mesma pessoa, converse normalmente. Botões de ação de celular só funcionam se este aparelho for um celular.]\n' + texto)
+        if d.get('esforco') in ('rapido', 'profundo'):
+            texto = ('[Responda rápido e direto, sem pesquisar a fundo]\n' if d['esforco'] == 'rapido'
+                     else '[Capriche: pense com calma, confira e aprofunde antes de responder]\n') + texto
+        texto = f'[Agora: {agora_texto()}]\n' + texto
+        t0 = time.time()
+        aviso_reserva = ''
+        try:
+            try:
+                resp = responder_com(g, texto, anexos)
+                if g['provedor'] in ('claude', 'codex') and LIMITE_RE.search(resp or '') and len(resp or '') < 300:
+                    raise RuntimeError(resp)
+            except Parado:
+                raise
+            except Exception as ex:
+                g2 = reserva_para(g) if LIMITE_RE.search(str(ex)) else None
+                if not g2:
+                    raise
+                log(f'reserva {g["id"]}: {g["provedor"]} no limite; usando {g2["provedor"]} {g2.get("conta") or "principal"}')
+                aviso_reserva = f'🔁 O limite do plano {nome_conta(g)} acabou por agora; respondi usando {nome_conta(g2)}.\n\n'
+                publicar('trabalho', gota=gid0, origem='gota', texto=f'Plano no limite: usando {nome_conta(g2)}…')
+                resp = responder_com(g2, texto, anexos)
+        except Parado:
+            log(f'parado {g["id"]} {time.time()-t0:.1f}s')
+            conversa_add(gid0, 'ela', RESPOSTA_PARADO, origem=origem, lida=lida)
+            return {'resposta': RESPOSTA_PARADO, 'parado': True}
+        except Exception as ex:
+            if remoto:   # o app local trata o erro sozinho; o remoto precisa ver a mensagem no histórico
+                conversa_add(gid0, 'ela', erro_amigavel(str(ex)), origem=origem, lida=lida, erro=True)
+            raise
+        finally:
+            if remoto:
+                publicar('pronto', gota=gid0, origem='remoto', texto='')
+        resp = aviso_reserva + resp
+        log(f'ok {g["id"]} {time.time()-t0:.1f}s')
+        conversa_add(gid0, 'ela', resp, origem=origem, lida=lida)
+        return {'resposta': resp}
+
+
+# ====================== rede v2: este cérebro como servidor de gotas (e cliente dos outros) ======================
+
+_assinantes, _trava_ass = {}, threading.Lock()      # aparelho -> até quando quer receber os eventos daqui
+TIPOS_REPASSE = ('trabalho', 'parcial', 'pronto', 'aprovar', 'aprovado', 'mensagem', 'conversa', 'lida', 'topico')
+_inicio = time.time()
+
+
+def versao_cerebro():
+    try:
+        return open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'VERSAO')).read().strip()
+    except Exception:
+        return ''
+
+
+def nome_local():
+    c = (REDE.cfg or {}) if REDE is not None else {}
+    return c.get('nome_aparelho') or (nome_pc() if PC else 'este celular')
+
+
+def info_servidor():
+    """O que este cérebro conta de si para os outros aparelhos (vai trancado na presença)."""
+    return {'plataforma': 'vps' if SEM_TELA else 'linux' if PC else 'android', 'versao': versao_cerebro(),
+            'aceita': bool(ler_json(CONFIG, {}).get('servidor', True)), 'desde': int(_inicio)}
+
+
+def gotas_v2():
+    out = []
+    for g in gotas():
+        if not g.get('visivel', True):
+            continue
+        x = {k: g.get(k) for k in ('id', 'nome', 'cor', 'provedor', 'modelo', 'roupa', 'forma', 'papel', 'pasta') if g.get(k)}
+        x.update(pronta=gota_pronta(g), ocupada=trava(g['id']).locked(), **conversa_resumo(g['id']))
+        out.append(x)
+    return out
+
+
+def assinantes_ativos():
+    agora = time.time()
+    with _trava_ass:
+        for a in [a for a, t in _assinantes.items() if t < agora]:
+            del _assinantes[a]
+        return list(_assinantes)
+
+
+def repassar_evento(e):
+    """publicar() → eventos ao vivo para os aparelhos que estão olhando este servidor."""
+    if REDE is None or e.get('tipo') not in TIPOS_REPASSE:
+        return
+    para = assinantes_ativos()
+    if para:
+        x = {k: v for k, v in e.items() if k != 'ev'}
+        REDE.enviar_eventos(para, [x])
+
+
+def _gota_v2(a):
+    gid = str(a.get('gota') or '')
+    if not any(x['id'] == gid for x in gotas()):
+        raise RuntimeError('essa gota não existe neste servidor')
+    return gid
+
+
+def _caminho_permitido(c):
+    c = os.path.realpath(os.path.expanduser(str(c or '')))
+    ok = (c.startswith(CASA + os.sep) or c.startswith('/tmp/') or c.startswith(RECEBIDOS + os.sep)
+          or c.startswith(PASTA_GOTA_SD + os.sep) or (not PC and c.startswith('/sdcard/')))
+    pasta_gota = os.path.realpath(PASTA) + os.sep
+    if c.startswith(pasta_gota) and not c.startswith(os.path.realpath(RECEBIDOS) + os.sep):
+        ok = False   # dados da Gota (chaves, tokens, a frase da rede): nunca saem daqui
+    if not ok or not os.path.isfile(c) or '/.' in c.replace(CASA, ''):
+        raise RuntimeError('arquivo não encontrado ou fora das pastas permitidas')
+    return c
+
+
+def servir_v2(op, a, m):
+    """Uma operação pedida por outro aparelho da conta (já conferido: a mensagem abriu com a frase da conta)."""
+    de, de_nome = m.get('de_aparelho', ''), str(m.get('de_nome') or 'outro aparelho')[:60]
+    cfg = ler_json(CONFIG, {})
+    if op == 'info':
+        return {'servidor': dict(info_servidor(), nome=nome_local()), 'gotas': gotas_v2()}
+    if not cfg.get('servidor', True):
+        raise RuntimeError(f'O {nome_local()} não está aceitando conversas de outros aparelhos (Configurações do servidor).')
+    if op == 'gotas':
+        return {'gotas': gotas_v2()}
+    if op == 'historico':
+        gid = _gota_v2(a)
+        limite = max(1, min(int(a.get('limite') or 30), 60))
+        msgs, mais = conversa_ler(gid, a.get('antes'), limite)
+        while msgs and len(json.dumps(msgs, ensure_ascii=False)) > 170000:   # cabe numa mensagem da rede
+            msgs, mais = msgs[1:], True
+        return {'mensagens': msgs, 'mais': mais}
+    if op == 'enviar':
+        gid = _gota_v2(a)
+        caminhos = []
+        for x in (a.get('anexos') or [])[:6]:
+            if isinstance(x, dict) and x.get('blob'):
+                dados = REDE.blob_baixar(x['blob'])
+                caminhos.append(salvar_arquivo(str(x.get('nome') or 'anexo'), base64.b64encode(dados).decode()))
+        d = {'gota': gid, 'texto': str(a.get('texto') or '')[:4000], 'anexos': caminhos, 'mostrar': a.get('mostrar'),
+             'modelo_conversa': a.get('modelo'), 'esforco': a.get('esforco')}
+        if not d['texto'] and not caminhos:
+            raise RuntimeError('mensagem vazia')
+        _assinar(de, ASSINATURA_PADRAO)
+
+        def rodar():
+            try:
+                conversar(d, origem='remoto:' + de_nome)
+            except Exception as ex:
+                log(f'v2 enviar {gid}: {ex}')
+        threading.Thread(target=rodar, daemon=True, name='v2-conversa').start()
+        return {'aceito': True}
+    if op == 'parar':
+        return {'ok': parar_gota(_gota_v2(a))}
+    if op == 'aprovar':
+        ok = responder_aprovacao(str(a.get('id') or ''), str(a.get('resposta') or ''))
+        return {'ok': ok, 'motivo': '' if ok else 'já respondida em outro aparelho'}
+    if op == 'assinar':
+        _assinar(de, float(a.get('ttl') or ASSINATURA_PADRAO))
+        with _ev:
+            pend = [x['ev'] for x in _aprov.values() if x['resposta'] is None]
+        return {'aprovacoes': pend, 'gotas': gotas_v2()}
+    if op == 'cancelar':
+        with _trava_ass:
+            _assinantes.pop(de, None)
+        return {'ok': True}
+    if op == 'lida':
+        conversa_lida(_gota_v2(a))
+        return {'ok': True}
+    if op == 'nova':
+        gid = _gota_v2(a)
+        gravar_json(f'{EST}/{gid}.json', {})
+        conversa_add(gid, 'sistema', 'Nova conversa', origem='remoto:' + de_nome)
+        return {'ok': True}
+    if op == 'arquivo':
+        c = _caminho_permitido(a.get('caminho'))
+        if os.path.getsize(c) > R.ARQUIVO_MAX:
+            raise RuntimeError('arquivo grande demais para mandar pela rede (máximo 12 MB)')
+        return {'blob': REDE.blob_enviar(open(c, 'rb').read(), dias=1), 'nome': os.path.basename(c), 'tamanho': os.path.getsize(c)}
+    if op == 'reiniciar':
+        log(f'reiniciando a pedido de {de_nome}')
+        threading.Timer(1.5, lambda: os._exit(0)).start()
+        return {'ok': True}
+    if op == 'config':
+        if a.get('nome'):
+            servidor_renomear(str(a['nome']))
+        if 'aceita' in a:
+            c2 = ler_json(CONFIG, {})
+            c2['servidor'] = bool(a['aceita'])
+            gravar_json(CONFIG, c2)
+        return {'servidor': dict(info_servidor(), nome=nome_local())}
+    extra = servir_extra(op, a, m)
+    if extra is not None:
+        return extra
+    raise RuntimeError(f'operação desconhecida: {op} (atualize a Gota deste aparelho)')
+
+
+def servir_extra(op, a, m):
+    """Operações das telas novas (tópicos, biblioteca, uso, fluxos…): preenchidas mais abaixo."""
+    f = _SERVIR_EXTRA.get(op)
+    return f(a, m) if f else None
+
+
+_SERVIR_EXTRA = {}
+ASSINATURA_PADRAO = R.ASSINATURA_S if R is not None else 150
+
+
+def _assinar(de, ttl):
+    if not de:
+        return
+    with _trava_ass:
+        _assinantes[de] = time.time() + max(10, min(float(ttl), 600))
+
+
+def servidor_renomear(nome):
+    nome = str(nome or '').strip()[:60]
+    if not nome or REDE is None or not REDE.cfg:
+        return
+    c = dict(REDE.cfg, nome_aparelho=nome)
+    REDE.configurar(c['url'], c['token'], c['conta'], c['aparelho'], nome, c['frase'])
+    REDE.atualizar_presenca()
+
+
+# ----- lado cliente: a janela daqui conversando com as gotas de outro servidor -----
+
+_olhando, _trava_olhando = {}, threading.Lock()   # servidor -> última vez que a janela daqui mexeu nele
+
+
+def ao_evento_remoto(de, de_nome, eventos):
+    for e in eventos:
+        if e.get('tipo') in TIPOS_REPASSE:
+            publicar('remoto', servidor=de, servidor_nome=de_nome, ev=e)
+
+
+def _olhar(sid):
+    with _trava_olhando:
+        novo = time.time() - _olhando.get(sid, 0) > 60
+        _olhando[sid] = time.time()
+    if novo:   # assina já (sem esperar o laço) para os eventos começarem a chegar
+        threading.Thread(target=lambda: _rpc_quieto(sid, 'assinar', {'ttl': ASSINATURA_PADRAO}), daemon=True).start()
+
+
+def _rpc_quieto(sid, op, args):
+    try:
+        return REDE.rpc(sid, op, args, timeout=20)
+    except Exception as ex:
+        log(f'v2 {op} {sid}: {str(ex)[:120]}')
+
+
+def laco_assinaturas():
+    """Renova as assinaturas dos servidores que a janela daqui está usando (enquanto ela estiver aberta)."""
+    while True:
+        time.sleep(55)
+        if REDE is None or not REDE.cfg:
+            continue
+        janela_aberta = time.time() - _ultimo_poll[0] < 120
+        with _trava_olhando:
+            ativos = [s for s, t in _olhando.items() if time.time() - t < 30 * 60]
+        for sid in ativos if janela_aberta else []:
+            threading.Thread(target=_rpc_quieto, args=(sid, 'assinar', {'ttl': ASSINATURA_PADRAO}), daemon=True).start()
+
+
+def _exigir_rede():
+    if REDE is None or not REDE.estado()['configurada']:
+        raise RuntimeError('Entre na Conta Gota para ver os seus outros servidores.')
+
+
+def servidores_lista():
+    """Este cérebro (Local) + os outros aparelhos da conta. v>=2 = servidor completo; v1 = só pedidos."""
+    local = {'id': 'local', 'nome': nome_local(), 'este': True, 'online': True, 'v': 2,
+             'servidor': info_servidor(), 'gotas': gotas_v2()}
+    out, erro = [local], ''
+    if REDE is not None and REDE.estado()['configurada']:
+        try:
+            for a in REDE.listar_cache(10):
+                if a.get('este') or a.get('app') == 'web' or str(a.get('id', '')).startswith('web-'):
+                    continue
+                out.append({k: a.get(k) for k in ('id', 'nome', 'online', 'visto', 'v', 'servidor', 'gotas', 'trancado', 'na_rede', 'app')})
+        except Exception as ex:
+            erro = f'Não consegui ver os outros servidores agora: {str(ex)[:120]}'
+    return {'servidores': out, 'erro': erro, 'conta': bool(REDE is not None and REDE.estado()['configurada'])}
+
+
+def servidor_chamar(d, op, args, timeout=40):
+    """Chama a operação no servidor pedido: 'local' roda aqui mesmo; os outros vão pela rede v2."""
+    sid = str(d.get('servidor') or 'local')
+    if sid == 'local' or (REDE is not None and REDE.cfg and sid == REDE.cfg.get('aparelho')):
+        return servir_v2(op, args, {'de_aparelho': '', 'de_nome': 'este aparelho'})
+    _exigir_rede()
+    _olhar(sid)
+    return REDE.rpc(sid, op, args, timeout=timeout)
+
+
+def servidor_enviar(d):
+    sid = str(d.get('servidor') or 'local')
+    args = {'gota': str(d.get('gota') or ''), 'texto': str(d.get('texto') or '')[:4000], 'mostrar': d.get('mostrar'),
+            'modelo': d.get('modelo'), 'esforco': d.get('esforco')}
+    if sid == 'local':
+        args['anexos'] = []
+        dd = dict(args, anexos=anexos_validos(d.get('anexos')), modelo_conversa=d.get('modelo'))
+        threading.Thread(target=lambda: conversar(dd, origem='app'), daemon=True).start()
+        return {'aceito': True}
+    _exigir_rede()
+    anexos = []
+    for c in anexos_validos(d.get('anexos')):
+        anexos.append({'blob': REDE.blob_enviar(open(c, 'rb').read(), dias=2), 'nome': os.path.basename(c)[16:]})
+    args['anexos'] = anexos
+    return servidor_chamar(d, 'enviar', args, timeout=60)
+
+
+def servidor_baixar(d):
+    """Arquivo que a gota de outro servidor criou: vem trancado e fica em recebidos/ (para abrir ou compartilhar)."""
+    r = servidor_chamar(d, 'arquivo', {'caminho': str(d.get('caminho') or '')}, timeout=120)
+    if d.get('servidor') in (None, '', 'local'):
+        return {'caminho': _caminho_permitido(d.get('caminho')), 'nome': os.path.basename(str(d.get('caminho')))}
+    dados = REDE.blob_baixar(r['blob'])
+    cam = salvar_arquivo(r.get('nome') or 'arquivo', base64.b64encode(dados).decode())
+    return {'caminho': cam, 'nome': r.get('nome') or os.path.basename(cam)}
+
+
+def servidores_parear(d):
+    """O app/janela leu o QR (ou colou o código) de um servidor novo: ele entra nesta conta."""
+    _exigir_rede()
+    try:
+        R.codigo_ler(d.get('codigo'))
+    except ValueError:
+        return {'erro': 'Código inválido. Confira e tente de novo (são 32 letras e números).'}
+    try:
+        REDE.parear_aceitar(d.get('codigo'), {'email': ler_json(CONTA_PC, {}).get('email', '') or str(d.get('email') or '')})
+    except Exception as ex:
+        return {'erro': f'Não deu certo: {str(ex)[:160]}. O código vale 2 minutos; gere outro no servidor.'}
+    log('servidor novo pareado por código')
+    return {'ok': True, 'aviso': 'Pronto! O servidor entra na sua conta em alguns segundos.'}
+
+
+def servidores_convite(d):
+    _exigir_rede()
+    nome = str(d.get('nome') or 'Servidor').strip()[:60] or 'Servidor'
+    cod = REDE.convite_criar(nome, {'email': ler_json(CONTA_PC, {}).get('email', '') or str(d.get('email') or '')})
+    base = os.environ.get('GOTA_SITE') or 'https://getgota.com.br'
+    return {'codigo': cod, 'expira': time.time() + 900,
+            'comando': f'curl -fsSL {base}/servidor | bash -s -- --convite {cod}',
+            'comando_local': f'gota servidor convite {cod}'}
+
+
+
+def rota_servidores(p, d):
+    """Menu de servidores e chat completo com as gotas de qualquer servidor da conta (este = 'local')."""
+    try:
+        if p == '/servidores':
+            return servidores_lista()
+        if p == '/servidores/gotas':
+            return servidor_chamar(d, 'gotas', {})
+        if p == '/servidores/info':
+            return servidor_chamar(d, 'info', {})
+        if p == '/servidores/historico':
+            return servidor_chamar(d, 'historico', {'gota': d.get('gota'), 'antes': d.get('antes'), 'limite': d.get('limite') or 30})
+        if p == '/servidores/enviar':
+            return servidor_enviar(d)
+        if p in ('/servidores/parar', '/servidores/lida', '/servidores/nova'):
+            return servidor_chamar(d, p.rsplit('/', 1)[1], {'gota': d.get('gota')})
+        if p == '/servidores/aprovar':
+            return servidor_chamar(d, 'aprovar', {'id': d.get('id'), 'resposta': d.get('resposta')})
+        if p == '/servidores/assinar':
+            return servidor_chamar(d, 'assinar', {'ttl': ASSINATURA_PADRAO})
+        if p == '/servidores/arquivo':
+            return servidor_baixar(d)
+        if p == '/servidores/reiniciar':
+            if str(d.get('servidor') or 'local') == 'local':
+                log('reiniciando a pedido da janela')
+                threading.Timer(1.0, lambda: os._exit(0)).start()
+                return {'ok': True}
+            return servidor_chamar(d, 'reiniciar', {})
+        if p == '/servidores/config':
+            args = {k: d[k] for k in ('nome', 'aceita') if k in d}
+            return servidor_chamar(d, 'config', args)
+        if p == '/servidores/parear':
+            return servidores_parear(d)
+        if p == '/servidores/convite':
+            return servidores_convite(d)
+        if p == '/servidores/remover':
+            _exigir_rede()
+            sid = str(d.get('servidor') or '')
+            if not sid or sid == 'local' or sid == REDE.cfg.get('aparelho'):
+                return {'erro': 'Para tirar este aparelho, saia da Conta Gota nele.'}
+            REDE.remover_aparelho(sid)
+            REDE._lista_cache = (0.0, None)
+            return {'ok': True}
+        if p == '/servidores/op':   # operações das telas novas (tópicos, biblioteca, uso, fluxos…) em qualquer servidor
+            op = str(d.get('op') or '')
+            if op not in _SERVIR_EXTRA:
+                return {'erro': 'operação desconhecida'}
+            return servidor_chamar(d, op, d.get('args') if isinstance(d.get('args'), dict) else {}, timeout=60)
+        if p == '/servidor/estado':
+            est_ = REDE.estado() if REDE is not None else {}
+            return dict(info_servidor(), nome=nome_local(), na_conta=bool(est_.get('configurada')), ligada=bool(est_.get('ligada')),
+                        erro=est_.get('erro', ''), aparelho=est_.get('aparelho', ''), olhando=len(assinantes_ativos()))
+        if p == '/servidor/config':
+            c2 = ler_json(CONFIG, {})
+            if 'aceita' in d:
+                c2['servidor'] = bool(d['aceita'])
+            if 'reserva' in d:
+                c2['reserva'] = bool(d['reserva'])
+            gravar_json(CONFIG, c2)
+            if d.get('nome'):
+                servidor_renomear(d['nome'])
+            if REDE is not None:
+                REDE.atualizar_presenca()
+            return dict(info_servidor(), nome=nome_local(), reserva=c2.get('reserva', True))
+        if p == '/conversas/historico':
+            msgs, mais = conversa_ler(str(d.get('gota') or ''), d.get('antes'), max(1, min(int(d.get('limite') or 50), 200)))
+            return {'mensagens': msgs, 'mais': mais}
+        if p == '/conversas/lida':
+            conversa_lida(str(d.get('gota') or ''))
+            return {'ok': True}
+        if p == '/conversas/resumo':
+            return {'gotas': {g['id']: conversa_resumo(g['id']) for g in gotas()}}
+    except TimeoutError as ex:
+        return {'erro': str(ex)}
+    except Exception as ex:
+        log(f'erro {p}: {str(ex)[:200]}')
+        return {'erro': str(ex)[:200]}
+    return {'erro': 'não encontrado'}
 
 
 ARQ_APP = {'index.html': 'text/html; charset=utf-8', 'app.js': 'text/javascript; charset=utf-8',
@@ -2426,6 +3067,8 @@ class H(BaseHTTPRequestHandler):
             return self._json(200, {'ok': True})
         if PC and p == '/abrir':
             return self._json(200, abrir_no_pc(d))
+        if p.startswith('/servidores') or p.startswith('/servidor/') or p.startswith('/conversas'):
+            return self._json(200, rota_servidores(p, d))
         if p == '/remotas':
             return self._json(200, remotas_estado())
         if p == '/remotas/adicionar':
@@ -2494,7 +3137,11 @@ class H(BaseHTTPRequestHandler):
             return self._json(200, {'eventos': ev, 'seq': seq})
         if p == '/caixa/lida':
             with _trava_global:
-                gravar_json(CAIXA, [m for m in ler_json(CAIXA, []) if m.get('id') != d.get('id')])
+                caixa_ = ler_json(CAIXA, [])
+                gravar_json(CAIXA, [m for m in caixa_ if m.get('id') != d.get('id')])
+            gm = next((m.get('gota') for m in caixa_ if m.get('id') == d.get('id')), None)
+            if gm:
+                conversa_lida(gm)
             return self._json(200, {'ok': True})
         if p == '/aprovacao':
             return self._json(200, {'ok': responder_aprovacao(d.get('id', ''), d.get('resposta', ''))})
@@ -2591,10 +3238,12 @@ class H(BaseHTTPRequestHandler):
                 REDE.atualizar_presenca()
             try: os.remove(f'{EST}/{d.get("id")}.json')
             except Exception: pass
+            conversa_apagar(d.get('id'))
             return self._json(200, {'ok': True})
         if p == '/nova':
             g = gota(d.get('gota', 'gota'))
             gravar_json(f'{EST}/{g["id"]}.json', {})
+            conversa_add(g['id'], 'sistema', 'Nova conversa', origem='app')
             log(f'nova conversa: {g["id"]}')
             return self._json(200, {'ok': True})
         if p == '/maos-resultado':
@@ -2633,62 +3282,11 @@ class H(BaseHTTPRequestHandler):
             if not texto_:
                 return self._json(400, {'erro': 'mensagem vazia'})
             parar_gota(gota(d.get('gota', 'gota'))['id'])
-            d = dict(d, texto=prefixo_correcao() + texto_)
+            d = dict(d, texto=prefixo_correcao() + texto_, mostrar=d.get('mostrar') or texto_)
             p = '/chat'
         if p == '/chat':
-            texto = (d.get('texto') or '').strip()[:4000]
-            anexos = anexos_validos(d.get('anexos'))
-            if not texto and not anexos:
-                return self._json(400, {'erro': 'mensagem vazia'})
-            g = gota(d.get('gota', 'gota'))
-            mb = re.fullmatch(BOTOES, texto.strip().lower())
-            if mb:
-                r_ = tratar_botao(g, mb.group(1), mb.group(2))
-                if isinstance(r_, dict):
-                    return self._json(200, r_)
-                if r_:   # "Editar": vira um pedido para a gota reescrever
-                    texto = r_
-            if not gota_pronta(g):
-                if g['provedor'] == 'auto':
-                    msg = ('Para eu conseguir responder, conecte uma conta de IA: toque na engrenagem ⚙️ aqui em cima '
-                           'e escolha Claude ou ChatGPT. Leva menos de um minuto!')
-                elif g['provedor'] in ('claude', 'codex'):
-                    nome_p = 'do Claude' if g['provedor'] == 'claude' else 'do ChatGPT'
-                    msg = (f'Esta gota usa a sua conta {nome_p}, que ainda não está conectada: toque na engrenagem ⚙️ '
-                           'aqui em cima e depois em Conectar.')
-                else:
-                    msg = (f'Esta gota usa o {CATALOGO[g["provedor"]]["nome"].split(" (")[0]}, que precisa de uma chave: '
-                           'toque na engrenagem ⚙️ e cole a chave em Provedores.')
-                if PC:
-                    msg = msg.replace('toque na engrenagem ⚙️ aqui em cima', 'clique em ⚙️ Configurações (embaixo, à esquerda)') \
-                             .replace('toque na engrenagem ⚙️', 'clique em ⚙️ Configurações').replace('depois em Conectar', 'depois em Contas de IA › Conectar').replace('em Provedores', 'em Contas de IA')
-                return self._json(200, {'resposta': msg})
-            g = efetivo(g)
-            with trava(g['id']):
-                e = estado(g['id'])
-                pend = e.pop('pendente', None)
-                if pend:
-                    gravar_json(f'{EST}/{g["id"]}.json', e)
-                    texto = ('[Contexto: desde a última conversa você (a gota) mostrou sozinha estas mensagens à pessoa:\n'
-                             + '\n---\n'.join(pend) + ']\n\n' + texto)
-                if d.get('relogio'):
-                    texto = ('[Mensagem enviada pelo relógio: responda em no máximo 2 frases curtas, sem listas e sem '
-                             'botões de ação, porque aparece numa tela pequena]\n' + texto)
-                if d.get('bloqueado'):
-                    texto = ('[O celular está BLOQUEADO e qualquer pessoa pode estar falando: responda só perguntas gerais e '
-                             'ajude com alarme, timer e lembrete. Não use as Mãos, não leia mensagens, agenda, contatos nem '
-                             'arquivos, e não fale de dados pessoais; para isso peça para desbloquear]\n' + texto)
-                texto = f'[Agora: {agora_texto()}]\n' + texto
-                t0 = time.time()
-                try:
-                    resp = (responder_claude(g, texto_com_anexos(texto, anexos)) if g['provedor'] == 'claude'
-                            else responder_codex(g, texto_com_anexos(texto, anexos)) if g['provedor'] == 'codex'
-                            else responder_api(g, texto, anexos))
-                except Parado:
-                    log(f'parado {g["id"]} {time.time()-t0:.1f}s')
-                    return self._json(200, {'resposta': RESPOSTA_PARADO, 'parado': True})
-                log(f'ok {g["id"]} {time.time()-t0:.1f}s')
-                return self._json(200, {'resposta': resp})
+            r_ = conversar(d, origem='app')
+            return self._json(r_.pop('_codigo', 200), r_)
         self._json(404, {'erro': 'não encontrado'})
 
     def rota_integracoes(self, p, d):
@@ -2888,6 +3486,7 @@ if __name__ == '__main__':
     else:
         log(f'integrações indisponíveis: {_erro_integracoes}')
     threading.Thread(target=agendador, daemon=True).start()
+    threading.Thread(target=laco_assinaturas, daemon=True).start()
     if REDE is not None:
         try:
             REDE.carregar()   # já estava na Conta Gota: liga a rede sozinha

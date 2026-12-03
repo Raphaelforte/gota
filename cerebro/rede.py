@@ -10,10 +10,21 @@ Cripto (v1):
   tag   = HMAC-SHA256(km, b'v1' || nonce || ct)
   blob  = base64url(b'v1' || nonce || ct || tag), sem '='
 
+Rede v2 (servidores): qualquer cérebro (Android, PC, VPS) é um "servidor" que hospeda gotas; os clientes (app, janela do
+PC, Gota na web) conversam com elas por completo. Tudo continua dentro dos mesmos blobs trancados, com tipos novos
+(aparelhos antigos ignoram tipos que não conhecem; os pedidos v1 continuam funcionando):
+  v2.pedir   {op, args}            -> v2.resposta {ref, dados | erro}
+      ops: info, gotas, historico{gota, antes, limite}, enviar{gota, texto, anexos}, parar{gota}, aprovar{id, resposta},
+           assinar{ttl}, arquivo{caminho}, nova{gota}, reiniciar, config{nome?}
+  v2.evento  {eventos: [...]}      eventos ao vivo do servidor para quem assinou: trabalho, parcial, pronto, aprovar,
+                                    aprovado, mensagem, resposta
+  Anexos e arquivos grandes vão como blobs trancados no servidor da conta (/v1/blob, com validade).
+  Parear: códigos de uso único "ID.SEGREDO" (o servidor da conta só vê o ID; o SEGREDO tranca a frase no caminho).
+
 Este arquivo é independente (não importa o servidor de nenhuma Gota): quem usa passa a pasta e os callbacks.
 Uso: python3 rede.py teste   (testes da cripto)
 """
-import base64, hashlib, hmac, json, os, secrets, threading, time, unicodedata, urllib.error, urllib.request, uuid
+import base64, hashlib, hmac, json, os, re, secrets, threading, time, unicodedata, urllib.error, urllib.request, uuid
 
 VERSAO = b'v1'
 ITERACOES = 200000
@@ -22,6 +33,11 @@ MAX_PRESENCA = 60 * 1024      # o servidor aceita até 64 KB
 MAX_MSG = 250 * 1024          # o servidor aceita até 256 KB
 PRESENCA_S = 60
 TEXTO_MAX = 8000
+PROTOCOLO = 2                 # versão da rede que este cérebro fala (vai na presença)
+MAX_BLOB = 24 * 1024 * 1024   # blob trancado (texto) no servidor da conta
+ARQUIVO_MAX = 12 * 1024 * 1024
+ASSINATURA_S = 150            # quem assinou os eventos de um servidor precisa renovar antes disso
+B32 = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'   # sem 0/O, 1/I: fácil de ler e digitar
 
 
 class SessaoExpirou(Exception):
@@ -128,6 +144,79 @@ def _ler(cam, padrao):
         return padrao
 
 
+def codigo_novo():
+    """Código de uso único "ID.SEGREDO" (16 + 16 letras): o servidor da conta só conhece o ID."""
+    gerar = lambda n: ''.join(secrets.choice(B32) for _ in range(n))
+    return gerar(16) + '.' + gerar(16)
+
+
+def codigo_ler(texto):
+    """Aceita o código puro, com espaços/traços, ou dentro de gota://parear?c=… / --convite …. Devolve (id, segredo)."""
+    t = str(texto or '').strip()
+    if 'c=' in t:
+        t = t.split('c=', 1)[1].split('&', 1)[0]
+    t = ''.join(ch for ch in t.upper() if ch in B32 or ch == '.')
+    if t.count('.') != 1:
+        if len(t) == 32 and '.' not in t:
+            t = t[:16] + '.' + t[16:]
+        else:
+            raise ValueError('código inválido')
+    i, seg = t.split('.')
+    if len(i) != 16 or len(seg) != 16:
+        raise ValueError('código inválido')
+    return i, seg
+
+
+def codigo_bonito(codigo):
+    """ABCD-EFGH-… para mostrar e digitar."""
+    i, seg = codigo_ler(codigo)
+    grupos = lambda x: '-'.join(x[k:k + 4] for k in range(0, len(x), 4))
+    return grupos(i) + '.' + grupos(seg)
+
+
+def chaves_codigo(i, seg):
+    return derivar(seg, 'parear:' + i)
+
+
+def _http_solto(url, metodo, rota, corpo=None, token=None, timeout=30):
+    """HTTP com o servidor da conta sem uma Rede configurada (pareamento de um servidor novo)."""
+    h = {'Content-Type': 'application/json', 'Accept': 'application/json', 'User-Agent': 'Gota-Rede/2'}
+    if token:
+        h['Authorization'] = 'Bearer ' + token
+    req = urllib.request.Request(url.rstrip('/') + rota, method=metodo, headers=h,
+                                 data=json.dumps(corpo).encode() if corpo is not None else None)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read() or b'{}')
+    except urllib.error.HTTPError as ex:
+        try:
+            erro = json.loads(ex.read() or b'{}').get('erro') or f'erro {ex.code}'
+        except Exception:
+            erro = f'erro {ex.code}'
+        raise RuntimeError(erro)
+
+
+def parear_iniciar(url, nome):
+    """No servidor novo: registra um código de 2 minutos. Devolve o código (para o QR)."""
+    cod = codigo_novo()
+    i, _ = codigo_ler(cod)
+    _http_solto(url, 'POST', '/v1/parear/novo', {'id': i, 'nome': str(nome or 'Servidor')[:60]})
+    return cod
+
+
+def parear_buscar(url, codigo):
+    """No servidor novo: o app já aceitou? Devolve None (ainda esperando) ou a configuração completa da rede
+    {url, token, conta, aparelho, nome_aparelho, frase}. Serve tanto para o QR (parear) quanto para o convite."""
+    i, seg = codigo_ler(codigo)
+    r = _http_solto(url, 'GET', '/v1/parear/' + i)
+    if r.get('estado') != 'pronto':
+        return None
+    dados = decifrar_json(chaves_codigo(i, seg), r.get('blob') or '')
+    return {'url': str(dados.get('url') or url), 'token': r['token'], 'conta': r['conta'], 'aparelho': r['aparelho'],
+            'nome_aparelho': str(r.get('nome') or dados.get('nome') or 'Servidor')[:60], 'frase': dados['frase'],
+            'email': str(dados.get('email') or '')}
+
+
 # ---------------- cliente ----------------
 
 class Rede:
@@ -140,7 +229,8 @@ class Rede:
     app: "produto" ou "pessoal".
     """
 
-    def __init__(self, pasta, executar=None, ao_responder=None, gotas=None, app='produto', log=None, max_execucoes=2):
+    def __init__(self, pasta, executar=None, ao_responder=None, gotas=None, app='produto', log=None, max_execucoes=2,
+                 servir=None, ao_evento=None, extra_presenca=None):
         self.pasta = pasta
         self.arquivo = os.path.join(pasta, 'rede.json')
         self.arq_pend = os.path.join(pasta, 'rede-pendentes.json')
@@ -163,6 +253,15 @@ class Rede:
         self._sem = threading.Semaphore(max_execucoes)
         self._ultima_presenca = (None, 0.0)
         self._forcar = False
+        # v2 (servidores)
+        self.servir = servir                  # servir(op, args, msg) -> dados (dict): este cérebro como servidor
+        self.ao_evento = ao_evento            # ao_evento(de_aparelho, de_nome, eventos): eventos ao vivo de outro servidor
+        self.extra_presenca = extra_presenca  # () -> dict com dados do servidor (plataforma, versão…)
+        self._sem_v2 = threading.Semaphore(6)
+        self._fila_ev = {}                    # aparelho -> [eventos] esperando para ir juntos
+        self._trava_ev = threading.Lock()
+        self._acorda_ev = threading.Event()
+        self._lista_cache = (0.0, None)
 
     # ----- configuração -----
 
@@ -275,15 +374,25 @@ class Rede:
         try:
             for g in (self.gotas() if self.gotas else [])[:40]:
                 x = {k: str(g.get(k) or '')[:80] for k in ('id', 'nome', 'cor', 'provedor')}
+                for k in ('papel', 'forma', 'roupa'):
+                    if g.get(k):
+                        x[k] = str(g[k])[:40]
                 if g.get('descricao'):
                     x['descricao'] = str(g['descricao'])[:200]
                 gs.append(x)
         except Exception as ex:
             self.log(f'rede: gotas: {ex}')
-        return {'nome_aparelho': (self.cfg or {}).get('nome_aparelho', ''), 'app': self.app, 'gotas': gs}
+        p = {'nome_aparelho': (self.cfg or {}).get('nome_aparelho', ''), 'app': self.app, 'gotas': gs, 'v': PROTOCOLO}
+        if self.extra_presenca:
+            try:
+                p['servidor'] = self.extra_presenca()
+            except Exception as ex:
+                self.log(f'rede: presença do servidor: {ex}')
+        return p
 
     def publicar_presenca(self, gotas=None):
-        p = self.minha_presenca() if gotas is None else {'nome_aparelho': self.cfg['nome_aparelho'], 'app': self.app, 'gotas': gotas}
+        p = self.minha_presenca() if gotas is None else {'nome_aparelho': self.cfg['nome_aparelho'], 'app': self.app, 'gotas': gotas,
+                                                         'v': PROTOCOLO}
         blob = cifrar(self.chaves(), p)
         if len(blob) > MAX_PRESENCA:
             raise ValueError('lista de gotas grande demais')
@@ -326,12 +435,28 @@ class Rede:
                     p = decifrar_json(k, a['blob'])
                     item.update(na_rede=True, app=str(p.get('app') or '')[:20],
                                 nome=str(p.get('nome_aparelho') or item['nome'])[:60],
-                                gotas=[{x: str(gg.get(x) or '')[:200] for x in ('id', 'nome', 'cor', 'provedor', 'descricao') if gg.get(x)}
+                                gotas=[{x: str(gg.get(x) or '')[:200] for x in ('id', 'nome', 'cor', 'provedor', 'descricao', 'papel',
+                                                                              'forma', 'roupa') if gg.get(x)}
                                        for gg in (p.get('gotas') or []) if isinstance(gg, dict)][:40])
+                    try:
+                        item['v'] = int(p.get('v') or 1)
+                    except (TypeError, ValueError):
+                        item['v'] = 1
+                    if isinstance(p.get('servidor'), dict):
+                        item['servidor'] = {str(k)[:30]: (v[:80] if isinstance(v, str) else v) for k, v in list(p['servidor'].items())[:20]
+                                            if isinstance(v, (str, int, float, bool))}
                 except Exception:
                     item['trancado'] = True   # outra frase (ou dado estranho): não mostra nada dele
             saida.append(item)
+        self._lista_cache = (time.time(), saida)
         return saida
+
+    def listar_cache(self, idade=15):
+        """listar() guardado por alguns segundos (a janela pergunta muito)."""
+        t, l = self._lista_cache
+        if l is not None and time.time() - t < idade:
+            return l
+        return self.listar()
 
     @staticmethod
     def achar_aparelho(aparelhos, quem):
@@ -462,6 +587,23 @@ class Rede:
             return
         self._vistos = (self._vistos + [mid])[-500:]
         tipo = m.get('tipo')
+        if tipo == 'v2.pedir':
+            threading.Thread(target=self._servir_v2, args=(m,), daemon=True, name='rede-v2').start()
+            return
+        if tipo == 'v2.resposta':
+            ref = str(m.get('ref') or '')
+            with self._cond:
+                if ref in self._esperando:
+                    self._respostas[ref] = m
+                    self._cond.notify_all()
+            return
+        if tipo == 'v2.evento':
+            if self.ao_evento and isinstance(m.get('eventos'), list):
+                try:
+                    self.ao_evento(m['de_aparelho'], str(m.get('de_nome') or ''), [e for e in m['eventos'] if isinstance(e, dict)][:200])
+                except Exception as ex:
+                    self.log(f'rede: ao_evento: {ex}')
+            return
         if tipo == 'pedido':
             threading.Thread(target=self._executar, args=(m,), daemon=True, name='rede-pedido').start()
         elif tipo in ('resposta', 'erro'):
@@ -496,6 +638,141 @@ class Rede:
                 self._enviar(m['de_aparelho'], r)
             except Exception as ex:
                 self.log(f'rede: não consegui mandar a resposta: {ex}')
+
+
+    # ----- v2: servidores -----
+
+    def _servir_v2(self, m):
+        with self._sem_v2:
+            r = self._base('v2.resposta', m['de_aparelho'])
+            r['ref'] = m['id']
+            try:
+                if not self.servir:
+                    raise RuntimeError('este aparelho não é um servidor de gotas')
+                args = m.get('args') if isinstance(m.get('args'), dict) else {}
+                r['dados'] = self.servir(str(m.get('op') or ''), args, m) or {}
+            except Exception as ex:
+                r['erro'] = str(ex)[:300] or type(ex).__name__
+            try:
+                if len(cifrar(self.chaves(), r)) > MAX_MSG and 'dados' in r:
+                    r = dict(r, dados={}, erro='resposta grande demais')
+                self._enviar(m['de_aparelho'], r)
+            except Exception as ex:
+                self.log(f'rede v2: não consegui responder {m.get("op")}: {ex}')
+
+    def rpc(self, para, op, args=None, timeout=40):
+        """Chama uma operação num servidor (outro aparelho da conta) e espera a resposta (dados)."""
+        m = self._base('v2.pedir', para)
+        m.update(op=str(op), args=args or {})
+        with self._cond:
+            self._esperando.add(m['id'])
+        try:
+            self._enviar(para, m)
+        except Exception:
+            with self._cond:
+                self._esperando.discard(m['id'])
+            raise
+        fim = time.time() + timeout
+        with self._cond:
+            while m['id'] not in self._respostas:
+                resta = fim - time.time()
+                if resta <= 0:
+                    self._esperando.discard(m['id'])
+                    raise TimeoutError('o servidor não respondeu a tempo (pode estar desligado ou sem internet)')
+                self._cond.wait(min(resta, 5))
+            self._esperando.discard(m['id'])
+            r = self._respostas.pop(m['id'])
+        if r.get('erro'):
+            raise RuntimeError(str(r['erro']))
+        return r.get('dados') if isinstance(r.get('dados'), dict) else {}
+
+    def enviar_eventos(self, para_aparelhos, eventos):
+        """Põe eventos na fila de cada aparelho; vão juntos (no máximo um envio a cada ~0,4 s por aparelho)."""
+        if not self.cfg or not para_aparelhos or not eventos:
+            return
+        with self._trava_ev:
+            for a in para_aparelhos:
+                l = self._fila_ev.setdefault(a, [])
+                l.extend(eventos)
+                del l[:-200]
+            if not getattr(self, '_thread_ev', None) or not self._thread_ev.is_alive():
+                self._thread_ev = threading.Thread(target=self._laco_eventos, daemon=True, name='rede-eventos')
+                self._thread_ev.start()
+        self._acorda_ev.set()
+
+    def _laco_eventos(self):
+        while True:
+            if not self._acorda_ev.wait(60):
+                with self._trava_ev:
+                    if not self._fila_ev:
+                        return
+            self._acorda_ev.clear()
+            time.sleep(0.4)
+            with self._trava_ev:
+                filas, self._fila_ev = self._fila_ev, {}
+            for a, evs in filas.items():
+                try:
+                    m = self._base('v2.evento', a)
+                    m['eventos'] = evs
+                    while len(cifrar(self.chaves(), m)) > MAX_MSG and len(m['eventos']) > 1:
+                        m['eventos'] = m['eventos'][len(m['eventos']) // 2:]
+                    self._enviar(a, m)
+                except Exception as ex:
+                    self.log(f'rede v2: eventos para {a}: {ex}')
+
+    # ----- blobs (anexos e arquivos) -----
+
+    def _http_texto(self, metodo, rota, texto=None, timeout=120):
+        c = self.cfg
+        if not c:
+            raise Indisponivel('a rede de gotas está desligada (entre na Conta Gota)')
+        req = urllib.request.Request(c['url'] + rota, method=metodo, data=texto.encode() if texto is not None else None,
+                                     headers={'Authorization': 'Bearer ' + c['token'], 'Content-Type': 'text/plain',
+                                              'User-Agent': 'Gota-Rede/2'})
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read()
+        except urllib.error.HTTPError as ex:
+            try:
+                erro = json.loads(ex.read() or b'{}').get('erro') or f'erro {ex.code}'
+            except Exception:
+                erro = f'erro {ex.code}'
+            raise RuntimeError(erro)
+
+    def blob_enviar(self, dados, dias=3):
+        """bytes -> id do blob trancado guardado no servidor da conta (apagado sozinho depois de `dias`)."""
+        if len(dados) > ARQUIVO_MAX:
+            raise ValueError(f'arquivo grande demais (máximo {ARQUIVO_MAX // 1024 // 1024} MB)')
+        blob = cifrar(self.chaves(), bytes(dados))
+        r = json.loads(self._http_texto('PUT', f'/v1/blob?dias={int(dias)}', blob) or b'{}')
+        if not r.get('id'):
+            raise RuntimeError(r.get('erro') or 'o servidor da conta não guardou o arquivo')
+        return r['id']
+
+    def blob_baixar(self, bid):
+        if not re.fullmatch(r'[a-f0-9]{24}', str(bid or '')):
+            raise ValueError('arquivo inválido')
+        return decifrar(self.chaves(), self._http_texto('GET', '/v1/blob/' + bid).decode())
+
+    # ----- pareamento (lado de quem já está na conta: o app) -----
+
+    def parear_aceitar(self, codigo, extra=None):
+        """O app leu o QR do servidor novo: manda a frase trancada com o segredo do código."""
+        i, seg = codigo_ler(codigo)
+        dados = dict(extra or {}, frase=self.cfg['frase'], url=self.cfg['url'])
+        blob = cifrar(chaves_codigo(i, seg), dados)
+        return self._http('POST', '/v1/parear/aceitar', {'id': i, 'blob': blob})
+
+    def convite_criar(self, nome='Servidor', extra=None):
+        """Convite para instalar um servidor novo (vale 15 min). Devolve o código ID.SEGREDO."""
+        cod = codigo_novo()
+        i, seg = codigo_ler(cod)
+        dados = dict(extra or {}, frase=self.cfg['frase'], url=self.cfg['url'], nome=str(nome or 'Servidor')[:60])
+        self._http('POST', '/v1/convite', {'id': i, 'blob': cifrar(chaves_codigo(i, seg), dados), 'nome': str(nome or 'Servidor')[:60]})
+        return cod
+
+    def remover_aparelho(self, aid):
+        return self._http('POST', '/v1/aparelho/remover', {'id': str(aid)})
 
 
 # ---------------- testes ----------------
@@ -537,6 +814,14 @@ def _testes():
             t = time.time()
             self.assertIs(derivar('minha frase secreta 1', 'conta-x'), self.k)
             self.assertLess(time.time() - t, 0.05)
+
+        def test_codigo(self):
+            c = codigo_novo()
+            self.assertEqual(codigo_ler(c), tuple(c.split('.')))
+            self.assertEqual(codigo_ler(codigo_bonito(c)), tuple(c.split('.')))
+            self.assertEqual(codigo_ler('gota://parear?c=' + c.lower()), tuple(c.split('.')))
+            with self.assertRaises(ValueError):
+                codigo_ler('curto.demais')
 
         def test_formato(self):
             b = _deb64(cifrar(self.k, b'abc'))
