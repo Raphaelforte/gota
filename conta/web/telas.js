@@ -27,7 +27,7 @@ function seletorServidor() {
   if (!l.some(s => s.id === T.serv)) T.serv = (l.find(s => s.id === 'local') || l[0] || { id: 'local' }).id;   // na web não há "local"
   if (l.length < 2) return null;
   const sel = h('select', { class: 'sel-serv', title: 'Servidor', onchange: ev => { T.serv = ev.target.value; T.servEscolhido = true; T.topico = null; C.recarregar(); } },
-    ...l.map(s => h('option', { value: s.id, selected: s.id === T.serv }, (C.PLAT[(s.servidor || {}).plataforma] || '🌐') + ' ' + s.nome + (s.id === 'local' ? ' (este)' : ''))));
+    ...l.map(s => h('option', { value: s.id, selected: s.id === T.serv }, s.nome + (s.id === 'local' ? ' (este)' : ''))));
   return sel;
 }
 
@@ -216,7 +216,7 @@ function usoDiario(r) {
 
 // ---------- Biblioteca ----------
 
-const TIPOS_BIB = [['', 'Tudo', '🗂️'], ['imagem', 'Imagens', '🖼️'], ['documento', 'Documentos', '📄'], ['planilha', 'Planilhas', '📊'], ['audio', 'Áudio', '🎵'], ['video', 'Vídeo', '🎬'], ['codigo', 'Código', '💻'], ['outro', 'Outros', '📎']];
+const TIPOS_BIB = [['', 'Tudo', 'pasta'], ['imagem', 'Imagens', 'imagem'], ['documento', 'Documentos', 'documento'], ['planilha', 'Planilhas', 'planilha'], ['audio', 'Áudio', 'audio'], ['video', 'Vídeo', 'video'], ['codigo', 'Código', 'codigo'], ['outro', 'Outros', 'clipe']];
 
 async function telaBiblioteca() {
   const busca = h('input', { type: 'search', placeholder: 'Buscar arquivo…', value: T.bibBusca, class: 'busca-tela' });
@@ -224,13 +224,13 @@ async function telaBiblioteca() {
   acoes(seletorServidor(), busca);
   const r = await op('biblioteca', { tipo: T.bib, busca: T.bibBusca });
   const chips = h('div', { class: 'abas-tela' }, ...TIPOS_BIB.filter(([t]) => !t || r.contagem[t]).map(([t, n, ic]) =>
-    h('button', { class: 'chip-op' + (T.bib === t ? ' sel' : ''), onclick: () => { T.bib = t; C.recarregar(); } }, `${ic} ${n}` + (t ? ` (${r.contagem[t]})` : ` (${r.total})`))));
+    h('button', { class: 'aba-sub' + (T.bib === t ? ' sel' : ''), onclick: () => { T.bib = t; C.recarregar(); } }, C.icone(ic, 15), n, h('span', { class: 'conta-sub' }, String(t ? r.contagem[t] : r.total)))));
   if (!r.arquivos.length) return [chips, vazio(T.bib || T.bibBusca ? 'Nada com esse filtro.' : 'Nenhum arquivo ainda.', 'Planilhas, PDFs, imagens e áudios que as gotas criarem aparecem aqui, junto com os arquivos que você mandou para elas.')];
   const grade = h('div', { class: 'grade grade-arq' });
   const gs = Object.fromEntries(gotasDoServ().map(g => [g.id, g]));
   for (const a of r.arquivos) {
     const ic = (TIPOS_BIB.find(x => x[0] === a.tipo) || TIPOS_BIB[7])[2];
-    const mini = h('div', { class: 'miniatura' }, ic);
+    const mini = h('div', { class: 'miniatura' }, C.icone(ic, 30));
     if (a.tipo === 'imagem' && a.tamanho < 1500000) carregarMiniatura(mini, a.caminho);
     const g = gs[a.gota];
     grade.append(h('button', { class: 'cartao clicavel arq', title: a.caminho, onclick: () => abrirArquivo(a) }, mini,
@@ -433,12 +433,12 @@ async function telaEmail() {
   E.conta = r.conta;
   const lado = h('div', { class: 'email-lado' });
   for (const c of r.contas) {
-    lado.append(h('div', { class: 'email-conta' }, '✉️ ' + c.email, c.modo === 'agir' ? null : h('small', { class: 'fraco' }, ' (só leitura)')));
+    lado.append(h('div', { class: 'email-conta' }, C.icone('email', 14), ' ' + c.email, c.modo === 'agir' ? null : h('small', { class: 'fraco' }, ' (só leitura)')));
     if (c.id === r.conta) for (const p of r.pastas) lado.append(h('button', { class: 'pasta-bt' + (E.pasta === p.i && E.pasta !== 'notificacoes' ? ' ativo' : ''), onclick: () => { E.pasta = p.i; E.aberto = null; C.recarregar(); } }, p.nome === 'INBOX' ? 'Caixa de entrada' : p.nome));
     if (c.id !== r.conta || !r.pastas.length) lado.append(h('button', { class: 'pasta-bt', onclick: () => { E.conta = c.id; E.pasta = 0; E.aberto = null; C.recarregar(); } }, 'Caixa de entrada'));
   }
-  if ((r.notificacoes || {}).total) lado.append(h('button', { class: 'pasta-bt' + (E.pasta === 'notificacoes' ? ' ativo' : ''), onclick: () => { E.pasta = 'notificacoes'; E.aberto = null; C.recarregar(); } }, '📱 Notificações do celular'));
-  lado.append(h('div', { class: 'email-conta' }, '🏷️ Etiquetas'), h('button', { class: 'pasta-bt' + (!E.etiqueta ? ' ativo' : ''), onclick: () => { E.etiqueta = ''; C.recarregar(); } }, 'Todas'),
+  if ((r.notificacoes || {}).total) lado.append(h('button', { class: 'pasta-bt' + (E.pasta === 'notificacoes' ? ' ativo' : ''), onclick: () => { E.pasta = 'notificacoes'; E.aberto = null; C.recarregar(); } }, C.icone('celular', 14), ' Notificações do celular'));
+  lado.append(h('div', { class: 'email-conta' }, C.icone('etiqueta', 14), ' Etiquetas'), h('button', { class: 'pasta-bt' + (!E.etiqueta ? ' ativo' : ''), onclick: () => { E.etiqueta = ''; C.recarregar(); } }, 'Todas'),
     ...r.etiquetas.map(t => h('button', { class: 'pasta-bt' + (E.etiqueta === t ? ' ativo' : ''), onclick: () => { E.etiqueta = t; C.recarregar(); } }, corEtiqueta(t), ' ', t)));
   const lista = h('div', { class: 'email-lista' });
   if (!r.itens.length) lista.append(h('p', { class: 'fraco pequeno centro' }, 'Nenhum e-mail aqui nos últimos 14 dias.'));
@@ -455,7 +455,7 @@ async function telaEmail() {
 }
 
 const classeEtiqueta = t => ({ Urgente: 'vermelha', 'Follow up': 'laranja', Aguardando: 'azul', Pessoal: 'verde' })[t] || '';
-const corEtiqueta = t => ({ Urgente: '🔴', 'Follow up': '🟠', Aguardando: '🔵', Pessoal: '🟢' })[t] || '⚪';
+const corEtiqueta = t => h('i', { class: 'ponto-et', style: 'background:' + ({ Urgente: '#ef4444', 'Follow up': '#f59e0b', Aguardando: '#3b82f6', Pessoal: '#22c55e' }[t] || '#8e8e95') });
 
 async function abrirEmail(m, r, box) {
   box.replaceChildren(h('p', { class: 'fraco' }, 'Abrindo…'));
@@ -506,8 +506,8 @@ async function abrirEmail(m, r, box) {
     } catch (e) { resposta.replaceChildren(h('p', { class: 'erro-txt' }, e.message)); }
   };
   box.replaceChildren(tagsBox, h('div', { class: 'email-texto' }, d.texto),
-    m.id.startsWith('n') ? null : h('div', { class: 'cartao' }, h('b', {}, '✨ Responder com IA'), orient, h('div', { class: 'linha' }, selG, botao('Escrever resposta', responder, 'principal'),
-      conta.modo === 'agir' ? botao('🗑️ Lixeira', async () => { if (!confirm('Mover para a lixeira?')) return; await op('email_mover', { id: m.id }); T.email.aberto = null; C.recarregar(); }, 'link perigo-txt') : null)),
+    m.id.startsWith('n') ? null : h('div', { class: 'cartao' }, h('b', { class: 'com-icone' }, C.icone('brilho', 15), ' Responder com IA'), orient, h('div', { class: 'linha' }, selG, botao('Escrever resposta', responder, 'principal'),
+      conta.modo === 'agir' ? botao('Lixeira', async () => { if (!confirm('Mover para a lixeira?')) return; await op('email_mover', { id: m.id }); T.email.aberto = null; C.recarregar(); }, 'link perigo-txt') : null)),
     resposta);
 }
 
@@ -525,9 +525,9 @@ async function telaCrm() {
     h('div', { class: 'cartao' }, h('small', { class: 'fraco' }, 'A receber'), h('div', { class: 'numero' }, reais(s.a_receber))),
     h('div', { class: 'cartao' }, h('small', { class: 'fraco' }, 'Atrasado'), h('div', { class: 'numero' + (s.atrasado ? ' erro-txt' : '') }, reais(s.atrasado))),
     h('div', { class: 'cartao' }, h('small', { class: 'fraco' }, 'Clientes · negociações'), h('div', { class: 'numero' }, `${s.clientes} · ${s.leads}`))),
-  h('div', { class: 'abas-tela', style: 'margin-top:14px' }, ...[['clientes', '👥 Clientes'], ['pagamentos', '💰 Pagamentos']].map(([a, n]) =>
-    h('button', { class: 'chip-op' + (T.crmAba === a ? ' sel' : ''), onclick: () => { T.crmAba = a; C.recarregar(); } }, n)),
-    botao('✨ Perguntar à gota', () => C.enviarPara(T.serv, (gotasDoServ().find(g => g.id === 'gota') || gotasDoServ()[0] || { id: 'gota' }).id, 'Analise meu CRM e diga quem preciso cobrar ou contatar esta semana:\n\n' + resumoCrm(r)), 'link'))];
+  h('div', { class: 'abas-tela', style: 'margin-top:14px' }, ...[['clientes', 'Clientes', 'pessoas'], ['pagamentos', 'Pagamentos', 'dinheiro']].map(([a, n, ic]) =>
+    h('button', { class: 'aba-sub' + (T.crmAba === a ? ' sel' : ''), onclick: () => { T.crmAba = a; C.recarregar(); } }, C.icone(ic, 15), n)),
+    botao('Perguntar à gota', () => C.enviarPara(T.serv, (gotasDoServ().find(g => g.id === 'gota') || gotasDoServ()[0] || { id: 'gota' }).id, 'Analise meu CRM e diga quem preciso cobrar ou contatar esta semana:\n\n' + resumoCrm(r)), 'link'))];
   const nomeCli = id => (r.clientes.find(c => c.id === id) || {}).nome || '—';
   if (T.crmAba === 'clientes') {
     if (!r.clientes.length) nos.push(vazio('Nenhum cliente ainda.', 'Adicione clientes e acompanhe do primeiro contato até o pagamento.'));
