@@ -3201,8 +3201,10 @@ def limpar_interrompidos():
         for x in ex:
             if x.get('estado') in ('rodando', 'esperando'):
                 x['estado'], x['fim'], mudou = 'erro', x.get('fim') or time.time(), True
-                if x.get('etapas'):
-                    x['etapas'][-1].update(estado='erro', saida='Interrompido: o cérebro reiniciou.')
+                for e in x.get('etapas') or []:
+                    if e.get('estado') in ('rodando', 'esperando'):
+                        e.update(estado='erro', saida='Interrompido: o cérebro reiniciou.')
+                        e.pop('aprovacao', None)
         if mudou:
             gravar_json(FLUXOS_EXEC, ex)
 
@@ -3316,42 +3318,211 @@ def _extra_miniatura(a, m):
     return {'dados': f'data:image/{mime};base64,' + base64.b64encode(open(c, 'rb').read()).decode()}
 
 
-# ----- fluxos: rotinas visuais com etapas (gota → aprovação → gota → avisar), gatilho por horário ou intervalo -----
+# ----- fluxos: rotinas visuais em grafo (nós ligados por setas), gatilho por horário, intervalo, dia do mês ou manual -----
+# Um fluxo tem 'nos' [{id, tipo, x, y, ...campos}] e 'arestas' [{de, para}]; o nó 'gatilho' é a entrada (a configuração
+# do horário fica em f['gatilho']). 'etapas' continua gravado (os nós em ordem) para os aparelhos antigos.
+
+TIPOS_NO = ('gatilho', 'texto', 'gota', 'web', 'imagem', 'esperar', 'condicao', 'aprovacao', 'avisar', 'arquivo')
+TIPOS_ETAPA = TIPOS_NO[1:]
+NOMES_NO = {'gatilho': 'Gatilho', 'texto': 'Texto', 'gota': 'Gota', 'web': 'Ler página', 'imagem': 'Criar imagem', 'esperar': 'Esperar',
+            'condicao': 'Condição', 'aprovacao': 'Aprovação', 'avisar': 'Avisar no chat', 'arquivo': 'Salvar arquivo'}
+CAMPOS_NO = (('gota', 40), ('pedido', 4000), ('texto', 300), ('url', 500), ('contem', 200), ('nao_contem', 200), ('titulo', 80), ('arquivo', 80))
+MAX_NOS, MAX_ARESTAS = 40, 80
+_SEG_MINUTO = 60   # nó "Esperar" (os testes encurtam)
+
+
+def _num(v, padrao=0.0):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return padrao
+    return padrao if v != v else v   # NaN
+
+
+def _no_limpo(n):
+    t = n.get('tipo')
+    if t not in TIPOS_NO:
+        return None
+    nid = 'gatilho' if t == 'gatilho' else str(n.get('id') or '')
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,16}', nid) or (nid == 'gatilho' and t != 'gatilho'):
+        return None
+    n2 = {'id': nid, 'tipo': t, 'x': round(max(-20000.0, min(_num(n.get('x')), 20000.0)), 1),
+          'y': round(max(-20000.0, min(_num(n.get('y')), 20000.0)), 1)}
+    if t == 'gatilho':
+        return n2
+    for k, lim in CAMPOS_NO:
+        v = n.get(k)
+        if v not in (None, '') and isinstance(v, (str, int, float)) and not isinstance(v, bool):
+            n2[k] = str(v)[:4000 if (k == 'texto' and t == 'texto') else lim]
+    if t == 'esperar':
+        n2['minutos'] = int(max(1, min(_num(n.get('minutos'), 5), 1440)))
+    if t == 'arquivo':
+        n2['formato'] = 'txt' if n.get('formato') == 'txt' else 'md'
+    return n2
+
+
+def _alcanca(filhos, de, ate):
+    """Há caminho de 'de' até 'ate'? (para recusar setas que fariam um ciclo)"""
+    vistos, pilha = set(), [de]
+    while pilha:
+        x = pilha.pop()
+        if x == ate:
+            return True
+        if x not in vistos:
+            vistos.add(x)
+            pilha.extend(filhos.get(x, ()))
+    return False
+
+
+def _ordem_topologica(nos, arestas):
+    """Ordem de execução: cada nó depois dos pais; empates pela posição (esquerda→direita, cima→baixo)."""
+    pos = {n['id']: (n['id'] != 'gatilho', n.get('x', 0), n.get('y', 0)) for n in nos}
+    grau, filhos = {i: 0 for i in pos}, {i: [] for i in pos}
+    for a in arestas:
+        grau[a['para']] += 1
+        filhos[a['de']].append(a['para'])
+    prontos, ordem = [i for i in pos if not grau[i]], []
+    while prontos:
+        prontos.sort(key=lambda i: pos[i])
+        i = prontos.pop(0)
+        ordem.append(i)
+        for j in filhos[i]:
+            grau[j] -= 1
+            if not grau[j]:
+                prontos.append(j)
+    return ordem
+
+
+def _grafo_de_etapas(etapas, modelo=''):
+    """Fluxo antigo (só 'etapas'): vira uma corrente gatilho → etapa 1 → etapa 2…
+    Se veio de um modelo conhecido com as mesmas etapas (ex.: criado pelo celular), usa o desenho do modelo."""
+    m = next((x for x in MODELOS_FLUXO if x['modelo'] == modelo), None) if modelo else None
+    if m and [e.get('tipo') for e in etapas] == [e['tipo'] for e in m['etapas']]:
+        pos = {n['id']: n for n in m['nos']}
+        nos = [dict(pos['gatilho'])] + [dict(e, id=me['no'], x=pos[me['no']]['x'], y=pos[me['no']]['y']) for e, me in zip(etapas, m['etapas'])]
+        return nos, [dict(a) for a in m['arestas']]
+    nos = [{'id': 'gatilho', 'tipo': 'gatilho', 'x': 0, 'y': 0}]
+    arestas = []
+    for i, e in enumerate(etapas[:MAX_NOS - 1]):
+        nos.append(dict(e, id=f'n{i + 1}', x=(i + 1) * 340, y=0))
+        arestas.append({'de': nos[-2]['id'], 'para': nos[-1]['id']})
+    return nos, arestas
+
+
+def _limpar_grafo(nos_in, arestas_in):
+    nos, ids, gat = [], set(), None
+    for n in (nos_in or [])[:MAX_NOS * 3]:
+        n2 = _no_limpo(n) if isinstance(n, dict) else None
+        if not n2 or n2['id'] in ids:
+            continue
+        if n2['tipo'] == 'gatilho':
+            gat = n2
+        elif len(nos) < MAX_NOS - 1:
+            nos.append(n2)
+        else:
+            continue
+        ids.add(n2['id'])
+    if not gat:   # o gatilho sempre existe: à esquerda do nó mais à esquerda
+        gat = {'id': 'gatilho', 'tipo': 'gatilho', 'x': min([n['x'] for n in nos] or [340]) - 340, 'y': nos[0]['y'] if nos else 0}
+        ids.add('gatilho')
+    nos = [gat] + nos
+    arestas, filhos, vistos = [], {}, set()
+    for a in (arestas_in or [])[:MAX_ARESTAS * 3]:
+        if not isinstance(a, dict) or len(arestas) >= MAX_ARESTAS:
+            continue
+        de, para = str(a.get('de') or ''), str(a.get('para') or '')
+        if de not in ids or para not in ids or de == para or para == 'gatilho' or (de, para) in vistos or _alcanca(filhos, para, de):
+            continue
+        vistos.add((de, para))
+        filhos.setdefault(de, []).append(para)
+        arestas.append({'de': de, 'para': para})
+    return nos, arestas
+
+
+def _etapas_do_grafo(nos, arestas):
+    por_id = {n['id']: n for n in nos}
+    return [dict({k: v for k, v in por_id[i].items() if k not in ('id', 'x', 'y')}, no=i)
+            for i in _ordem_topologica(nos, arestas) if i != 'gatilho']
+
+
+def _modelo(modelo, nome, icone, descricao, gatilho, nos, arestas=None):
+    """Modelo da galeria: sem 'arestas' os nós viram uma corrente na ordem dada (depois do gatilho)."""
+    nos = [{'id': 'gatilho', 'tipo': 'gatilho', 'x': 0, 'y': 0}] + nos
+    if arestas is None:
+        arestas = [{'de': a['id'], 'para': b['id']} for a, b in zip(nos, nos[1:])]
+    else:
+        arestas = [{'de': a, 'para': b} for a, b in arestas]
+    nos, arestas = _limpar_grafo(nos, arestas)
+    return {'modelo': modelo, 'nome': nome, 'icone': icone, 'descricao': descricao, 'gatilho': gatilho,
+            'nos': nos, 'arestas': arestas, 'etapas': _etapas_do_grafo(nos, arestas)}
+
 
 MODELOS_FLUXO = [
-    {'modelo': 'resumo-manha', 'nome': 'Resumo da manhã', 'icone': '☀️', 'descricao': 'Todo dia útil cedo: agenda, e-mails importantes e prioridades.',
-     'gatilho': {'tipo': 'horario', 'hora': '07:30', 'dias': [0, 1, 2, 3, 4]},
-     'etapas': [{'tipo': 'gota', 'pedido': 'Monte o meu resumo da manhã de {data}: compromissos de hoje, e-mails importantes não lidos, '
-                                           'lembretes e as 3 prioridades do dia. Curto, em tópicos.'},
-                {'tipo': 'avisar', 'titulo': 'Resumo da manhã'}]},
-    {'modelo': 'relatorio-semanal', 'nome': 'Relatório semanal com aprovação', 'icone': '📊',
-     'descricao': 'Segunda de manhã a gota escreve o relatório, você aprova e ela prepara o envio.',
-     'gatilho': {'tipo': 'horario', 'hora': '09:00', 'dias': [0]},
-     'etapas': [{'tipo': 'gota', 'pedido': 'Escreva o relatório da semana passada: o que foi feito (pelas conversas, agenda e e-mails), '
-                                           'o que ficou pendente e os próximos passos. Formato pronto para enviar.'},
-                {'tipo': 'aprovacao', 'texto': 'Aprovar o relatório semanal?'},
-                {'tipo': 'gota', 'pedido': 'O relatório abaixo foi aprovado. Prepare o e-mail com ele (rascunho, sem enviar sozinha) '
-                                           'e me diga para quem vai.\n\n{anterior}'},
-                {'tipo': 'avisar', 'titulo': 'Relatório semanal'}]},
-    {'modelo': 'monitor-preco', 'nome': 'Monitor de preço', 'icone': '🏷️', 'descricao': 'Olha uma página de tempos em tempos e avisa quando o preço cair.',
-     'gatilho': {'tipo': 'intervalo', 'minutos': 360},
-     'etapas': [{'tipo': 'web', 'url': 'https://'},
-                {'tipo': 'gota', 'pedido': 'Do texto da página abaixo, ache o preço do produto. Se for menor ou igual a R$ 100,00, '
-                                           'responda começando com ALERTA: e o preço; senão responda só NADA.\n\n{anterior}'},
-                {'tipo': 'condicao', 'contem': 'ALERTA'},
-                {'tipo': 'avisar', 'titulo': 'O preço caiu!'}]},
-    {'modelo': 'post-imagem', 'nome': 'Post com imagem', 'icone': '🖼️', 'descricao': 'A gota escreve o post, cria a imagem e espera a sua aprovação.',
-     'gatilho': {'tipo': 'manual'},
-     'etapas': [{'tipo': 'gota', 'pedido': 'Escreva um post curto e envolvente para Instagram sobre: (tema). '
-                                           'Na última linha, começando com IMAGEM:, descreva a imagem ideal para o post.'},
-                {'tipo': 'imagem'},
-                {'tipo': 'aprovacao', 'texto': 'Aprovar o post e a imagem?'},
-                {'tipo': 'avisar', 'titulo': 'Post pronto'}]},
-    {'modelo': 'branco', 'nome': 'Canvas em branco', 'icone': '✨', 'descricao': 'Comece do zero e monte as etapas.',
-     'gatilho': {'tipo': 'manual'}, 'etapas': []},
+    _modelo('resumo-manha', 'Resumo da manhã', '☀️', 'Todo dia útil cedo: agenda, e-mails importantes e prioridades.',
+            {'tipo': 'horario', 'hora': '07:30', 'dias': [0, 1, 2, 3, 4]},
+            [{'id': 'resumo', 'tipo': 'gota', 'x': 340, 'y': -30,
+              'pedido': 'Monte o meu resumo da manhã de {data}: compromissos de hoje, e-mails importantes não lidos, '
+                        'lembretes e as 3 prioridades do dia. Curto, em tópicos.'},
+             {'id': 'aviso', 'tipo': 'avisar', 'x': 700, 'y': 0, 'titulo': 'Resumo da manhã'}]),
+    _modelo('noticias-2-fontes', 'Resumo de notícias com 2 fontes', '📰',
+            'Lê duas páginas de notícias ao mesmo tempo e a gota junta tudo num resumo só.',
+            {'tipo': 'horario', 'hora': '07:00', 'dias': [0, 1, 2, 3, 4, 5, 6]},
+            [{'id': 'fonte1', 'tipo': 'web', 'x': 340, 'y': -130, 'url': 'https://g1.globo.com/'},
+             {'id': 'fonte2', 'tipo': 'web', 'x': 340, 'y': 110, 'url': 'https://www.bbc.com/portuguese'},
+             {'id': 'junta', 'tipo': 'gota', 'x': 700, 'y': -40,
+              'pedido': 'Abaixo está o texto de duas páginas de notícias. Faça um resumo de {data} com as 6 notícias mais importantes '
+                        '(sem repetir a mesma notícia das duas fontes), uma linha cada, e diga de qual fonte veio.\n\n{anterior}'},
+             {'id': 'aviso', 'tipo': 'avisar', 'x': 1060, 'y': -10, 'titulo': 'Notícias do dia'}],
+            [('gatilho', 'fonte1'), ('gatilho', 'fonte2'), ('fonte1', 'junta'), ('fonte2', 'junta'), ('junta', 'aviso')]),
+    _modelo('relatorio-semanal', 'Relatório semanal com aprovação', '📊',
+            'Segunda de manhã a gota escreve o relatório, você aprova e ela prepara o envio.',
+            {'tipo': 'horario', 'hora': '09:00', 'dias': [0]},
+            [{'id': 'escreve', 'tipo': 'gota', 'x': 340, 'y': -30,
+              'pedido': 'Escreva o relatório da semana passada: o que foi feito (pelas conversas, agenda e e-mails), '
+                        'o que ficou pendente e os próximos passos. Formato pronto para enviar.'},
+             {'id': 'aprova', 'tipo': 'aprovacao', 'x': 700, 'y': 0, 'texto': 'Aprovar o relatório semanal?'},
+             {'id': 'email', 'tipo': 'gota', 'x': 1060, 'y': -30,
+              'pedido': 'O relatório abaixo foi aprovado. Prepare o e-mail com ele (rascunho, sem enviar sozinha) '
+                        'e me diga para quem vai.\n\n{anterior}'},
+             {'id': 'aviso', 'tipo': 'avisar', 'x': 1420, 'y': 0, 'titulo': 'Relatório semanal'}]),
+    _modelo('contas-mes', 'Lembrete de contas do mês', '🧾',
+            'Todo dia 5 a gota lista as contas do mês, você confere e ela avisa o que falta pagar.',
+            {'tipo': 'mensal', 'hora': '09:00', 'dia': 5},
+            [{'id': 'lista', 'tipo': 'gota', 'x': 340, 'y': -30,
+              'pedido': 'Hoje é {data}. Liste as contas deste mês (aluguel, luz, água, internet, cartão e as que você souber pelos '
+                        'e-mails e conversas), com valor e vencimento quando houver, e marque as que parecem já pagas.'},
+             {'id': 'confere', 'tipo': 'aprovacao', 'x': 700, 'y': 0, 'texto': 'A lista de contas está certa?'},
+             {'id': 'aviso', 'tipo': 'avisar', 'x': 1060, 'y': 0, 'titulo': 'Contas do mês'}]),
+    _modelo('monitor-preco', 'Monitor de preço', '🏷️', 'Olha uma página de tempos em tempos e avisa quando o preço cair.',
+            {'tipo': 'intervalo', 'minutos': 360},
+            [{'id': 'pagina', 'tipo': 'web', 'x': 340, 'y': 0, 'url': 'https://'},
+             {'id': 'preco', 'tipo': 'gota', 'x': 700, 'y': -30,
+              'pedido': 'Do texto da página abaixo, ache o preço do produto. Se for menor ou igual a R$ 100,00, '
+                        'responda começando com ALERTA: e o preço; senão responda só NADA.\n\n{anterior}'},
+             {'id': 'caiu', 'tipo': 'condicao', 'x': 1060, 'y': 0, 'contem': 'ALERTA'},
+             {'id': 'aviso', 'tipo': 'avisar', 'x': 1420, 'y': 0, 'titulo': 'O preço caiu!'}]),
+    _modelo('resumo-semana-arquivo', 'Salvar resumo da semana em arquivo', '🗂️',
+            'Sexta no fim do dia a gota resume a semana e guarda num arquivo na Biblioteca (e avisa você).',
+            {'tipo': 'horario', 'hora': '18:00', 'dias': [4]},
+            [{'id': 'resume', 'tipo': 'gota', 'x': 340, 'y': -30,
+              'pedido': 'Faça o resumo da minha semana até {data}: o que foi feito, decisões, pendências e o que vem na próxima '
+                        'semana. Em Markdown, com títulos.'},
+             {'id': 'salva', 'tipo': 'arquivo', 'x': 700, 'y': -110, 'arquivo': 'Resumo da semana {data}', 'formato': 'md'},
+             {'id': 'aviso', 'tipo': 'avisar', 'x': 700, 'y': 130, 'titulo': 'Resumo da semana'}],
+            [('gatilho', 'resume'), ('resume', 'salva'), ('resume', 'aviso')]),
+    _modelo('post-imagem', 'Post com imagem', '🖼️', 'Você dá o tema, a gota escreve o post, cria a imagem e espera a sua aprovação.',
+            {'tipo': 'manual'},
+            [{'id': 'tema', 'tipo': 'texto', 'x': 340, 'y': 0, 'texto': 'Tema do post: (escreva aqui o tema)'},
+             {'id': 'post', 'tipo': 'gota', 'x': 700, 'y': -30,
+              'pedido': 'Escreva um post curto e envolvente para Instagram sobre o tema abaixo. '
+                        'Na última linha, começando com IMAGEM:, descreva a imagem ideal para o post.\n\n{anterior}'},
+             {'id': 'imagem', 'tipo': 'imagem', 'x': 1060, 'y': 0},
+             {'id': 'aprova', 'tipo': 'aprovacao', 'x': 1420, 'y': 0, 'texto': 'Aprovar o post e a imagem?'},
+             {'id': 'aviso', 'tipo': 'avisar', 'x': 1780, 'y': 0, 'titulo': 'Post pronto'}]),
+    _modelo('branco', 'Canvas em branco', '✨', 'Comece do zero e monte os nós.', {'tipo': 'manual'}, []),
 ]
-TIPOS_ETAPA = ('gota', 'aprovacao', 'web', 'condicao', 'imagem', 'avisar')
 _fluxos_rodando = {}
+_fluxos_parar = {}   # id do fluxo -> Event (botão Parar)
 
 
 def _fluxos():
@@ -3359,16 +3530,18 @@ def _fluxos():
 
 
 def _limpar_fluxo(f, atual=None):
-    etapas = []
-    for e in (f.get('etapas') or [])[:20]:
-        t = e.get('tipo')
-        if t not in TIPOS_ETAPA:
-            continue
-        e2 = {'tipo': t}
-        for k, lim in (('gota', 40), ('pedido', 4000), ('texto', 300), ('url', 500), ('contem', 200), ('nao_contem', 200), ('titulo', 80)):
-            if e.get(k):
-                e2[k] = str(e[k])[:lim]
-        etapas.append(e2)
+    if isinstance(f.get('nos'), list) and f['nos']:
+        nos, arestas = _limpar_grafo(f['nos'], f.get('arestas') if isinstance(f.get('arestas'), list) else [])
+    else:   # fluxo antigo (ou do celular): só a lista de etapas
+        etapas = [e for e in (f.get('etapas') or [])[:MAX_NOS] if isinstance(e, dict) and e.get('tipo') in TIPOS_ETAPA]
+        a_nos, a_et = (atual or {}).get('nos') or [], (atual or {}).get('etapas') or []
+        pos = {n['id']: n for n in a_nos}
+        if a_nos and [e.get('tipo') for e in etapas] == [e.get('tipo') for e in a_et] and all(e.get('no') in pos for e in a_et):
+            # aparelho antigo editou só as etapas de um fluxo em grafo: mantém o desenho e as setas, troca os campos
+            nos_in = [pos['gatilho']] + [dict(e, id=ae['no'], x=pos[ae['no']]['x'], y=pos[ae['no']]['y']) for e, ae in zip(etapas, a_et)]
+            nos, arestas = _limpar_grafo(nos_in, atual.get('arestas') or [])
+        else:
+            nos, arestas = _limpar_grafo(*_grafo_de_etapas(etapas, str(f.get('modelo') or '')))
     gt = f.get('gatilho') if isinstance(f.get('gatilho'), dict) else {}
     tipo = gt.get('tipo') if gt.get('tipo') in ('manual', 'horario', 'intervalo', 'mensal') else 'manual'
     g2 = {'tipo': tipo}
@@ -3380,18 +3553,24 @@ def _limpar_fluxo(f, atual=None):
         # dia do mês (1–31); em meses mais curtos roda no último dia
         g2['dia'] = max(1, min(int(gt.get('dia')) if str(gt.get('dia') or '').isdigit() else 1, 31))
     if tipo == 'intervalo':
-        g2['minutos'] = max(15, min(int(gt.get('minutos') or 60), 7 * 1440))
+        g2['minutos'] = int(max(15, min(_num(gt.get('minutos'), 60), 7 * 1440)))
     return {'id': (atual or {}).get('id') or _id_curto(), 'nome': str(f.get('nome') or 'Fluxo').strip()[:60] or 'Fluxo',
             'icone': str(f.get('icone') or '🔀')[:4], 'gota': str(f.get('gota') or 'gota')[:40], 'ativo': bool(f.get('ativo', True)),
-            'gatilho': g2, 'etapas': etapas, 'criado': (atual or {}).get('criado') or time.time(),
+            'gatilho': g2, 'nos': nos, 'arestas': arestas, 'etapas': _etapas_do_grafo(nos, arestas),
+            'criado': (atual or {}).get('criado') or time.time(),
             'ultimo': (atual or {}).get('ultimo', time.time()), 'modelo': str(f.get('modelo') or (atual or {}).get('modelo') or '')[:30]}
+
+
+def _com_grafo(f):
+    """Fluxos gravados antes do editor em grafo ganham nós e setas na leitura (sem regravar)."""
+    return f if isinstance(f.get('nos'), list) and f['nos'] else _limpar_fluxo(f, f)
 
 
 def _extra_fluxos(a, m):
     ex = ler_json(FLUXOS_EXEC, [])
     rotinas = [dict(l, descricao=descrever_lembrete(l)) for l in lembretes() if l.get('tarefa') and l.get('repetir', 'nao') != 'nao']
-    return {'fluxos': _fluxos(), 'modelos': MODELOS_FLUXO, 'execucoes': ex[-30:][::-1], 'rodando': list(_fluxos_rodando),
-            'rotinas': rotinas, 'tipos': list(TIPOS_ETAPA)}
+    return {'fluxos': [_com_grafo(f) for f in _fluxos()], 'modelos': MODELOS_FLUXO, 'execucoes': ex[-40:][::-1],
+            'rodando': list(_fluxos_rodando), 'rotinas': rotinas, 'tipos': list(TIPOS_ETAPA)}
 
 
 def _extra_fluxo_salvar(a, m):
@@ -3425,6 +3604,33 @@ def _extra_fluxo_rodar(a, m):
     return {'ok': True}
 
 
+def _extra_fluxo_parar(a, m):
+    """Botão Parar: interrompe a espera, a aprovação pendente e a gota que estiver trabalhando no fluxo."""
+    fid = str(a.get('id') or '')
+    ev = _fluxos_parar.get(fid)
+    if not ev or fid not in _fluxos_rodando:
+        return {'ok': False}
+    ev.set()
+    with _ev:
+        for x in _aprov.values():
+            if x.get('fluxo') == fid and x['resposta'] is None:
+                x['resposta'] = 'parar'
+        _ev.notify_all()
+    f = next((x for x in _fluxos() if x['id'] == fid), None) or {}
+    for g in {f.get('gota') or 'gota'} | {e.get('gota') for e in f.get('etapas') or [] if e.get('gota')}:
+        parar_gota(f'{g}~f{fid}')
+    return {'ok': True}
+
+
+def _extra_fluxo_aprovar(a, m):
+    """Aprovar/negar pelo nó de aprovação no editor (mesma regra dos cartões: vale a primeira resposta)."""
+    r = str(a.get('resposta') or '')
+    if r not in ('permitir', 'negar'):
+        raise RuntimeError('resposta inválida')
+    ok = responder_aprovacao(str(a.get('id') or ''), r)
+    return {'ok': ok, 'motivo': '' if ok else 'já respondida em outro aparelho'}
+
+
 def _extra_rotina_para_fluxo(a, m):
     """Transforma uma rotina antiga (lembrete com tarefa que repete) num fluxo equivalente."""
     l = next((x for x in lembretes() if x.get('id') == str(a.get('id'))), None)
@@ -3443,10 +3649,10 @@ def _extra_rotina_para_fluxo(a, m):
     return r
 
 
-def _aprovacao_fluxo(f, texto, detalhe):
-    """Etapa de aprovação: o cartão vai para todas as janelas e aparelhos; vale a primeira resposta (até 12 horas)."""
+def _aprovacao_fluxo(f, texto, detalhe, ao_criar=None):
+    """Nó de aprovação: o cartão vai para todas as janelas e aparelhos; vale a primeira resposta (até 12 horas)."""
     aid = _id_curto()
-    a = {'resposta': None}
+    a = {'resposta': None, 'fluxo': f['id']}
     a['ev'] = publicar('aprovar', id=aid, gota=f.get('gota') or 'gota', texto=f'🔀 {f["nome"]}: {texto}', detalhe=str(detalhe)[-500:],
                        servidor_nome=nome_local(), fluxo=f['id'])
     if PC and not SEM_TELA:
@@ -3457,6 +3663,9 @@ def _aprovacao_fluxo(f, texto, detalhe):
             pass
     with _ev:
         _aprov[aid] = a
+    if ao_criar:
+        ao_criar(aid)
+    with _ev:
         fim = time.time() + 12 * 3600
         while a['resposta'] is None and time.time() < fim:
             _ev.wait(min(60, max(0.1, fim - time.time())))
@@ -3495,27 +3704,67 @@ def _gerar_imagem(descricao, nome):
     return cam, ''
 
 
+def _salvar_arquivo_fluxo(nome, texto, fluxo_nome, formato='md'):
+    """Nó "Salvar arquivo": grava o texto em Gota › Fluxos (aparece na Biblioteca). {data} no nome vira a data de hoje."""
+    pasta = f'{PASTA_GOTA_SD}/Fluxos'
+    os.makedirs(pasta, exist_ok=True)
+    ext = 'txt' if formato == 'txt' else 'md'
+    base = re.sub(r'(?i)\.(md|txt)$', '', str(nome or '').replace('{data}', time.strftime('%Y-%m-%d')))
+    base = re.sub(r'\s+', ' ', re.sub(r'[^\w .-]+', '', base)).strip(' .-')[:60]
+    if not base:
+        base = (re.sub(r'\s+', ' ', re.sub(r'[^\w .-]+', '', fluxo_nome)).strip(' .-')[:40] or 'Fluxo') + time.strftime(' %Y-%m-%d %H%M')
+    cam = f'{pasta}/{base}.{ext}'
+    if os.path.exists(cam):
+        cam = f'{pasta}/{base} {time.strftime("%H%M%S")}.{ext}'
+    with open(cam, 'w', encoding='utf-8') as fp:
+        fp.write(texto if texto.endswith('\n') else texto + '\n')
+    return cam
+
+
+def _trecho(t, n=1000):
+    """Saída de um nó no histórico: mantém as quebras de linha (a tela mostra o começo e "ver saída completa")."""
+    t = re.sub(r'\n{3,}', '\n\n', re.sub(r'[ \t]+', ' ', str(t or ''))).strip()
+    return t if len(t) <= n else t[:n - 1].rstrip() + '…'
+
+
+def _rotulo_no(n):
+    t = n['tipo']
+    if t == 'web':
+        return 'Ler página: ' + re.sub(r'^https?://(www\.)?', '', n.get('url') or '').split('/')[0]
+    if t == 'texto':
+        return 'Texto: ' + curto(n.get('texto') or '', 40)
+    return n.get('titulo') or NOMES_NO.get(t, t)
+
+
 _trava_rodando = threading.Lock()
 
 
 def rodar_fluxo(f, motivo='horario'):
+    """Roda os nós em ordem a partir do gatilho. A entrada de cada nó é a saída dos pais (vários pais: juntadas com
+    títulos). Condição falsa ou aprovação negada param só o caminho que sai daquele nó."""
     with _trava_rodando:   # manual e agendador (ou dois aparelhos) ao mesmo tempo: só uma execução
         if f['id'] in _fluxos_rodando:
             return
         _fluxos_rodando[f['id']] = time.time()
+        parar = _fluxos_parar[f['id']] = threading.Event()
+    f = _com_grafo(f)
     ex = {'id': _id_curto(), 'fluxo': f['id'], 'nome': f['nome'], 'icone': f.get('icone', '🔀'), 'motivo': motivo,
           'inicio': time.time(), 'fim': 0, 'estado': 'rodando', 'etapas': []}
     gid = f.get('gota') or 'gota'
 
-    def guardar(final=False):
+    def guardar():
         with _trava_telas:
             l = [x for x in ler_json(FLUXOS_EXEC, []) if x['id'] != ex['id']]
             l.append(ex)
             gravar_json(FLUXOS_EXEC, l[-60:])
         publicar('fluxo', id=f['id'], execucao=ex['id'], estado=ex['estado'], nome=f['nome'])
 
+    def checar():
+        if parar.is_set():
+            raise Parado()
+
     guardar()
-    anterior, primeira_gota = '', True
+    passo = None
     try:
         with _trava_telas:
             l = _fluxos()
@@ -3523,69 +3772,119 @@ def rodar_fluxo(f, motivo='horario'):
             if x:
                 x['ultimo'] = time.time()
                 gravar_json(FLUXOS, l)
-        for i, e in enumerate(f.get('etapas') or []):
-            t = e['tipo']
-            passo = {'tipo': t, 'estado': 'rodando', 'saida': ''}
+        nos = {n['id']: n for n in f['nos']}
+        pais, filhos = {i: [] for i in nos}, {i: [] for i in nos}
+        for a in f['arestas']:
+            pais[a['para']].append(a['de'])
+            filhos[a['de']].append(a['para'])
+        alcance, pilha = set(), ['gatilho']   # nós sem caminho a partir do gatilho não rodam
+        while pilha:
+            i = pilha.pop()
+            if i not in alcance:
+                alcance.add(i)
+                pilha.extend(filhos[i])
+        ordem = [i for i in _ordem_topologica(f['nos'], f['arestas']) if i in alcance and i != 'gatilho']
+        saida, estado = {'gatilho': ''}, {'gatilho': 'ok'}
+        primeira_gota = True
+        for k, nid in enumerate(ordem):
+            checar()
+            n, t = nos[nid], nos[nid]['tipo']
+            passo = {'no': nid, 'tipo': t, 'estado': 'rodando', 'saida': '', 'inicio': time.time(), 'fim': 0}
             ex['etapas'].append(passo)
+            ativos = [p for p in pais[nid] if estado.get(p) == 'ok']
+            if not ativos:
+                estado[nid] = 'pulado'
+                passo.update(estado='pulado', saida='Pulado: o caminho até aqui parou antes.', fim=passo['inicio'])
+                continue
+            com_texto = [p for p in ativos if saida.get(p)]
+            if len(com_texto) > 1:
+                entrada = '\n\n'.join(f'### {_rotulo_no(nos[p])}\n{saida[p]}' for p in com_texto)
+            else:
+                entrada = saida[com_texto[0]] if com_texto else ''
             guardar()
-            if t == 'gota':
-                g0 = gota(e.get('gota') or gid)
-                pedido = str(e.get('pedido') or '').replace('{data}', agora_texto())
+            out, nota, fim_estado = entrada, '', 'ok'
+            if t == 'texto':
+                out = str(n.get('texto') or '').replace('{data}', agora_texto()).replace('{anterior}', entrada)
+            elif t == 'gota':
+                g0 = gota(n.get('gota') or gid)
+                pedido = str(n.get('pedido') or '').replace('{data}', agora_texto())
                 if '{anterior}' in pedido:
-                    pedido = pedido.replace('{anterior}', anterior)
-                elif anterior:
-                    pedido += '\n\nResultado da etapa anterior:\n' + anterior
-                pedido = (f'[Agora: {agora_texto()}]\n[Etapa {i + 1} do fluxo automático "{f["nome"]}"; a pessoa não está olhando. '
+                    pedido = pedido.replace('{anterior}', entrada)
+                elif entrada:
+                    pedido += '\n\nResultado da etapa anterior:\n' + entrada
+                pedido = (f'[Agora: {agora_texto()}]\n[Etapa {k + 1} do fluxo automático "{f["nome"]}"; a pessoa não está olhando. '
                           'Faça e responda pronto para ler. Não envie, pague nem apague nada sozinha: só prepare.]\n' + pedido)
-                publicar('trabalho', gota=g0['id'], origem='rotina', texto=f'Fluxo {f["nome"]}: etapa {i + 1}')
+                publicar('trabalho', gota=g0['id'], origem='rotina', texto=f'Fluxo {f["nome"]}: etapa {k + 1}')
                 try:
-                    anterior = semmarcas_txt(rodar_sessao(g0, 'f' + f['id'], pedido, nova=primeira_gota))
+                    out = semmarcas_txt(rodar_sessao(g0, 'f' + f['id'], pedido, nova=primeira_gota))
                 finally:
                     publicar('pronto', gota=g0['id'], origem='rotina', texto='')
                 primeira_gota = False
+                checar()
             elif t == 'web':
-                anterior = _pagina_texto(e.get('url'))
+                out = _pagina_texto(n.get('url'))
             elif t == 'condicao':
-                ok = (not e.get('contem') or e['contem'].lower() in anterior.lower()) and \
-                     (not e.get('nao_contem') or e['nao_contem'].lower() not in anterior.lower())
-                if not ok:
-                    passo.update(estado='parou', saida='A condição não foi atendida: o fluxo parou aqui (normal).')
-                    ex['estado'] = 'sem-novidade'
-                    return
+                if not ((not n.get('contem') or n['contem'].lower() in entrada.lower()) and
+                        (not n.get('nao_contem') or n['nao_contem'].lower() not in entrada.lower())):
+                    fim_estado, out, nota = 'parou', '', 'A condição não foi atendida: este caminho parou aqui (normal).'
             elif t == 'imagem':
-                m_ = re.search(r'(?im)^\s*IMAGEM:\s*(.+)$', anterior)
-                desc = m_.group(1) if m_ else anterior[-800:]
+                m_ = re.search(r'(?im)^\s*IMAGEM:\s*(.+)$', entrada)
+                desc = m_.group(1) if m_ else entrada[-800:]
                 cam, erro = _gerar_imagem(desc, f['nome'])
                 if cam:
-                    anterior = (anterior[:m_.start()].rstrip() if m_ else anterior) + f'\n\n🖼️ Imagem: {cam}'
+                    out = (entrada[:m_.start()].rstrip() if m_ else entrada) + f'\n\n🖼️ Imagem: {cam}'
                 else:
-                    anterior += f'\n\n(Imagem não criada: {erro}.)'
-            elif t == 'aprovacao':
-                passo['estado'] = 'esperando'
-                ex['estado'] = 'esperando'
+                    out = entrada + f'\n\n(Imagem não criada: {erro}.)'
+            elif t == 'esperar':
+                mins = int(n.get('minutos') or 5)
+                passo['saida'] = f'Esperando {mins} min (até {time.strftime("%H:%M", time.localtime(time.time() + mins * 60))}).'
                 guardar()
-                r = _aprovacao_fluxo(f, e.get('texto') or 'Pode continuar?', anterior)
+                if parar.wait(mins * _SEG_MINUTO):
+                    raise Parado()
+                nota = f'Esperou {mins} min.'
+            elif t == 'aprovacao':
+                passo['estado'] = ex['estado'] = 'esperando'
+
+                def criado(aid):
+                    passo['aprovacao'] = aid
+                    guardar()
+                r = _aprovacao_fluxo(f, n.get('texto') or 'Pode continuar?', entrada, criado)
+                passo.pop('aprovacao', None)
                 ex['estado'] = 'rodando'
+                checar()
                 if r != 'permitir':
-                    passo.update(estado='negado', saida='Não aprovado.' if r == 'negar' else 'Ninguém respondeu em 12 horas.')
-                    ex['estado'] = 'negado'
-                    return
+                    fim_estado, out = 'negado', ''
+                    nota = 'Não aprovado: este caminho parou aqui.' if r == 'negar' else 'Ninguém respondeu em 12 horas.'
+                else:
+                    nota = 'Aprovado.'
             elif t == 'avisar':
-                publicar_mensagem(e.get('gota') or gid, anterior or f'O fluxo "{f["nome"]}" terminou.', e.get('titulo') or f['nome'])
-            passo.update(estado='ok', saida=curto(anterior, 600) if t != 'avisar' else 'Aviso enviado no chat.')
-        ex['estado'] = 'ok'
+                publicar_mensagem(n.get('gota') or gid, entrada or f'O fluxo "{f["nome"]}" terminou.', n.get('titulo') or f['nome'])
+                nota = 'Aviso enviado no chat.'
+            elif t == 'arquivo':
+                cam = _salvar_arquivo_fluxo(n.get('arquivo'), entrada or '(vazio)', f['nome'], n.get('formato'))
+                nota = f'Salvo em {cam}'
+            estado[nid], saida[nid] = fim_estado, out
+            passo.update(estado=fim_estado, saida=nota or _trecho(out), fim=time.time())
+        folhas = [i for i in ordem if not filhos[i]]
+        if folhas and all(estado.get(i) != 'ok' for i in folhas):
+            ex['estado'] = 'negado' if any(estado.get(i) == 'negado' for i in ordem) else 'sem-novidade'
+        else:
+            ex['estado'] = 'ok'
     except Parado:
         ex['estado'] = 'parado'
+        if passo and passo['estado'] in ('rodando', 'esperando'):
+            passo.update(estado='parado', saida='Parado por você.', fim=time.time())
     except Exception as exc:
         log(f'fluxo {f["id"]}: {exc}')
-        if ex['etapas']:
-            ex['etapas'][-1].update(estado='erro', saida=erro_amigavel(str(exc)))
+        if passo and passo['estado'] in ('rodando', 'esperando'):
+            passo.update(estado='erro', saida=erro_amigavel(str(exc)), fim=time.time())
         ex['estado'] = 'erro'
         publicar_mensagem(gid, f'O fluxo "{f["nome"]}" falhou: {erro_amigavel(str(exc))}', 'Fluxo')
     finally:
         ex['fim'] = time.time()
         _fluxos_rodando.pop(f['id'], None)
-        guardar(True)
+        _fluxos_parar.pop(f['id'], None)
+        guardar()
 
 
 def verificar_fluxos():
@@ -4022,6 +4321,7 @@ _SERVIR_EXTRA.update({
     'topico_responder': _extra_topico_responder, 'topico_parar': _extra_topico_parar, 'topico_apagar': _extra_topico_apagar,
     'topico_concluir': _extra_topico_concluir, 'biblioteca': _extra_biblioteca, 'miniatura': _extra_miniatura,
     'fluxos': _extra_fluxos, 'fluxo_salvar': _extra_fluxo_salvar, 'fluxo_apagar': _extra_fluxo_apagar, 'fluxo_rodar': _extra_fluxo_rodar,
+    'fluxo_parar': _extra_fluxo_parar, 'fluxo_aprovar': _extra_fluxo_aprovar,
     'rotina_para_fluxo': _extra_rotina_para_fluxo, 'crm': _extra_crm, 'crm_cliente': _extra_crm_cliente,
     'crm_pagamento': _extra_crm_pagamento, 'crm_apagar': _extra_crm_apagar, 'crm_importar': _extra_crm_importar,
     'email_caixa': _extra_email_caixa, 'email_ler': _extra_email_ler, 'email_etiquetar': _extra_email_etiquetar,
@@ -4295,7 +4595,7 @@ def rota_servidores(p, d):
 
 
 ARQ_APP = {'index.html': 'text/html; charset=utf-8', 'app.js': 'text/javascript; charset=utf-8',
-           'estilo.css': 'text/css; charset=utf-8', 'gota.svg': 'image/svg+xml', 'gota-desenho.js': 'text/javascript; charset=utf-8', 'rico.js': 'text/javascript; charset=utf-8', 'telas.js': 'text/javascript; charset=utf-8',
+           'estilo.css': 'text/css; charset=utf-8', 'fluxos.css': 'text/css; charset=utf-8', 'gota.svg': 'image/svg+xml', 'gota-desenho.js': 'text/javascript; charset=utf-8', 'rico.js': 'text/javascript; charset=utf-8', 'telas.js': 'text/javascript; charset=utf-8',
            'gotinha.html': 'text/html; charset=utf-8', 'gotinha.js': 'text/javascript; charset=utf-8', 'gotinha.css': 'text/css; charset=utf-8'}
 ARQ_APP.update({f'pelucia/{f}-{t}.webp': 'image/webp' for f in ('gota', 'nuvem', 'seixo', 'fantasma', 'agua-viva', 'polvo', 'circulo', 'estrela')
                 for t in (128, 256, 512)})   # pelúcias pré-renderizadas (scripts/pelucia/pelucia.py)
