@@ -741,7 +741,7 @@ const BUSCA_CONFIG = { geral: 'nome jeito escrever modo simples notificações a
   gotas: 'gota nova cor roupa forma pelúcia papel pasta persona modelo', servidores: 'servidor vps parear qr convite reiniciar instalar aceitar celular computador',
   rede: 'conta gota entrar sair frase senha rede', lembretes: 'lembrete rotina alarme', novidades: 'novidades ajuda changelog versão' };
 
-function abrirConfig(aba, extra) { $('#config').hidden = false; fecharMenu(); est.extraAba = extra; mostrarAba(aba || est.aba); }
+function abrirConfig(aba, extra) { $('#config').hidden = false; fecharMenu(); est.extraAba = extra; return mostrarAba(aba || est.aba); }
 
 async function mostrarAba(aba) {
   est.aba = aba;
@@ -894,9 +894,12 @@ async function editarGota(g, servidor = 'local') {
   const des = new Desenho(previa, { cor, roupa, forma });
   const cores_ = el('div', { class: 'cores' }), formas = el('div', { class: 'formas' });
   const desenharCores = () => { cores_.replaceChildren(...Object.keys(CORES).map(c => el('button', { class: 'cor' + (c === cor ? ' sel' : ''), title: c,
-    style: `background:linear-gradient(135deg, ${CORES[c][0]}, ${CORES[c][1]})`, onclick: () => { cor = c; des.setCor(c); desenharCores(); } }))); };
-  const desenharFormas = () => { formas.replaceChildren(...Object.entries(NOMES_FORMA).map(([f, n]) => el('button', { class: 'chip-op' + (f === forma ? ' sel' : ''),
-    onclick: () => { forma = f; des.setForma && des.setForma(f); des.splat(); desenharFormas(); } }, n))); };
+    style: `background:linear-gradient(135deg, ${CORES[c][0]}, ${CORES[c][1]})`, onclick: () => { cor = c; des.setCor(c); desenharCores(); desenharFormas(); } }))); };
+  const desenharFormas = () => {   // cada forma aparece como uma pelúcia pequena, na cor escolhida
+    for (const cv of formas.querySelectorAll('canvas')) cv._gota && cv._gota.parar();
+    formas.replaceChildren(...Object.entries(NOMES_FORMA).map(([f, n]) => el('button', { class: 'forma-bt' + (f === forma ? ' sel' : ''), title: n, 'aria-label': n,
+      onclick: () => { forma = f; des.setForma && des.setForma(f); des.splat(); desenharFormas(); } }, bolinha(cor, 36, 'nenhuma', f))));
+  };
   desenharCores(); desenharFormas();
   const selRoupa = el('select', { onchange: () => { roupa = selRoupa.value; des.setRoupa(roupa); } }, ...Object.entries(NOMES_ROUPA).map(([k, n]) => el('option', { value: k, selected: k === roupa }, n)));
   const prov = el('select', {}, ...est.provedores.map(p => el('option', { value: p.id, selected: p.id === g.provedor }, p.nome + (p.pronto ? '' : ' (não conectado)'))));
@@ -918,10 +921,22 @@ async function editarGota(g, servidor = 'local') {
       await carregarServidores(); mostrarAba(servidor === 'local' ? 'gotas' : 'servidores');
     } catch (e) { msg.textContent = e.message; }
   };
+  // sugestões prontas (só na gota nova): preenchem nome, papel, cor, forma e personalidade
+  const SUGESTOES = [
+    ['E-mail', 'Assistente', 'rosa', 'nuvem', 'Cuida dos meus e-mails: resume o que chegou, rascunha respostas e não deixa nenhum retorno passar.'],
+    ['Viagens', 'Planejador', 'azul', 'gota', 'Compara opções de voo e hospedagem e monta roteiros práticos, com custos.'],
+    ['Agenda', 'Organizadora', 'amarelo', 'estrela', 'Transforma notas, pendências e tarefas num plano simples para o dia e a semana.'],
+    ['Compras', 'Consultor', 'verde', 'seixo', 'Compara produtos, preços e avaliações antes de eu comprar.'],
+    ['Escrita', 'Parceira', 'roxo', 'fantasma', 'Rascunha mensagens, posts e documentos com um tom natural e direto.'],
+    ['Estudos', 'Tutora', 'laranja', 'polvo', 'Explica temas difíceis com exemplos e cria planos de estudo.'],
+  ];
+  const sugestoes = novo ? el('div', { class: 'sugestoes' }, ...SUGESTOES.map(([n, pp, c, f, txt]) => el('button', { class: 'sugestao', onclick: () => {
+    nome.value = n; papel.value = pp; persona.value = txt; cor = c; forma = f; des.setCor(c); des.setForma(f); des.splat(); desenharCores(); desenharFormas();
+  } }, bolinha(c, 34, 'nenhuma', f), el('span', {}, el('b', {}, n + ' · ' + pp), el('small', {}, txt))))) : null;
   $('#conteudo-config').replaceChildren(el('h3', {}, novo ? 'Nova gota' : 'Editar ' + g.nome),
     el('div', { class: 'editor-gota' }, previa, el('div', { style: 'flex:1;min-width:0' },
       el('label', {}, 'Nome', nome), el('label', {}, 'Papel (aparece ao lado do nome)', papel), el('label', {}, 'Pasta', pasta))),
-    el('label', {}, 'Cor'), cores_, el('label', {}, 'Forma do bonequinho'), formas, el('label', {}, 'Roupa', selRoupa),
+    el('label', {}, 'Cor'), cores_, el('label', {}, 'Forma'), formas, el('label', {}, 'Roupa', selRoupa),
     el('label', {}, 'Conta de IA', prov), el('label', {}, 'Modelo', modelo, lista), el('label', {}, 'Personalidade e foco', persona),
     el('label', {}, visivel, 'Aparece na lista e para os outros aparelhos'), msg,
     el('div', { class: 'linha' },
@@ -931,7 +946,8 @@ async function editarGota(g, servidor = 'local') {
         if (!confirm(`Apagar a gota ${g.nome}? A conversa dela também some.`)) return;
         try { await api('/gotas/apagar', { id: g.id }); localStorage.removeItem('gota-hist-' + g.id); await carregarServidores(); mostrarAba('gotas'); }
         catch (e) { msg.textContent = e.message; }
-      } }, 'Apagar') : null));
+      } }, 'Apagar') : null),
+    novo ? el('h3', {}, 'Sugestões') : null, sugestoes);
 }
 
 /** Servidores: este computador (nome, aceitar conversas), parear, convite para VPS e os outros servidores da conta. */
@@ -1185,7 +1201,7 @@ $('#sel-esforco').addEventListener('change', salvarCfgConv);
 $('#bt-config').addEventListener('click', () => abrirConfig());
 $('#bt-mais').addEventListener('click', menuMais);
 $('#servidor-menu').addEventListener('click', menuServidores);
-$('#nova-gota').addEventListener('click', () => { abrirConfig('gotas'); editarGota(null); });
+$('#nova-gota').addEventListener('click', async () => { await abrirConfig('gotas'); editarGota(null); });
 for (const id of ['#abrir-lista', '#abrir-lista2']) $(id).addEventListener('click', () => document.body.classList.toggle('lista-aberta'));
 $('#busca').addEventListener('input', ev => { est.busca = ev.target.value; desenharLista(); });
 for (const b of document.querySelectorAll('.filtro')) b.addEventListener('click', () => {
