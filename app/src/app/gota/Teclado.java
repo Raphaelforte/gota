@@ -34,7 +34,7 @@ import org.json.JSONObject;
  * Campos de senha nunca são lidos nem enviados para a IA.
  */
 public class Teclado extends InputMethodService {
-    private static final int FUNDO = 0xFF171719, TECLA = 0xFF1F2433, TEXTO_2 = 0xFF8E8E95;
+    private static final int FUNDO = 0xFF171719, TECLA = 0xFF29292D, TEXTO_2 = 0xFF8E8E95;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final ExecutorService rede = Executors.newSingleThreadExecutor();
     private GotaView gota;
@@ -293,9 +293,11 @@ public class Teclado extends InputMethodService {
     private TextView grande(String icone, String rotulo, View.OnClickListener ok) {
         TextView t = tecla(icone + "  " + rotulo, 15, ok);
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF6D5EF0, 0xFF2563EB});
-        d.setCornerRadius(dp(14));
+        GradientDrawable d = new GradientDrawable();   // tecla principal clara, como os botões principais da janela do PC
+        d.setColor(Ui.CLARO);
+        d.setCornerRadius(dp(10));
         t.setBackground(d);
+        t.setTextColor(Ui.ESCURO);
         return t;
     }
 

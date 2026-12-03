@@ -28,7 +28,8 @@ import java.util.Locale;
 public class FalarActivity extends Activity {
     private final Handler h = new Handler(Looper.getMainLooper());
     private GotaView gota;
-    private TextView status, resposta, botaoChat;
+    private TextView status, resposta;
+    private android.view.View botaoChat;
     private SpeechRecognizer ouvido;
     private TextToSpeech tts;
     private boolean ocupado, temAcoes;
@@ -54,7 +55,7 @@ public class FalarActivity extends Activity {
         col.addView(gota, new LinearLayout.LayoutParams(dp(130), dp(130)));
         status = texto("", simples ? 22 : 18, Color.WHITE);
         col.addView(status);
-        resposta = texto("", simples ? 22 : 17, 0xFFDDE3F0);
+        resposta = texto("", simples ? 22 : 17, Ui.TEXTO);
         resposta.setGravity(Gravity.START);
         ScrollView sv = new ScrollView(this);
         sv.addView(resposta);
@@ -63,10 +64,12 @@ public class FalarActivity extends Activity {
         col.addView(sv, ls);
         LinearLayout bts = new LinearLayout(this);
         bts.setGravity(Gravity.CENTER);
-        bts.addView(botao("🎤 Falar", this::ouvir));
-        botaoChat = botao("💬 Abrir o chat", this::abrirChat);
+        bts.setBaselineAligned(false);
+        // padrão do PC: principal claro (Falar), secundário com contorno (Abrir o chat), Fechar só texto; ícones de traço, sem emoji
+        bts.addView(botao("Falar", Icone.MIC, 0, this::ouvir));
+        botaoChat = botao("Abrir o chat", Icone.CHAT, 1, this::abrirChat);
         bts.addView(botaoChat);
-        bts.addView(botao("Fechar", this::finish));
+        bts.addView(botao("Fechar", -1, 2, this::finish));
         col.addView(bts);
         // não deixa os botões ficarem embaixo da barra de navegação / do relógio
         col.setOnApplyWindowInsetsListener((v, ins) -> {
@@ -88,21 +91,28 @@ public class FalarActivity extends Activity {
         return t;
     }
 
-    private TextView botao(String s, Runnable acao) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(16);
-        t.setTextColor(Color.WHITE);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(0xFF2A3045);
-        g.setCornerRadius(dp(22));
-        t.setBackground(g);
-        t.setPadding(dp(16), dp(12), dp(16), dp(12));
-        t.setOnClickListener(v -> acao.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+    /** tipo 0 = principal (claro), 1 = secundário (contorno), 2 = só texto. icone -1 = sem ícone. */
+    private LinearLayout botao(String s, int icone, int tipo, Runnable acao) {
+        LinearLayout b = new LinearLayout(this);
+        b.setGravity(Gravity.CENTER);
+        int cor = tipo == 0 ? Ui.ESCURO : tipo == 1 ? Ui.TEXTO : Ui.TEXTO_2;
+        if (icone >= 0) {
+            Icone ic = new Icone(this, icone, cor);
+            LinearLayout.LayoutParams li = new LinearLayout.LayoutParams(dp(icone == Icone.MIC ? 30 : 22), dp(icone == Icone.MIC ? 30 : 22));
+            li.rightMargin = dp(icone == Icone.MIC ? 2 : 6);
+            b.addView(ic, li);
+        }
+        TextView t = Ui.texto(this, s, 15, true, cor);
+        b.addView(t);
+        GradientDrawable g = Ui.fundo(this, tipo == 0 ? Ui.CLARO : 0x00000000, 10);
+        if (tipo == 1) g.setStroke(Math.max(1, dp(1)), 0x33FFFFFF);
+        b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(tipo == 0 ? 0x22000000 : 0x1FFFFFFF), g, Ui.fundo(this, Color.WHITE, 10)));
+        b.setPadding(dp(icone >= 0 ? 14 : 16), 0, dp(16), 0);
+        b.setOnClickListener(v -> acao.run());
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(46));
         lp.setMargins(dp(5), dp(10), dp(5), 0);
-        t.setLayoutParams(lp);
-        return t;
+        b.setLayoutParams(lp);
+        return b;
     }
 
     private boolean bloqueado() { return getSystemService(KeyguardManager.class).isKeyguardLocked(); }
@@ -117,15 +127,15 @@ public class FalarActivity extends Activity {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) { status.setText("O reconhecimento de voz não está disponível."); return; }
         if (ouvido == null) ouvido = SpeechRecognizer.createSpeechRecognizer(this);
         ouvido.setRecognitionListener(new RecognitionListener() {
-            @Override public void onReadyForSpeech(Bundle b) { gota.setEstado(GotaView.OUVINDO); status.setText("🎙️ Pode falar…"); }
+            @Override public void onReadyForSpeech(Bundle b) { gota.setEstado(GotaView.OUVINDO); status.setText("Pode falar…"); }
             @Override public void onBeginningOfSpeech() {}
             @Override public void onRmsChanged(float v) {}
             @Override public void onBufferReceived(byte[] b) {}
             @Override public void onEndOfSpeech() { gota.setEstado(GotaView.PENSANDO); }
-            @Override public void onError(int e) { gota.setEstado(GotaView.PARADO); status.setText("Não entendi. Toque em 🎤 Falar."); }
+            @Override public void onError(int e) { gota.setEstado(GotaView.PARADO); status.setText("Não entendi. Toque em Falar."); }
             @Override public void onResults(Bundle b) {
                 ArrayList<String> l = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                if (l == null || l.isEmpty()) { gota.setEstado(GotaView.PARADO); status.setText("Não entendi. Toque em 🎤 Falar."); return; }
+                if (l == null || l.isEmpty()) { gota.setEstado(GotaView.PARADO); status.setText("Não entendi. Toque em Falar."); return; }
                 perguntar(l.get(0));
             }
             @Override public void onPartialResults(Bundle b) {}
@@ -158,7 +168,7 @@ public class FalarActivity extends Activity {
         ocupado = false;
         temAcoes = !Acoes.extrair(r).isEmpty();
         String limpo = Acoes.semAcoes(r);
-        resposta.setText(limpo + (temAcoes ? "\n\n👉 Preparei um botão: toque em 💬 Abrir o chat." : ""));
+        resposta.setText(limpo + (temAcoes ? "\n\nPreparei um botão: toque em Abrir o chat." : ""));
         gota.setEstado(GotaView.FALANDO);
         h.postDelayed(() -> gota.setEstado(GotaView.FELIZ), 3000);
         if (tts == null) tts = new TextToSpeech(this, st -> { if (st == TextToSpeech.SUCCESS) { tts.setLanguage(new Locale("pt", "BR")); tts.speak(limpo, TextToSpeech.QUEUE_FLUSH, null, "f"); } });

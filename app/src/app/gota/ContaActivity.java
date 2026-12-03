@@ -28,7 +28,7 @@ import org.json.JSONObject;
  */
 public class ContaActivity extends Activity {
     private static final int FUNDO = 0xFF171719, CARTAO = 0xFF212124, TEXTO_2 = 0xFF8E8E95, VERDE = 0xFF86EFAC, VERMELHO = 0xFFFCA5A5,
-            AMARELO = 0xFFFDE68A, ROXO = 0xFF818CF8;
+            AMARELO = 0xFFFDE68A, ROXO = 0xFFA78BFA;
     private static final String SINCRONIZA = "Sincroniza: gotas, atalhos, preferências, conversas e memória.";
     private static final String NAO_SINCRONIZA = "Não sincroniza: logins do Claude/ChatGPT, integrações e e-mail: entre de novo em cada aparelho.";
     private static final String DUAS_SENHAS = "São duas senhas: a senha da conta serve para entrar; a frase de segurança tranca os seus dados "
@@ -44,7 +44,7 @@ public class ContaActivity extends Activity {
     private final ExecutorService rede = Executors.newSingleThreadExecutor();
 
     private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
-    private AlertDialog.Builder dialogo() { return new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert); }
+    private AlertDialog.Builder dialogo() { return new AlertDialog.Builder(this, Ui.DIALOGO); }
     private SharedPreferences pc() { return Sincronia.prefs(this); }
 
     @Override
@@ -94,16 +94,16 @@ public class ContaActivity extends Activity {
 
     private TextView titulo(String s) {
         TextView t = texto(s, 13, true, TEXTO_2);
-        t.setAllCaps(true);
-        t.setLetterSpacing(0.08f);
         t.setPadding(dp(4), dp(22), 0, dp(6));
         return t;
     }
 
+    /** Padrão do PC: raio de 8 a 10dp e contorno fino nos painéis. */
     private GradientDrawable fundo(int cor, float raio) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(cor);
-        g.setCornerRadius(dp(raio));
+        g.setCornerRadius(dp(Math.min(raio, 10)));
+        if (cor == CARTAO || cor == 0xFF29292D) g.setStroke(Math.max(1, dp(1)), Ui.BORDA);
         return g;
     }
 
@@ -112,16 +112,14 @@ public class ContaActivity extends Activity {
         bt.setText(s);
         bt.setAllCaps(false);
         bt.setTextSize(15);
-        bt.setTextColor(Color.WHITE);
-        GradientDrawable g;
-        if (principal) {
-            g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF6366F1, 0xFF3B82F6});
-            g.setCornerRadius(dp(24));
-        } else g = fundo(0xFF29292D, 24);
+        bt.setTextColor(principal ? Ui.ESCURO : Ui.TEXTO);   // padrão do PC: principal claro, secundário com contorno
+        bt.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        GradientDrawable g = Ui.fundo(bt.getContext(), principal ? Ui.CLARO : 0x00000000, 8);
+        if (!principal) g.setStroke(Math.max(1, dp(1)), 0x29FFFFFF);
         bt.setBackground(g);
         bt.setStateListAnimator(null);
         bt.setOnClickListener(v -> acao.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(50));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(44));
         lp.topMargin = dp(10);
         bt.setLayoutParams(lp);
         return bt;
@@ -252,7 +250,7 @@ public class ContaActivity extends Activity {
             boolean criar = i == 1;
             TextView t = texto(rot[i], 14, ativo, ativo ? Color.WHITE : TEXTO_2);
             t.setGravity(Gravity.CENTER);
-            t.setBackground(fundo(ativo ? 0xFF6D5EF0 : CARTAO, 20));
+            t.setBackground(ativo ? Ui.fundo(this, Ui.ELEVADO, 8) : Ui.contorno(this, 0x00000000, 8));
             t.setPadding(dp(11), dp(10), dp(11), dp(10));
             t.setOnClickListener(v -> { if (criando != criar) { criando = criar; mostrarAviso("", false); montar(); } });
             LinearLayout.LayoutParams lt = new LinearLayout.LayoutParams(0, -2, 1);
@@ -301,7 +299,7 @@ public class ContaActivity extends Activity {
         });
         corpo.addView(ir);
         if (!criando) {
-            TextView esqueci = texto("Esqueci a senha da conta", 14, true, 0xFF93C5FD);
+            TextView esqueci = texto("Esqueci a senha da conta", 14, true, Ui.ROXO);
             esqueci.setPadding(0, dp(12), 0, dp(4));
             esqueci.setOnClickListener(v -> esqueciSenha(email.getText().toString().trim()));
             corpo.addView(esqueci);

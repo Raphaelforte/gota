@@ -38,7 +38,7 @@ import org.json.JSONObject;
  * As gotas leem quando a pessoa pede; enviar, mover e apagar só acontecem quando ela toca no botão de confirmação.
  */
 public class EmailActivity extends Activity {
-    private static final int FUNDO = 0xFF171719, CARTAO = 0xFF212124, TEXTO_2 = 0xFF8E8E95, VERDE = 0xFF86EFAC, VERMELHO = 0xFFFCA5A5, ROXO = 0xFF818CF8;
+    private static final int FUNDO = 0xFF171719, CARTAO = 0xFF212124, TEXTO_2 = 0xFF8E8E95, VERDE = 0xFF86EFAC, VERMELHO = 0xFFFCA5A5, ROXO = 0xFFA78BFA;
     private LinearLayout lista, contasBox, formBox, appBox;
     private TextView aviso;
     private JSONArray provedores = new JSONArray();
@@ -48,7 +48,7 @@ public class EmailActivity extends Activity {
     private final ExecutorService rede = Executors.newSingleThreadExecutor();
 
     private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
-    private AlertDialog.Builder dialogo() { return new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert); }
+    private AlertDialog.Builder dialogo() { return new AlertDialog.Builder(this, Ui.DIALOGO); }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -101,16 +101,16 @@ public class EmailActivity extends Activity {
 
     private TextView titulo(String s) {
         TextView t = texto(s, 13, true, TEXTO_2);
-        t.setAllCaps(true);
-        t.setLetterSpacing(0.08f);
         t.setPadding(dp(4), dp(22), 0, dp(6));
         return t;
     }
 
+    /** Padrão do PC: raio de 8 a 10dp e contorno fino nos painéis. */
     private GradientDrawable fundo(int cor, float raio) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(cor);
-        g.setCornerRadius(dp(raio));
+        g.setCornerRadius(dp(Math.min(raio, 10)));
+        if (cor == CARTAO || cor == 0xFF29292D) g.setStroke(Math.max(1, dp(1)), Ui.BORDA);
         return g;
     }
 
@@ -119,16 +119,14 @@ public class EmailActivity extends Activity {
         bt.setText(s);
         bt.setAllCaps(false);
         bt.setTextSize(15);
-        bt.setTextColor(Color.WHITE);
-        GradientDrawable g;
-        if (principal) {
-            g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF6366F1, 0xFF3B82F6});
-            g.setCornerRadius(dp(24));
-        } else g = fundo(0xFF29292D, 24);
+        bt.setTextColor(principal ? Ui.ESCURO : Ui.TEXTO);   // padrão do PC: principal claro, secundário com contorno
+        bt.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        GradientDrawable g = Ui.fundo(bt.getContext(), principal ? Ui.CLARO : 0x00000000, 8);
+        if (!principal) g.setStroke(Math.max(1, dp(1)), 0x29FFFFFF);
         bt.setBackground(g);
         bt.setStateListAnimator(null);
         bt.setOnClickListener(v -> acao.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(50));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(44));
         lp.topMargin = dp(10);
         bt.setLayoutParams(lp);
         return bt;
@@ -309,10 +307,10 @@ public class EmailActivity extends Activity {
             TextView b = texto(p.optString("nome"), 14, true, Color.WHITE);
             b.setGravity(Gravity.CENTER);
             if (sel) {
-                GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF6366F1, 0xFF3B82F6});
-                g.setCornerRadius(dp(14));
+                GradientDrawable g = Ui.fundo(this, Ui.ELEVADO, 8);
+                g.setStroke(Math.max(1, dp(1)), Ui.ROXO);
                 b.setBackground(g);
-            } else b.setBackground(fundo(CARTAO, 14));
+            } else b.setBackground(Ui.contorno(this, CARTAO, 8));
             b.setPadding(dp(8), dp(12), dp(8), dp(12));
             b.setOnClickListener(v -> { provedor = pid; mostrarFormulario(); });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
