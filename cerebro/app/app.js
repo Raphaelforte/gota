@@ -1038,6 +1038,7 @@ async function iniciar() {
   $('#bt-mais .ic').append(icone('mais', 21)); $('#bt-config .ic').append(icone('config', 21));
   $('#enviar').append(icone('enviar', 20));
   const h = new URLSearchParams(location.hash.slice(1));
+  const pedida = (h.get('conversa') || '').split('/');   // do mini chat do dock: abrir direto nessa conversa
   if (h.get('t')) { localStorage.setItem('gota-token', h.get('t')); history.replaceState(null, '', location.pathname); }
   est.token = localStorage.getItem('gota-token') || '';
   if (!est.token) return semAcesso();
@@ -1054,7 +1055,13 @@ async function iniciar() {
   }
   $('#app').hidden = false;
   desenharTrilho();
+  if (pedida.length === 2 && convDe(pedida[0], pedida[1])) est.atual = { s: pedida[0], g: pedida[1] };
   if (est.atual) abrirConversa(est.atual.s, est.atual.g);
+  addEventListener('hashchange', () => {   // a janela já aberta recebe o pedido do dock pelo #
+    const x = new URLSearchParams(location.hash.slice(1)), c = (x.get('conversa') || '').split('/');
+    if (x.get('t')) history.replaceState(null, '', location.pathname);
+    if (c.length === 2 && convDe(c[0], c[1])) abrirConversa(c[0], c[1]);
+  });
   ouvirEventos();
   atualizarRemotos();
   setInterval(() => carregarServidores().then(atualizarRemotos).catch(() => {}), 30000);

@@ -1,4 +1,4 @@
-// A gota: o mesmo personagem do app (GotaView.java), desenhado num <canvas>.
+// A gota: o mesmo personagem do app (GotaView.java), desenhado num <canvas> — um bonequinho de pelúcia (feltro, costura e pelinhos).
 // Flutua, balança como gelatina, pisca, olha em volta, muda de cor conforme o estado e, encaixada, gruda na lateral.
 
 export const PARADO = 0, PENSANDO = 1, FALANDO = 2, OUVINDO = 3, FELIZ = 4, PRECISA = 5;
@@ -32,19 +32,73 @@ function mistura(a, b, f) {
 }
 const rgba = (c, a) => `rgba(${(c >> 16) & 255},${(c >> 8) & 255},${c & 255},${a})`;
 
+/** Formas do bonequinho de pelúcia (as mesmas que o cérebro aceita). Forma desconhecida ou vazia = gota. */
+export const FORMAS = ['gota', 'nuvem', 'seixo', 'fantasma', 'agua-viva', 'polvo', 'circulo', 'estrela'];
+export function formaValida(f) { return FORMAS.includes(f) ? f : 'gota'; }
+
+/** Raio do contorno (múltiplo de R) no ângulo a, para cada forma. Tudo em coordenadas polares: assim a gelatina,
+ *  o encaixe na parede e a costura servem para todas. a: 0 = direita, π/2 = embaixo (y do canvas cresce para baixo). */
+function elipse(a, rx, ry) { const c = Math.cos(a) / rx, s = Math.sin(a) / ry; return 1 / Math.sqrt(c * c + s * s); }
+export function raioForma(forma, a, t, ondula) {
+  const s = Math.sin(a), topo = Math.max(0, -s), baixo = Math.max(0, s);
+  const vivo = ondula * Math.sin(3 * a + t * 2.4) + 0.012 * Math.sin(5 * a - t * 3.1);
+  switch (forma) {
+    case 'circulo': return 1 + vivo * 0.6;
+    case 'seixo': return elipse(a, 1.16, 0.86) * (1 + 0.035 * Math.sin(2 * a + 0.7)) + vivo * 0.5;
+    case 'nuvem': return elipse(a, 1.12, 0.94) * (0.8 + 0.24 * Math.pow(Math.abs(Math.cos(3.5 * (a + Math.PI / 2))), 0.45)) * (1 - 0.14 * baixo) + vivo * 0.4;
+    case 'estrela': return 0.86 + 0.32 * Math.pow((1 + Math.cos(5 * (a + Math.PI / 2))) / 2, 1.5) + vivo * 0.4;
+    case 'fantasma': return elipse(a, 0.94, 1) * (1 + 0.3 * Math.pow(baixo, 1.2)) + 0.11 * Math.pow(baixo, 3) * Math.cos(10 * a + t * 3) + vivo * 0.5;
+    case 'agua-viva': return (1.02 + 0.04 * topo) * (1 - 0.36 * Math.pow(baixo, 1.3)) + 0.045 * baixo * Math.sin(10 * a + t * 2) + vivo * 0.5;
+    case 'polvo': return (1 + 0.08 * topo * topo) * (1 - 0.12 * baixo) + Math.pow(baixo, 1.3) * 0.4 * Math.sqrt(Math.max(0, Math.cos(10 * a + Math.sin(t * 2) * 0.6))) + vivo * 0.5;
+    default: return 1 + 0.34 * Math.pow(topo, 9) + vivo;   // gota: ponta para cima
+  }
+}
+
+// Textura de feltro: pintinhas claras/escuras e fibrinhas curvas, gerada uma vez (semente fixa) e repetida.
+let feltroCv = null;
+function feltro() {
+  if (feltroCv) return feltroCv;
+  const T = 96, cv = document.createElement('canvas');
+  cv.width = cv.height = T;
+  const c = cv.getContext('2d');
+  let sem = 20241203;
+  const rnd = () => (sem = (sem * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 1100; i++) {
+    const claro = rnd() < 0.5;
+    c.fillStyle = claro ? `rgba(255,255,255,${0.05 + rnd() * 0.10})` : `rgba(0,0,0,${0.04 + rnd() * 0.08})`;
+    c.fillRect(Math.floor(rnd() * T), Math.floor(rnd() * T), 1, 1);
+  }
+  c.lineCap = 'round'; c.lineWidth = 0.6;
+  for (let i = 0; i < 150; i++) {
+    const x = rnd() * T, y = rnd() * T, a = rnd() * Math.PI * 2, l = 2 + rnd() * 5, curva = (rnd() - 0.5) * 1.4;
+    c.strokeStyle = rnd() < 0.55 ? `rgba(255,255,255,${0.08 + rnd() * 0.12})` : `rgba(0,0,0,${0.05 + rnd() * 0.07})`;
+    for (const dx of [0, -T]) for (const dy of [0, -T]) {   // as fibras da beirada continuam do outro lado (sem emenda)
+      if ((dx && x + l < T) || (dy && y + l < T)) continue;
+      c.beginPath(); c.moveTo(x + dx, y + dy);
+      c.quadraticCurveTo(x + dx + Math.cos(a + curva) * l * 0.5, y + dy + Math.sin(a + curva) * l * 0.5, x + dx + Math.cos(a) * l, y + dy + Math.sin(a) * l);
+      c.stroke();
+    }
+  }
+  feltroCv = cv;
+  return cv;
+}
+
 const todas = new Set();
 let laco = 0;
 function quadro() {
   laco = 0;
+  const agora = performance.now();
   for (const g of todas) {
     if (!g.canvas.isConnected) { todas.delete(g); continue; }
+    if (g.mini && agora - g.ultimoQuadro < 66) continue;   // retratinhos de lista: ~15 quadros por segundo bastam
+    g.ultimoQuadro = agora;
     g.desenhar();
   }
   if (todas.size) laco = requestAnimationFrame(quadro);
 }
 
 export class Gota {
-  /** opcoes: { cor, roupa, mini } — mini = retrato pequeno (avatar), sem anéis nem sombra. */
+  /** opcoes: { cor, roupa, mini, forma } — mini = retrato pequeno (avatar), sem a sombra grande. */
   constructor(canvas, opcoes = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
@@ -52,18 +106,25 @@ export class Gota {
     this.base = cores(opcoes.cor);
     this.c1 = this.base[0]; this.c2 = this.base[1];
     this.roupa = roupaEfetiva(opcoes.roupa);
+    this.forma = formaValida(opcoes.forma);
+    this.anel = 0;
     this.est = PARADO; this.novidade = false; this.sono = 0;
     this.encaixe = 0; this.lado = 1; this.parede = NaN;
-    this.t0 = performance.now();
+    this.t0 = performance.now(); this.ultimoQuadro = 0;
     this.gx = 0; this.gy = 0; this.alvoX = 0; this.alvoY = 0;
     this.proxOlhar = 0; this.proxPiscar = 0; this.piscarAte = 0; this.felizAte = 0; this.splatEm = -1e5; this.tontaAte = 0; this.coracaoEm = -1e5;
     this.olharPara = null;
+    // pelinhos da beirada (posição no contorno, tamanho, inclinação, claro/escuro): sorteados uma vez por boneco
+    this.pelos = Array.from({ length: 90 }, () => ({ u: Math.random(), l: 0.015 + Math.random() * 0.035, a: (Math.random() - 0.5) * 1.2, claro: Math.random() < 0.6 }));
     todas.add(this);
     if (!laco) laco = requestAnimationFrame(quadro);
   }
 
   setCor(cor) { this.base = cores(cor); }
   setRoupa(r) { this.roupa = roupaEfetiva(r); }
+  setForma(f) { const n = formaValida(f); if (n !== this.forma) { this.forma = n; this.splat(); } }
+  /** Anel de notificação: n > 0 = anel com o número de mensagens não lidas; 0 = sem anel. */
+  setAnel(n) { this.anel = Math.max(0, Math.floor(Number(n) || 0)); }
   setNovidade(n) { this.novidade = !!n; }
   setSono(s) { this.sono = Math.max(0, Math.min(1, s)); }
   setEncaixe(k, lado, parede = NaN) { this.encaixe = k; this.lado = lado; this.parede = parede; }
@@ -89,7 +150,7 @@ export class Gota {
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, Wc, Hc);
     const agora = performance.now(), t = (agora - this.t0) / 1000;
-    const W = Wc, H = Hc, mini = this.mini;
+    const W = Wc, H = Hc, mini = this.mini, fm = this.forma;
     const L = mini ? Math.min(W, H) : H;
     const R = L * (mini ? 0.36 : 0.29);
     if (this.est === FELIZ && agora > this.felizAte) this.est = PARADO;
@@ -106,6 +167,7 @@ export class Gota {
     let achata = 1 - 0.38 * enc;
     if (!Number.isNaN(this.parede)) achata = Math.max(achata, (this.parede + 0.16 * R) / R);
     let cy = H * (mini ? 0.55 : 0.56);
+    if (mini && (fm === 'agua-viva')) cy -= R * 0.12;   // os tentáculos precisam de espaço embaixo
     const livre = 1 - enc * 0.7;
     cy += Math.sin(t * (est === PENSANDO ? 4.5 : est === PRECISA ? 7 : 1.8 - this.sono * 0.9)) * R * (est === PENSANDO ? 0.035 : est === PRECISA ? 0.05 : 0.06) * livre;
     const estaTonta = agora < this.tontaAte;
@@ -117,26 +179,46 @@ export class Gota {
     const fala = est === FALANDO ? Math.abs(Math.sin(t * 9)) * 0.045 : 0;
     const sx = 1 + mola + resp - fala * 0.5, sy = 1 - mola - resp + fala;
 
-    // forma de gota (ponta para cima), girada para apontar para dentro quando encaixada
-    const rot = (-lado * 90 * enc) * Math.PI / 180, cr = Math.cos(rot), sr = Math.sin(rot);
+    // contorno da forma; a gota gira para apontar para dentro quando encaixada (as outras só achatam na parede)
+    const rot = fm === 'gota' ? (-lado * 90 * enc) * Math.PI / 180 : 0, cr = Math.cos(rot), sr = Math.sin(rot);
     const ondula = est === PENSANDO ? 0.045 : est === OUVINDO ? 0.035 : 0.02;
-    const forma = new Path2D();
     const N = 90;
-    for (let i = 0; i <= N; i++) {
-      const a = 2 * Math.PI * i / N;
-      const topo = Math.max(0, -Math.sin(a));
-      const raio = R * (1 + 0.34 * Math.pow(topo, 9) + ondula * Math.sin(3 * a + t * 2.4) + 0.012 * Math.sin(5 * a - t * 3.1));
-      const x = raio * Math.cos(a), y = raio * Math.sin(a);
-      let xr = x * cr - y * sr; const yr = x * sr + y * cr;
-      if (lado * xr > 0) xr *= achata;
-      const px = cx + xr * sx, py = cy + yr * sy;
-      if (i === 0) forma.moveTo(px, py); else forma.lineTo(px, py);
-    }
-    forma.closePath();
+    const contorno = (k, pts) => {
+      const p = new Path2D();
+      for (let i = 0; i <= N; i++) {
+        const a = 2 * Math.PI * i / N;
+        const raio = R * k * raioForma(fm, a, t, ondula);
+        const x = raio * Math.cos(a), y = raio * Math.sin(a);
+        let xr = x * cr - y * sr; const yr = x * sr + y * cr;
+        if (lado * xr > 0) xr *= achata;
+        const px = cx + xr * sx, py = cy + yr * sy;
+        if (pts) pts.push(px, py);
+        if (i === 0) p.moveTo(px, py); else p.lineTo(px, py);
+      }
+      p.closePath();
+      return p;
+    };
+    const pts = [];
+    const forma = contorno(1, pts);
 
-    // corpo com brilho/sombra colorida em volta
+    // água-viva: tentáculos de feltro balançando atrás do corpo
+    if (fm === 'agua-viva') {
+      c.save(); c.lineCap = 'round'; c.lineWidth = R * 0.1;
+      const comp = R * (mini ? 0.62 : 0.78);
+      for (let k = 0; k < 5; k++) {
+        const x0 = cx + (k - 2) * R * 0.3 * achata, y0 = cy + R * 0.45;
+        c.strokeStyle = rgba(k % 2 ? c1 : c2, 0.85);
+        c.beginPath(); c.moveTo(x0, y0);
+        for (let j = 1; j <= 6; j++) c.lineTo(x0 + Math.sin(t * 2.6 + k * 1.3 + j * 0.9) * R * 0.07 * j / 3, y0 + comp * j / 6);
+        c.stroke();
+      }
+      c.restore();
+    }
+
+    // corpo com sombra colorida em volta (no retratinho, só uma beirada macia)
     c.save();
     if (!mini) { c.shadowColor = rgba(c2, 110 / 255); c.shadowBlur = R * 0.38 * 2; c.shadowOffsetY = R * 0.14; }
+    else { c.shadowColor = rgba(c2, 0.5); c.shadowBlur = Math.max(1, R * 0.1); }
     const gr = c.createLinearGradient(cx - R, cy - R * 1.2, cx + R * 0.8, cy + R);
     gr.addColorStop(0, hex(c1)); gr.addColorStop(1, hex(c2));
     c.fillStyle = gr;
@@ -158,23 +240,52 @@ export class Gota {
         c.strokeStyle = `rgba(255,160,180,${0.78 * (1 - f)})`; c.beginPath(); c.arc(cx, cy, R * (1.1 + 0.45 * f), 0, 2 * Math.PI); c.stroke();
       }
     }
-    if (!mini && est === PRECISA) {
-      c.lineWidth = R * 0.08;
+    if (est === PRECISA) {   // no retratinho também (é o "precisa de você" das listas e do dock), mas sem sair do quadro
+      c.lineWidth = Math.max(1.5, R * 0.08);
       const f = (t * 1.4) % 1;
-      c.strokeStyle = `rgba(253,186,116,${0.9 * (1 - f)})`; c.beginPath(); c.arc(cx, cy, R * (1.05 + 0.5 * f), 0, 2 * Math.PI); c.stroke();
+      c.strokeStyle = `rgba(253,186,116,${0.9 * (1 - f)})`; c.beginPath(); c.arc(cx, cy, R * (mini ? 1.04 + 0.22 * f : 1.05 + 0.5 * f), 0, 2 * Math.PI); c.stroke();
     }
 
-    // reflexo de vidro + borda clarinha
+    // feltro: volume macio (luz em cima, sombra na beirada), textura de fibras, brilho fosco e a costura
     c.save();
     c.clip(forma);
-    const rg = c.createLinearGradient(cx, cy - R * 1.3, cx, cy + R);
-    rg.addColorStop(0, 'rgba(255,255,255,.35)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
-    c.fillStyle = rg; c.beginPath(); c.arc(cx - R * 0.15, cy - R * 0.55, R * 0.95, 0, 2 * Math.PI); c.fill();
-    c.fillStyle = 'rgba(255,255,255,.59)';
+    const luz = c.createRadialGradient(cx - R * 0.35, cy - R * 0.5, 0, cx - R * 0.35, cy - R * 0.5, R * 1.3);
+    luz.addColorStop(0, 'rgba(255,255,255,.30)'); luz.addColorStop(1, 'rgba(255,255,255,0)');
+    c.fillStyle = luz; c.fillRect(cx - R * 2, cy - R * 2, R * 4, R * 4);
+    const fundo = c.createRadialGradient(cx, cy + R * 0.1, R * 0.5, cx, cy + R * 0.1, R * 1.45);
+    fundo.addColorStop(0, rgba(escurecer(c2), 0)); fundo.addColorStop(1, rgba(escurecer(c2), 0.42));
+    c.fillStyle = fundo; c.fillRect(cx - R * 2, cy - R * 2, R * 4, R * 4);
+    if (!this.padrao || this.padraoCtx !== c) { this.padrao = c.createPattern(feltro(), 'repeat'); this.padraoCtx = c; }
+    if (this.padrao) {
+      const esc = Math.max(0.6, Math.min(1.6, R / 30));
+      if (this.padrao.setTransform && typeof DOMMatrix !== 'undefined') this.padrao.setTransform(new DOMMatrix([esc, 0, 0, esc, 0, 0]));
+      c.fillStyle = this.padrao; c.fillRect(cx - R * 2, cy - R * 2, R * 4, R * 4);
+    }
+    c.fillStyle = 'rgba(255,255,255,.26)';
     c.save(); c.translate(cx - R * 0.48, cy - R * 0.38); c.rotate(-35 * Math.PI / 180);
-    c.beginPath(); c.ellipse(0, 0, R * 0.24, R * 0.09, 0, 0, 2 * Math.PI); c.fill(); c.restore();
+    c.beginPath(); c.ellipse(0, 0, R * 0.24, R * 0.1, 0, 0, 2 * Math.PI); c.fill(); c.restore();
     c.restore();
-    c.lineWidth = Math.max(1, R * 0.035); c.strokeStyle = 'rgba(255,255,255,.27)'; c.stroke(forma);
+    if (R >= 11) {
+      const costura = contorno(0.82);
+      c.lineWidth = Math.max(0.8, R * 0.03);
+      c.strokeStyle = rgba(escurecer(c2), 0.22); c.stroke(costura);
+      c.setLineDash([R * 0.075, R * 0.065]);
+      c.lineDashOffset = R * 0.02;
+      c.strokeStyle = 'rgba(255,255,255,.42)'; c.stroke(costura);
+      c.setLineDash([]);
+    }
+    // beirada felpuda: pelinhos saindo do contorno
+    if (R >= 12) {
+      c.lineWidth = Math.max(0.6, R * 0.022); c.lineCap = 'round';
+      for (const pe of this.pelos) {
+        const i = Math.floor(pe.u * N) * 2, x = pts[i], y = pts[i + 1];
+        const a = Math.atan2(y - cy, x - cx) + pe.a, l = R * pe.l;
+        c.strokeStyle = pe.claro ? rgba(c1, 0.4) : rgba(c2, 0.35);
+        c.beginPath(); c.moveTo(x - Math.cos(a) * l * 0.6, y - Math.sin(a) * l * 0.6); c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); c.stroke();
+      }
+    } else {
+      c.lineWidth = Math.max(0.6, R * 0.04); c.strokeStyle = 'rgba(255,255,255,.18)'; c.stroke(forma);
+    }
 
     // olhar: passeia; encaixada, espia para dentro; pensando, olha para cima
     if (agora > this.proxOlhar) {
@@ -191,7 +302,7 @@ export class Gota {
     const abre = agora < this.piscarAte ? 0.12 : 1;
 
     const ex = cx - lado * enc * R * 0.42 + this.gx * R * 0.16;
-    const ey = cy + R * 0.02 + this.gy * R * 0.12;
+    const ey = cy + R * (fm === 'agua-viva' ? -0.08 : 0.02) + this.gy * R * 0.12;
     const esp = R * 0.36;
     const sonoAgora = est === PARADO ? this.sono : this.sono * 0.3;
     const ew = R * (est === OUVINDO || est === PRECISA ? 0.21 : 0.17);
@@ -236,12 +347,30 @@ export class Gota {
         c.fillText('z', ex - lado * enc * R * 0.4 + R * 0.5 * (1 - enc) + f * R * 0.3, ey - R * (0.9 + f * 0.7));
       }
     }
-    // bolinha de mensagem nova
-    if (this.novidade) {
+    if (this.anel > 0) this.desenharAnel(c, cx, cy, R, W, H, t, enc, lado);
+    else if (this.novidade) {   // bolinha de mensagem nova
       const bx = cx - lado * enc * R * 0.55 + (1 - enc) * R * 0.75, by = cy - R * 0.8, pulso = 1 + 0.12 * Math.sin(t * 6);
       c.fillStyle = '#fff'; c.beginPath(); c.arc(bx, by, R * 0.2 * pulso, 0, 2 * Math.PI); c.fill();
       c.fillStyle = '#FF3B5C'; c.beginPath(); c.arc(bx, by, R * 0.14 * pulso, 0, 2 * Math.PI); c.fill();
     }
+  }
+
+  /** Anel de notificação: aro rosado em volta do boneco + selozinho com quantas mensagens não lidas. */
+  desenharAnel(c, cx, cy, R, W, H, t, enc, lado) {
+    const rr = R * (this.mini ? 1.2 : 1.3), pulso = 0.75 + 0.25 * Math.sin(t * 3);
+    c.lineWidth = Math.max(1.5, R * 0.07);
+    c.strokeStyle = `rgba(255,59,92,${0.85 * pulso})`;
+    c.beginPath(); c.arc(cx, cy, rr, 0, 2 * Math.PI); c.stroke();
+    const br = Math.max(7, R * (this.mini ? 0.34 : 0.26));
+    const ang = enc > 0.5 ? (lado > 0 ? -135 : -45) * Math.PI / 180 : -45 * Math.PI / 180;   // encaixada: o selo fica do lado de dentro
+    const bx = Math.max(br + 1, Math.min(W - br - 1, cx + rr * Math.cos(ang))), by = Math.max(br + 1, Math.min(H - br - 1, cy + rr * Math.sin(ang)));
+    const txt = this.anel > 9 ? '9+' : String(this.anel);
+    c.fillStyle = '#fff'; c.beginPath(); c.arc(bx, by, br + Math.max(1, br * 0.15), 0, 2 * Math.PI); c.fill();
+    c.fillStyle = '#FF3B5C'; c.beginPath(); c.arc(bx, by, br, 0, 2 * Math.PI); c.fill();
+    c.fillStyle = '#fff'; c.font = `bold ${Math.round(br * (txt.length > 1 ? 1.05 : 1.25))}px sans-serif`;
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(txt, bx, by + br * 0.06);
+    c.textAlign = 'start'; c.textBaseline = 'alphabetic';
   }
 
   coracao(c, x, y, k, alfa) {
@@ -341,6 +470,18 @@ const ICONES = {
   parar: '<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none"/>',
   rede: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.8 2.6 14.2 0 17M12 3.5c-2.6 2.8-2.6 14.2 0 17"/>',
   voltar: '<path d="M15 5l-7 7 7 7"/>',
+  gotas: '<path d="M12 3.5c3.4 4.1 6 7.4 6 10.6a6 6 0 01-12 0c0-3.2 2.6-6.5 6-10.6z"/><path d="M9.5 14.5a2.6 2.6 0 002.5 2.4"/>',
+  fluxos: '<rect x="3" y="4" width="6" height="5" rx="1.5"/><rect x="15" y="15" width="6" height="5" rx="1.5"/><path d="M6 9v3.5a2 2 0 002 2h6M15 17.5h-1"/><circle cx="18" cy="6.5" r="2.5"/><path d="M9 6.5h6.5"/>',
+  topicos: '<path d="M5 6h10M5 12h14M5 18h8"/><circle cx="19" cy="6" r="2"/><circle cx="17" cy="18" r="2"/>',
+  uso: '<path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/>',
+  biblioteca: '<path d="M4 5.5A1.5 1.5 0 015.5 4H10l2 2.5h6.5A1.5 1.5 0 0120 8v10.5a1.5 1.5 0 01-1.5 1.5h-13A1.5 1.5 0 014 18.5z"/><path d="M8 13h8M8 16h5"/>',
+  email: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M4 7l8 6 8-6"/>',
+  crm: '<circle cx="9" cy="9" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0111 0"/><path d="M16 7.5h5M16 11h5M17.5 14.5H21"/>',
+  loja: '<path d="M4 9l1.5-4.5h13L20 9"/><path d="M4 9h16v1.5a2.7 2.7 0 01-5.3.7 2.7 2.7 0 01-5.4 0 2.7 2.7 0 01-5.3-.7z"/><path d="M5.5 12.5V20h13v-7.5"/><path d="M10 20v-4h4v4"/>',
+  servidor: '<rect x="4" y="4" width="16" height="6.5" rx="1.8"/><rect x="4" y="13.5" width="16" height="6.5" rx="1.8"/><path d="M8 7.2h.01M8 16.7h.01M12 7.2h5M12 16.7h5"/>',
+  menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+  fixar: '<path d="M9 4h6l-1 5 3 3H7l3-3z"/><path d="M12 12v8"/>',
+  pastas: '<path d="M3.5 7.5A1.5 1.5 0 015 6h4.5l2 2H19a1.5 1.5 0 011.5 1.5v8A1.5 1.5 0 0119 19H5a1.5 1.5 0 01-1.5-1.5z"/>',
 };
 
 export function icone(nome, tam = 20) {
