@@ -211,6 +211,19 @@ class H(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b)
 
+    def _instalador(self):
+        caminho = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'servidor.sh')   # cópia de linux/servidor.sh
+        if not os.path.isfile(caminho):
+            return self._json(404, {'erro': 'instalador não publicado'})
+        b = open(caminho, 'rb').read()
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/x-shellscript; charset=utf-8')
+        self.send_header('Content-Length', str(len(b)))
+        self.send_header('Cache-Control', 'no-cache')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.end_headers()
+        self.wfile.write(b)
+
     def do_GET(self):
         try:
             if self.path == '/saude':
@@ -226,6 +239,8 @@ class H(BaseHTTPRequestHandler):
                 return self._web(caminho[5:] or 'index.html')
             if caminho.startswith('/v1/parear/'):
                 return self._parear_buscar(caminho[len('/v1/parear/'):])
+            if caminho in ('/servidor', '/servidor.sh'):   # instalador de servidor (VPS): curl -fsSL https://getgota.com.br/servidor | bash
+                return self._instalador()
             s = self._sessao()
             if not s:
                 return self._json(401, {'erro': 'entre na sua conta de novo'})

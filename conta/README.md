@@ -26,6 +26,10 @@ MemoryMax=300M
 NoNewPrivileges=yes
 ```
 
+Instalador de servidor (VPS): copie `linux/servidor.sh` para o lado do `conta_gota.py` (mesma pasta); ele fica em
+`GET /servidor` (no oficial, `https://getgota.com.br/conta/servidor`; o endereço curto `https://getgota.com.br/servidor`
+precisa de um `location = /servidor` no proxy apontando para a mesma rota).
+
 ## O que tem aqui
 
 - `conta_gota.py`: contas, sessões, pacote de sincronização com versão (`/v1/pacote`), rede de gotas
