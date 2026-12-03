@@ -1,8 +1,8 @@
 /* Fluxos: editor visual em grafo (canvas com nós e setas), galeria de modelos com miniaturas e histórico por nó.
    Arquivo separado do estilo.css; vale na janela do computador e na Gota na web (conta/web). */
 
-.fx-editor, .fx-mini, .fx-grade, .fx-galeria, .fx-exec { --fx-fundo:#151517; --fx-cartao:#1f1f22; --fx-cartao2:#26262a; --fx-borda:rgba(255,255,255,.08);
-  --fx-borda2:rgba(255,255,255,.14); --fx-txt:#ececf1; --fx-fraco:#9b9ba6; --fx-campo:#161618; }
+.fx-editor, .fx-mini, .fx-grade, .fx-galeria, .fx-exec, .fx-pop-ic { --fx-fundo:var(--f2, #171719); --fx-cartao:var(--painel, #212124); --fx-cartao2:var(--bolha, #29292d);
+  --fx-borda:rgba(255,255,255,.08); --fx-borda2:rgba(255,255,255,.14); --fx-txt:#ececf1; --fx-fraco:#9b9ba6; --fx-campo:var(--f2, #171719); --fx-menu:var(--menu, #252528); }
 
 /* cores por tipo de nó: entradas âmbar, gota violeta, web ciano, imagem rosa, esperar ardósia, condição laranja, aprovação verde, saídas azul */
 .fx-t-gatilho, .fx-t-texto { --fx-cor:#f5b544; }
@@ -15,9 +15,10 @@
 
 /* ----- barra do topo do editor ----- */
 #vista-acoes:has(.fx-nome) { align-items:center; flex-wrap:wrap; justify-content:flex-end; }
-#vista-acoes .fx-nome, #vista-acoes .fx-icone { margin:0; height:34px; padding:0 12px; border-radius:10px; font-size:13.5px; background:#1b1b1e; border:1px solid var(--fx-borda, rgba(255,255,255,.08)); color:#fff; }
+#vista-acoes .fx-nome, #vista-acoes .fx-icone { margin:0; height:34px; padding:0 12px; border-radius:var(--raio, 10px); font-size:13.5px; background:var(--campo, #232326); border:1px solid rgba(255,255,255,.08); color:#fff; }
 #vista-acoes .fx-nome { width:clamp(140px, 22vw, 260px); font-weight:500; }
-#vista-acoes .fx-icone { width:42px; padding:0; text-align:center; font-size:17px; }
+#vista-acoes .fx-icone { width:40px; padding:0; display:grid; place-items:center; font-size:17px; cursor:pointer; }
+#vista-acoes .fx-icone:hover { background:var(--bolha, #29292d); }
 #vista-acoes .fx-nome:focus, #vista-acoes .fx-icone:focus { outline:2px solid rgba(167,139,250,.55); border-color:transparent; }
 .fx-bt { display:inline-flex; align-items:center; gap:6px; height:34px; padding:0 13px !important; border-radius:10px !important; font-size:13px; white-space:nowrap; }
 .fx-bt svg { flex-shrink:0; }
@@ -47,9 +48,9 @@
 .fx-seta.e-apagada { stroke:rgba(255,255,255,.12); stroke-dasharray:4 5; }
 .fx-seta-hit { fill:none; stroke:transparent; stroke-width:14; pointer-events:stroke; cursor:pointer; }
 .fx-seta-hit:hover { stroke:rgba(196,181,253,.12); }
-.fx-x-aresta { position:absolute; width:22px; height:22px; margin:-11px 0 0 -11px; border-radius:50%; border:1px solid rgba(196,181,253,.6); background:#2a2540; color:#fff;
+.fx-x-aresta { position:absolute; width:22px; height:22px; margin:-11px 0 0 -11px; border-radius:50%; border:1px solid rgba(196,181,253,.6); background:var(--bolha, #29292d); color:#fff;
   display:grid; place-items:center; padding:0; z-index:3; box-shadow:0 2px 8px rgba(0,0,0,.5); }
-.fx-x-aresta:hover { background:#7c3aed; }
+.fx-x-aresta:hover { background:#6d5bd0; }
 .fx-vendo { position:absolute; left:12px; top:12px; z-index:4; display:flex; align-items:center; gap:8px; padding:4px 4px 4px 6px; font-size:12px; color:#d4d4dc;
   background:rgba(31,31,34,.96); border:1px solid var(--fx-borda2); border-radius:10px; box-shadow:0 8px 24px rgba(0,0,0,.4); }
 .fx-vendo .fx-ic-bt { width:24px; height:24px; }
@@ -106,10 +107,10 @@
 .fx-editor.com-exec .fx-no[data-estado="nada"], .fx-editor.com-exec .fx-no[data-estado="pulado"] { opacity:.55; }
 .fx-editor.com-exec .fx-no[data-estado="erro"] { border-color:rgba(248,113,113,.55); }
 .fx-editor.com-exec .fx-no[data-estado="esperando"] { border-color:rgba(245,181,68,.6); }
-.fx-saida { background:#141416; border:1px solid var(--fx-borda); border-radius:8px; padding:7px 9px; font-size:12px; color:#cfcfd8; white-space:pre-wrap; word-break:break-word;
+.fx-saida { background:var(--fx-fundo); border:1px solid var(--fx-borda); border-radius:8px; padding:7px 9px; font-size:12px; color:#cfcfd8; white-space:pre-wrap; word-break:break-word;
   max-height:58px; overflow:hidden; -webkit-mask-image:linear-gradient(180deg, #000 60%, transparent); mask-image:linear-gradient(180deg, #000 60%, transparent); user-select:text; -webkit-user-select:text; }
 .fx-saida.aberta { max-height:260px; overflow:auto; -webkit-mask-image:none; mask-image:none; }
-.fx-ver { align-self:flex-start; border:0; background:none; color:#a5b4fc; font-size:11.5px; padding:0; }
+.fx-ver { align-self:flex-start; border:0; background:none; color:#c9c9d3; font-size:11.5px; padding:0; }
 .fx-ver:hover { text-decoration:underline; }
 .fx-aprovar { display:flex; align-items:center; gap:6px; flex-wrap:wrap; font-size:12px; color:#fde68a; }
 .fx-aprovar span { flex-basis:100%; }
@@ -141,7 +142,7 @@
 
 /* menu "Adicionar nó" */
 .fx-menu { position:absolute; left:50%; bottom:62px; transform:translateX(-50%); width:260px; max-height:min(540px, calc(100% - 76px)); display:flex; flex-direction:column;
-  background:#1f1f22; border:1px solid var(--fx-borda2); border-radius:12px; box-shadow:0 18px 48px rgba(0,0,0,.6); z-index:6; overflow:hidden; }
+  background:var(--fx-menu); border:1px solid var(--fx-borda2); border-radius:12px; box-shadow:0 18px 48px rgba(0,0,0,.6); z-index:6; overflow:hidden; }
 .fx-menu-busca { display:flex; align-items:center; gap:8px; padding:0 12px; border-bottom:1px solid var(--fx-borda); color:var(--fx-fraco); flex-shrink:0; }
 #vista-conteudo .fx-editor .fx-menu-busca input.fx-busca { flex:1; margin:0; padding:10px 0; border:0; border-radius:0; background:none; color:#fff; font-size:13px; outline:none; box-shadow:none; }
 .fx-menu-lista { overflow-y:auto; padding:4px 6px 8px; }
@@ -153,13 +154,13 @@
 
 /* painel do histórico */
 .fx-hist { position:absolute; top:10px; right:10px; bottom:10px; width:310px; display:flex; flex-direction:column; gap:8px; padding:12px;
-  background:rgba(27,27,30,.97); border:1px solid var(--fx-borda2); border-radius:12px; box-shadow:0 14px 40px rgba(0,0,0,.5); z-index:4; }
+  background:var(--fx-cartao); border:1px solid var(--fx-borda2); border-radius:12px; box-shadow:0 14px 40px rgba(0,0,0,.5); z-index:4; }
 .fx-hist-cab { display:flex; align-items:center; gap:8px; }
 .fx-hist-cab b { font-size:13.5px; } .fx-hist-cab .fx-ic-bt { margin-left:auto; }
 .fx-hist-lista { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:6px; margin:0 -4px; padding:0 4px; }
 .fx-hist-item { display:flex; flex-direction:column; gap:6px; width:100%; text-align:left; border:1px solid var(--fx-borda); background:var(--fx-cartao); color:inherit; border-radius:10px; padding:9px 10px; }
 .fx-hist-item:hover { border-color:var(--fx-borda2); background:var(--fx-cartao2); }
-.fx-hist-item.sel { border-color:rgba(167,139,250,.6); background:#25222f; }
+.fx-hist-item.sel { border-color:rgba(167,139,250,.6); background:var(--bolha, #29292d); }
 .fx-hist-data { font-size:12px; color:#d4d4dc; }
 .fx-hist-passos { display:flex; gap:3px; flex-wrap:wrap; }
 .fx-hist-passos i { width:16px; height:5px; border-radius:3px; background:rgba(255,255,255,.14); }
@@ -168,11 +169,11 @@
 
 /* ----- miniaturas do grafo (galeria e lista) ----- */
 .fx-mini { display:block; width:100%; aspect-ratio:7 / 3; border-radius:9px; overflow:hidden; border:1px solid var(--fx-borda);
-  background-color:#141416; background-image:radial-gradient(circle, rgba(255,255,255,.09) 1px, transparent 1.3px); background-size:12px 12px; }
+  background-color:var(--fx-fundo); background-image:radial-gradient(circle, rgba(255,255,255,.09) 1px, transparent 1.3px); background-size:12px 12px; }
 .fx-mini svg { display:block; width:100%; height:100%; }
 .fx-mini-seta { fill:none; stroke:rgba(255,255,255,.42); stroke-width:1.3; }
 .fx-mini-branco { display:grid; place-items:center; }
-.fx-mini-branco span { width:30px; height:30px; border-radius:8px; display:grid; place-items:center; border:1px solid var(--fx-borda2); background:#1f1f22; color:#d4d4dc; font-size:16px; }
+.fx-mini-branco span { width:30px; height:30px; border-radius:8px; display:grid; place-items:center; border:1px solid var(--fx-borda2); background:var(--fx-cartao); color:#d4d4dc; font-size:16px; }
 
 .fx-galeria { grid-template-columns:repeat(auto-fill, minmax(240px, 1fr)); gap:12px; }
 .fx-modelo { display:flex; flex-direction:column; gap:3px; text-align:left; padding:8px 8px 12px; border-radius:12px; border:1px solid var(--fx-borda);
@@ -216,4 +217,65 @@ details.fx-exec[open] summary::before { transform:rotate(90deg); }
   .fx-bt.secundario { padding:0 9px !important; }
   #vista-acoes .fx-nome { width:clamp(120px, 26vw, 200px); }
   .fx-hist { width:min(290px, calc(100% - 20px)); }
+}
+
+/* ----- seleção de vários nós, desfazer/refazer, menu de contexto (botão direito / toque longo) ----- */
+.fx-ic-bt:disabled { opacity:.35; cursor:default; background:none; }
+.fx-ic-bt.ativo { background:rgba(255,255,255,.14); color:#fff; box-shadow:inset 0 0 0 1px rgba(255,255,255,.16); }
+.fx-editor.modo-sel .fx-palco { cursor:crosshair; }
+.fx-editor.modo-sel .fx-no-cab { cursor:pointer; }
+.fx-banda { position:absolute; z-index:3; border:1px solid rgba(196,181,253,.75); background:rgba(196,181,253,.09); border-radius:4px; pointer-events:none; }
+.fx-avisosel { position:absolute; left:50%; top:12px; transform:translateX(-50%); z-index:5; display:flex; align-items:center; gap:4px; padding:3px 4px 3px 12px; font-size:12.5px; color:#e4e4e7;
+  background:var(--fx-menu); border:1px solid var(--fx-borda2); border-radius:10px; box-shadow:0 8px 24px rgba(0,0,0,.4); white-space:nowrap; }
+.fx-avisosel span { margin-right:4px; }
+.fx-avisosel .fx-ic-bt { width:28px; height:28px; }
+.fx-ctx { position:absolute; z-index:8; min-width:224px; padding:5px; background:var(--fx-menu); border:1px solid var(--fx-borda2); border-radius:12px; box-shadow:0 18px 48px rgba(0,0,0,.6); }
+.fx-ctx-tit { padding:6px 9px 5px; font-size:11px; color:var(--fx-fraco); font-weight:500; letter-spacing:.02em; }
+.fx-ctx-item { display:flex; align-items:center; gap:10px; width:100%; border:0; background:none; color:#e4e4e7; padding:7px 9px; border-radius:8px; font-size:13px; text-align:left; }
+.fx-ctx-item:hover:not(:disabled), .fx-ctx-item:focus-visible { background:rgba(255,255,255,.07); outline:none; }
+.fx-ctx-item svg { color:var(--fx-fraco); flex-shrink:0; }
+.fx-ctx-item kbd { margin-left:auto; font:11px/1 inherit; font-family:inherit; color:var(--fx-fraco); }
+.fx-ctx-item.perigo, .fx-ctx-item.perigo svg { color:#fca5a5; }
+.fx-ctx-sep { height:1px; background:var(--fx-borda); margin:4px 6px; }
+
+/* ícone do fluxo (traço colorido; emojis antigos continuam como texto) */
+.fx-ic-fluxo { display:inline-grid; place-items:center; vertical-align:-3px; color:var(--fx-ic, #c9c9d3); line-height:1; }
+.fx-ic-fluxo.txt { vertical-align:baseline; }
+.fx-cartao-txt .fluxo-ic { display:inline-grid; place-items:center; width:28px; height:28px; border-radius:8px; background:rgba(255,255,255,.06); flex-shrink:0; }
+.fx-cartao-txt .linha-topo { display:flex; align-items:center; gap:8px; min-width:0; }
+.fx-modelo h4 .fx-ic-fluxo { margin-right:2px; }
+.fx-pop-ic { position:fixed; z-index:60; width:300px; padding:10px; background:var(--fx-menu); border:1px solid var(--fx-borda2); border-radius:14px; box-shadow:0 18px 48px rgba(0,0,0,.6); color:var(--fx-txt); }
+.fx-pop-tit { font-size:12px; color:var(--fx-fraco); margin:0 2px 8px; font-weight:500; }
+.fx-pop-grade { display:grid; grid-template-columns:repeat(6, 1fr); gap:4px; }
+.fx-pop-ic-bt { height:40px; border:1px solid transparent; background:none; border-radius:9px; color:var(--fx-ic, #c9c9d3); display:grid; place-items:center; padding:0; }
+.fx-pop-ic-bt:hover { background:rgba(255,255,255,.07); }
+.fx-pop-ic-bt.sel { background:rgba(255,255,255,.1); border-color:rgba(255,255,255,.22); }
+.fx-pop-cores { display:flex; gap:8px; justify-content:space-between; margin-top:10px; padding-top:10px; border-top:1px solid var(--fx-borda); }
+.fx-pop-cor { width:24px; height:24px; border-radius:50%; border:2px solid transparent; padding:0; box-shadow:inset 0 0 0 1px rgba(0,0,0,.25); }
+.fx-pop-cor.sel { border-color:#fff; }
+
+/* ----- tela estreita (celular, ~400 px): barra compacta e painéis como folhas de baixo ----- */
+.fx-editor.estreito { min-height:0; border-radius:0; border-left:0; border-right:0; }
+.fx-editor.estreito .fx-barra { bottom:10px; padding:4px; gap:0; max-width:calc(100% - 12px); }
+.fx-editor.estreito .fx-ic-bt { width:34px; height:34px; }
+.fx-editor.estreito .fx-pct, .fx-editor.estreito .fx-zoom { display:none; }
+.fx-editor.estreito .fx-sep { margin:0 3px; }
+.fx-editor.estreito .fx-add { padding:0 11px; height:34px; }
+.fx-editor.estreito .fx-hist, .fx-editor.estreito .fx-menu, .fx-editor.estreito .fx-ctx {
+  left:0 !important; right:0; top:auto !important; bottom:0; width:auto; transform:none; max-height:72%; border-radius:16px 16px 0 0; border-bottom:0; z-index:9;
+  padding-bottom:max(8px, env(safe-area-inset-bottom)); box-shadow:0 -12px 40px rgba(0,0,0,.55); }
+.fx-editor.estreito .fx-hist { height:62%; }
+.fx-editor.estreito .fx-hist::before, .fx-editor.estreito .fx-ctx::before, .fx-editor.estreito .fx-menu::before {
+  content:''; display:block; width:36px; height:4px; border-radius:2px; background:rgba(255,255,255,.2); margin:2px auto 6px; flex-shrink:0; }
+.fx-editor.estreito .fx-ctx-item { padding:11px 12px; font-size:14px; }
+.fx-editor.estreito .fx-ctx-item kbd { display:none; }
+.fx-editor.estreito .fx-menu-item { padding:9px 8px; font-size:14px; }
+.fx-editor.estreito .fx-avisosel { top:8px; }
+.fx-editor.estreito .fx-vendo { top:auto; bottom:62px; left:8px; }
+.fx-editor.estreito .fx-dica { top:auto; bottom:64px; }
+.fx-editor.estreito .fx-no-x { opacity:1; }
+@media (max-width: 600px) {
+  .fx-pop-ic { left:0; right:0; bottom:0; top:auto; width:auto; border-radius:16px 16px 0 0; padding:12px 14px max(14px, env(safe-area-inset-bottom)); }
+  .fx-pop-ic-bt { height:46px; }
+  .fx-pop-cor { width:30px; height:30px; }
 }

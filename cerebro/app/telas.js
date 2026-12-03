@@ -391,6 +391,53 @@ function descGatilho(g) {
   return `⏰ ${g.hora} · ` + (d.length === 7 ? 'todo dia' : d.join() === '0,1,2,3,4' ? 'dias úteis' : d.map(x => DIAS[x]).join(', '));
 }
 
+// ícone do fluxo: "ic:nome:cor" (ícone de traço do app) ou, nos fluxos antigos, um emoji (mostrado como texto)
+const ICONES_FLUXO = ['fluxos', 'raio', 'gotas', 'sol', 'relogio', 'calendario', 'sino', 'email', 'documento', 'pasta', 'planilha', 'nuvem',
+  'imagem', 'rede', 'busca', 'ideia', 'brilho', 'dinheiro', 'etiqueta', 'pessoas', 'codigo', 'uso', 'loja', 'coracao'];
+const CORES_FLUXO = { cinza: '#c9c9d3', violeta: '#a78bfa', azul: '#60a5fa', ciano: '#22d3ee', verde: '#4ade80', ambar: '#f5b544', laranja: '#fb923c', rosa: '#f472b6' };
+const ICONE_MODELO = { 'resumo-manha': 'ic:sol:ambar', 'noticias-2-fontes': 'ic:documento:ciano', 'relatorio-semanal': 'ic:uso:verde', 'contas-mes': 'ic:dinheiro:ambar',
+  'monitor-preco': 'ic:etiqueta:laranja', 'resumo-semana-arquivo': 'ic:pasta:azul', 'post-imagem': 'ic:imagem:rosa', branco: 'ic:fluxos:violeta' };
+const ICONE_PADRAO = 'ic:fluxos:violeta';
+
+function lerIcone(v) {
+  if (!v || v === '🔀') v = ICONE_PADRAO;
+  const m = /^ic:([a-z_]+)(?::([a-z]+))?$/.exec(v);
+  if (!m) return null;
+  return { ic: ICONES_FLUXO.includes(m[1]) ? m[1] : 'fluxos', cor: CORES_FLUXO[m[2]] ? m[2] : 'cinza' };   // nome cortado por um cérebro antigo: ícone padrão
+}
+function iconeFluxo(v, tam = 16) {
+  const p = lerIcone(v);
+  if (!p) return h('span', { class: 'fx-ic-fluxo txt' }, String(v));
+  return h('span', { class: 'fx-ic-fluxo', style: '--fx-ic:' + CORES_FLUXO[p.cor] }, C.icone(p.ic, tam));
+}
+
+/** Escolher o ícone do fluxo: grade de ícones de traço + algumas cores (popover; folha de baixo na tela estreita). */
+function escolherIcone(ancora, atual, aoEscolher) {
+  const velho = document.querySelector('.fx-pop-ic');
+  if (velho) { velho.remove(); return; }
+  let sel = lerIcone(atual) || lerIcone(ICONE_PADRAO);
+  const pop = h('div', { class: 'fx-pop-ic', role: 'dialog', 'aria-label': 'Ícone do fluxo' });
+  const fechar = () => { pop.remove(); removeEventListener('pointerdown', fora, true); removeEventListener('keydown', esc, true); };
+  const fora = ev => { if (!pop.contains(ev.target) && !ancora.contains(ev.target)) fechar(); };
+  const esc = ev => { if (ev.key === 'Escape') { ev.stopPropagation(); fechar(); } };
+  const aplicar = () => { aoEscolher(`ic:${sel.ic}:${sel.cor}`); desenhar(); };
+  const desenhar = () => pop.replaceChildren(
+    h('div', { class: 'fx-pop-tit' }, 'Ícone do fluxo'),
+    h('div', { class: 'fx-pop-grade', style: '--fx-ic:' + CORES_FLUXO[sel.cor] }, ...ICONES_FLUXO.map(ic => h('button', {
+      class: 'fx-pop-ic-bt' + (ic === sel.ic ? ' sel' : ''), title: ic, 'aria-label': ic, onclick: () => { sel = { ic, cor: sel.cor }; aplicar(); } }, C.icone(ic, 18)))),
+    h('div', { class: 'fx-pop-cores' }, ...Object.entries(CORES_FLUXO).map(([nome, cor]) => h('button', {
+      class: 'fx-pop-cor' + (nome === sel.cor ? ' sel' : ''), title: nome, 'aria-label': 'Cor ' + nome, style: 'background:' + cor,
+      onclick: () => { sel = { ic: sel.ic, cor: nome }; aplicar(); } }))));
+  desenhar();
+  document.body.append(pop);
+  const r = ancora.getBoundingClientRect();
+  if (innerWidth >= 600) {
+    pop.style.left = Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8)) + 'px';
+    pop.style.top = Math.min(r.bottom + 6, innerHeight - pop.offsetHeight - 8) + 'px';
+  }
+  setTimeout(() => { addEventListener('pointerdown', fora, true); addEventListener('keydown', esc, true); }, 0);
+}
+
 /** Nós e setas do fluxo (os antigos, só com etapas, viram uma corrente). */
 function grafo(f) {
   if (f.nos && f.nos.length) return { nos: f.nos, arestas: f.arestas || [] };
@@ -448,7 +495,7 @@ async function telaFluxos() {
       grade.append(h('div', { class: 'fx-cartao' + (f.ativo ? '' : ' desligado') },
         h('button', { class: 'fx-cartao-mini', title: 'Abrir no editor', onclick: abrir }, miniGrafo(f)),
         h('div', { class: 'fx-cartao-txt' },
-          h('div', { class: 'linha-topo' }, h('span', { class: 'fluxo-ic' }, f.icone || '🔀'), h('h4', {}, f.nome)),
+          h('div', { class: 'linha-topo' }, h('span', { class: 'fluxo-ic' }, iconeFluxo(f.icone, 17)), h('h4', {}, f.nome)),
           h('p', { class: 'pequeno fraco' }, descGatilho(f.gatilho) + (f.ativo ? '' : ' · desligado') + ` · ${grafo(f).nos.length - 1} nó(s)`),
           ult ? h('p', { class: 'pequeno fx-ult' }, chip(ult.estado), h('span', { class: 'fraco' }, ' ' + dataCurta(ult.inicio))) : h('p', { class: 'pequeno fraco' }, 'Ainda não rodou.'),
           h('div', { class: 'linha fx-cartao-bts' },
@@ -483,7 +530,7 @@ function nomePasso(p, i, f) {
 
 function execDetalhe(x, f, aberto) {
   return h('details', { class: 'fx-exec', open: aberto },
-    h('summary', {}, chip(x.estado), h('span', { class: 'fx-exec-nome' }, `${x.icone || '🔀'} ${x.nome}`),
+    h('summary', {}, chip(x.estado), h('span', { class: 'fx-exec-nome' }, iconeFluxo(x.icone, 14), ' ' + x.nome),
       h('span', { class: 'fraco pequeno' }, dataCurta(x.inicio) + (x.fim ? ' · ' + duracao(x.inicio, x.fim) : '') + (x.motivo === 'horario' ? ' · no horário' : x.motivo === 'manual' ? ' · manual' : ''))),
     h('div', { class: 'fx-exec-passos' }, ...x.etapas.map((p, i) => h('div', { class: 'fx-passo' },
       h('span', { class: 'fx-passo-ic fx-t-' + p.tipo }, C.icone((NOS[p.tipo] || NOS.gota).ic, 13)),
@@ -505,9 +552,9 @@ function gradeModelos(modelos, aoEscolher) {
     const branco = m.modelo === 'branco';
     return h('button', { class: 'fx-modelo' + (branco ? ' branco' : ''), onclick: () => {
       if (aoEscolher) aoEscolher();
-      abrirEditor({ nome: branco ? 'Novo fluxo' : m.nome, icone: m.icone, gatilho: m.gatilho, nos: m.nos, arestas: m.arestas, ativo: true, modelo: m.modelo, gota: g0 });
+      abrirEditor({ nome: branco ? 'Novo fluxo' : m.nome, icone: ICONE_MODELO[m.modelo] || m.icone, gatilho: m.gatilho, nos: m.nos, arestas: m.arestas, ativo: true, modelo: m.modelo, gota: g0 });
     } }, branco ? h('div', { class: 'fx-mini fx-mini-branco' }, h('span', {}, '＋')) : miniGrafo(m),
-    h('h4', {}, branco ? m.nome : m.icone + ' ' + m.nome), h('p', { class: 'fraco pequeno' }, m.descricao));
+    h('h4', {}, iconeFluxo(ICONE_MODELO[m.modelo] || m.icone, 15), ' ' + m.nome), h('p', { class: 'fraco pequeno' }, m.descricao));
   }));
 }
 
@@ -524,7 +571,34 @@ async function editorFluxo() {
   f.gatilho = f.gatilho || { tipo: 'manual' };
   const gs = gotasDoServ();
   const no = id => f.nos.find(n => n.id === id);
-  const mudou = () => { E.sujo = true; };
+
+  // ----- desfazer/refazer: fotos do grafo (nós, posições, setas, campos e gatilho); digitação e arrastos viram um passo só -----
+  const foto = () => JSON.stringify({ nos: f.nos, arestas: f.arestas, gatilho: f.gatilho, gota: f.gota });
+  E.desf = E.desf || []; E.ref = E.ref || [];
+  if (E.foto == null) E.foto = foto();
+  let tReg = 0;
+  function registrar() {
+    clearTimeout(tReg); tReg = 0;
+    const s = foto();
+    if (s !== E.foto) { E.desf.push(E.foto); if (E.desf.length > 100) E.desf.shift(); E.ref = []; E.foto = s; }
+    botoesHist();
+  }
+  /** Algo mudou no fluxo: agora = vira um passo do desfazer já; senão, espera a digitação parar. */
+  const mudou = agora => { E.sujo = true; clearTimeout(tReg); if (agora) registrar(); else { tReg = setTimeout(registrar, 500); botoesHist(true); } };
+  function voltarPara(de, para) {
+    registrar();
+    if (!de.length) return;
+    para.push(E.foto);
+    E.foto = de.pop();
+    const o = JSON.parse(E.foto);
+    f.nos = o.nos; f.arestas = o.arestas; f.gatilho = o.gatilho; f.gota = o.gota;
+    E.sujo = true;
+    E.sel = { nos: new Set([...E.sel.nos].filter(id => no(id))), aresta: null };
+    montarTudo(); botoesHist();
+  }
+  const desfazer = () => voltarPara(E.desf, E.ref), refazer = () => voltarPara(E.ref, E.desf);
+  if (!(E.sel && E.sel.nos)) E.sel = { nos: new Set(), aresta: null };
+  E.banda = false; E.cursor = null;
 
   async function lerExecs() {
     if (!f.id) return;
@@ -543,19 +617,22 @@ async function editorFluxo() {
     ? botaoIc('parar', 'Parar', async () => { await op('fluxo_parar', { id: f.id }); C.aviso('Parando…'); setTimeout(async () => { await lerExecs(); desenharExec(); }, 900); }, 'perigo')
     : botaoIc('play', 'Executar fluxo', executar, 'principal'));
   desenharBtExec();
-  acoes(h('input', { class: 'fx-icone', value: f.icone || '🔀', maxlength: 4, title: 'Ícone do fluxo (emoji)', oninput: ev => { f.icone = ev.target.value; mudou(); } }),
+  const btIcone = h('button', { class: 'fx-icone', title: 'Ícone do fluxo', 'aria-label': 'Escolher o ícone do fluxo',
+    onclick: ev => { ev.stopPropagation(); escolherIcone(btIcone, f.icone, v => { f.icone = v; btIcone.replaceChildren(iconeFluxo(v, 18)); E.sujo = true; }); } }, iconeFluxo(f.icone, 18));
+  acoes(btIcone,
     h('input', { class: 'fx-nome', value: f.nome || '', maxlength: 60, placeholder: 'Nome do fluxo', oninput: ev => { f.nome = ev.target.value; mudou(); } }),
     h('label', { class: 'fx-ligado', title: 'Ligado: roda sozinho conforme o gatilho' }, h('input', { type: 'checkbox', checked: f.ativo !== false, onchange: ev => { f.ativo = ev.target.checked; mudou(); } }), h('i'), h('span', {}, 'Ligado')),
     botaoIc('historico', 'Histórico', () => { E.hist = !E.hist; hist.hidden = !E.hist; desenharExec(); }),
     btExec,
     botao('Salvar', async () => { await salvar(); T.editor = null; C.aviso('Fluxo salvo.'); C.recarregar(); }, 'principal fx-salvar'),
-    botao('Cancelar', () => { if (E.sujo && !confirm('Sair sem salvar as mudanças?')) return; T.editor = null; C.recarregar(); }, 'link'));
+    botao('Cancelar', () => { if (E.sujo && !confirm('Sair sem salvar as mudanças?')) return; T.editor = null; C.recarregar(); }, 'link fx-cancelar'));
 
   async function salvar() {
     if (!String(f.nome || '').trim()) throw new Error('Dê um nome ao fluxo.');
     const r = await op('fluxo_salvar', { fluxo: f });
     Object.assign(f, r.fluxo);
     E.sujo = false;
+    clearTimeout(tReg); tReg = 0; E.foto = foto();
     montarTudo();
     return r.fluxo;
   }
@@ -575,22 +652,44 @@ async function editorFluxo() {
   const camada = h('div', { class: 'fx-camada' });
   const gSetas = sv('g');
   const svg = sv('svg', { class: 'fx-setas' }, gSetas);
-  const xAresta = h('button', { class: 'fx-x-aresta', title: 'Tirar esta ligação (Delete)', hidden: true, onclick: ev => { ev.stopPropagation(); if (E.sel && E.sel.aresta != null) tirarAresta(E.sel.aresta); } }, C.icone('fechar', 11));
+  const xAresta = h('button', { class: 'fx-x-aresta', title: 'Tirar esta ligação (Delete)', hidden: true, onclick: ev => { ev.stopPropagation(); if (E.sel.aresta != null) tirarAresta(E.sel.aresta); } }, C.icone('fechar', 11));
   const dica = h('div', { class: 'fx-dica', hidden: true }, 'Clique em “Adicionar nó” ou arraste da bolinha à direita do Gatilho até outro nó para ligar.');
   camada.append(svg, xAresta);
   palco.append(camada, dica);
   const cartoes = new Map();
   const pct = h('button', { class: 'fx-pct', title: 'Voltar para 100%', onclick: () => zoomEm(null, null, 1) }, '100%');
   const menu = h('div', { class: 'fx-menu', hidden: true });
-  const btAdd = h('button', { class: 'fx-add', onclick: ev => { ev.stopPropagation(); menu.hidden ? abrirMenu() : (menu.hidden = true); } }, C.icone('mais', 15), h('span', {}, 'Adicionar nó'));
-  const icBt = (ic, tit, fn) => h('button', { class: 'fx-ic-bt', title: tit, onclick: fn }, C.icone(ic, 16));
-  const barra = h('div', { class: 'fx-barra' },
-    icBt('menos', 'Diminuir (Ctrl + rolar)', () => zoomEm(null, null, E.vista.z / 1.2)), pct,
-    icBt('mais', 'Aumentar (Ctrl + rolar)', () => zoomEm(null, null, E.vista.z * 1.2)),
+  const ctxMenu = h('div', { class: 'fx-ctx', hidden: true, role: 'menu' });   // menu do botão direito / toque longo
+  const btAdd = h('button', { class: 'fx-add', title: 'Adicionar nó', onclick: ev => { ev.stopPropagation(); E.posAdd = null; menu.hidden ? abrirMenu() : (menu.hidden = true); } }, C.icone('mais', 15), h('span', {}, 'Adicionar nó'));
+  const icBt = (ic, tit, fn, cls = '') => h('button', { class: 'fx-ic-bt ' + cls, title: tit, 'aria-label': tit, onclick: fn }, C.icone(ic, 16));
+  const btDesf = icBt('desfazer', 'Desfazer (Ctrl+Z)', () => desfazer()), btRef = icBt('refazer', 'Refazer (Ctrl+Shift+Z)', () => refazer());
+  const btSel = icBt('selecao', 'Selecionar vários: arraste no canvas para marcar, toque nos nós para somar (ou Shift + arrastar)', () => ferramenta(!E.ferramenta), 'fx-bt-sel');
+  const barra = h('div', { class: 'fx-barra' }, btDesf, btRef, btSel, h('span', { class: 'fx-sep' }),
+    icBt('menos', 'Diminuir (Ctrl + rolar)', () => zoomEm(null, null, E.vista.z / 1.2), 'fx-zoom'), pct,
+    icBt('mais', 'Aumentar (Ctrl + rolar)', () => zoomEm(null, null, E.vista.z * 1.2), 'fx-zoom'),
     icBt('ajustar', 'Ajustar à tela (mostrar tudo)', () => ajustar(true)), h('span', { class: 'fx-sep' }), btAdd);
   const hist = h('aside', { class: 'fx-hist', hidden: !E.hist });
   const vendo = h('div', { class: 'fx-vendo', hidden: true });   // execução mostrada no canvas (com o histórico fechado)
-  raiz.append(palco, vendo, barra, menu, hist);
+  const avisoSel = h('div', { class: 'fx-avisosel', hidden: true });
+  raiz.append(palco, vendo, avisoSel, barra, menu, ctxMenu, hist);
+  function botoesHist(pendente) { btDesf.disabled = !E.desf.length && !pendente && !tReg; btRef.disabled = !E.ref.length; }
+  function ferramenta(on) {
+    E.ferramenta = !!on;
+    btSel.classList.toggle('ativo', E.ferramenta); btSel.setAttribute('aria-pressed', String(E.ferramenta));
+    raiz.classList.toggle('modo-sel', E.ferramenta);
+    mostrarAvisoSel();
+  }
+  function mostrarAvisoSel() {
+    const n = E.sel.nos.size;
+    avisoSel.hidden = !E.ferramenta && n < 2;
+    if (avisoSel.hidden) return;
+    avisoSel.replaceChildren(h('span', {}, n ? `${n} selecionado(s)` : 'Arraste para marcar nós'),
+      n ? h('button', { class: 'fx-ic-bt', title: 'Apagar seleção', 'aria-label': 'Apagar seleção', onclick: () => tirarNos(selNos()) }, C.icone('lixo', 14)) : null,
+      n ? h('button', { class: 'fx-ic-bt', title: 'Duplicar seleção', 'aria-label': 'Duplicar seleção', onclick: () => duplicar(selNos()) }, C.icone('copiar', 14)) : null,
+      h('button', { class: 'fx-ic-bt', title: 'Sair da seleção (Esc)', 'aria-label': 'Sair da seleção', onclick: () => { selecionar(); ferramenta(false); } }, C.icone('fechar', 13)));
+  }
+  // tela estreita (celular): painéis viram folhas de baixo e a barra fica compacta
+  if (window.ResizeObserver) new ResizeObserver(() => raiz.classList.toggle('estreito', raiz.clientWidth > 0 && raiz.clientWidth < 600)).observe(raiz);
 
   function aplicarVista() {
     const v = E.vista;
@@ -639,20 +738,71 @@ async function editorFluxo() {
     addEventListener('pointermove', mv); addEventListener('pointerup', fim); addEventListener('pointercancel', fim);
   }
 
-  // ----- seleção e remoção -----
-  function selecionar(s) {
-    E.sel = s;
-    for (const [id, c] of cartoes) c.classList.toggle('sel', !!(s && s.no === id));
-    desenharSetas();
+  // ----- seleção (vários nós), remoção, copiar/colar -----
+  const selNos = () => [...E.sel.nos].filter(id => no(id));
+  function marcar() { for (const [id, c] of cartoes) c.classList.toggle('sel', E.sel.nos.has(id)); mostrarAvisoSel(); }
+  function selecionar(ids = [], aresta = null) { E.sel = { nos: new Set(ids), aresta }; marcar(); desenharSetas(); }
+  function alternar(id) { const s = new Set(E.sel.nos); if (s.has(id)) s.delete(id); else s.add(id); selecionar([...s]); }
+  function tirarNos(ids) {
+    ids = ids.filter(id => id !== 'gatilho' && no(id));
+    if (!ids.length) return;
+    const fora = new Set(ids);
+    f.nos = f.nos.filter(n => !fora.has(n.id));
+    f.arestas = f.arestas.filter(a => !fora.has(a.de) && !fora.has(a.para));
+    for (const id of ids) { const c = cartoes.get(id); if (c) c.remove(); cartoes.delete(id); }
+    mudou(true); selecionar(); mostrarDica();
   }
-  function tirarNo(id) {
-    if (id === 'gatilho') return;
-    f.nos = f.nos.filter(n => n.id !== id);
-    f.arestas = f.arestas.filter(a => a.de !== id && a.para !== id);
-    const c = cartoes.get(id); if (c) c.remove();
-    cartoes.delete(id); mudou(); selecionar(null); mostrarDica();
+  const tirarNo = id => tirarNos([id]);
+  function tirarAresta(i) { f.arestas.splice(i, 1); mudou(true); selecionar(); }
+  function desligar(ids) {
+    const s = new Set(ids), antes = f.arestas.length;
+    f.arestas = f.arestas.filter(a => !s.has(a.de) && !s.has(a.para));
+    if (f.arestas.length !== antes) { mudou(true); desenharSetas(); }
   }
-  function tirarAresta(i) { f.arestas.splice(i, 1); mudou(); selecionar(null); }
+  const CLIPE = 'gota-fluxos-clipe';   // área de transferência dos nós (vale entre fluxos e entre janelas)
+  function dadosDe(ids) {
+    const s = new Set(ids.filter(id => id !== 'gatilho'));
+    return { nos: f.nos.filter(n => s.has(n.id)), arestas: f.arestas.filter(a => s.has(a.de) && s.has(a.para)) };
+  }
+  function copiar(ids) {
+    const d = dadosDe(ids);
+    if (!d.nos.length) { C.aviso('Selecione um ou mais nós para copiar (o Gatilho fica).'); return false; }
+    try { localStorage.setItem(CLIPE, JSON.stringify(d)); } catch (e) { /* sem armazenamento: não copia */ }
+    E.colagens = 0;
+    C.aviso(d.nos.length === 1 ? 'Nó copiado.' : `${d.nos.length} nós copiados.`);
+    return true;
+  }
+  function lerClipe() { try { const d = JSON.parse(localStorage.getItem(CLIPE) || 'null'); return d && Array.isArray(d.nos) && d.nos.length ? d : null; } catch (e) { return null; } }
+  /** Cola nós (com as setas entre eles), com ids novos; em pos (canto de cima à esquerda) ou um pouco ao lado do original. */
+  function colar(d, pos) {
+    d = d || lerClipe();
+    if (!d) return C.aviso('Nada copiado ainda: selecione nós e use Copiar (Ctrl+C).');
+    const nos = d.nos.filter(n => n && NOS[n.tipo] && n.tipo !== 'gatilho');
+    if (!nos.length) return;
+    if (f.nos.length + nos.length > MAX_NOS) return C.aviso(`No máximo ${MAX_NOS} nós por fluxo.`);
+    const x1 = Math.min(...nos.map(n => +n.x || 0)), y1 = Math.min(...nos.map(n => +n.y || 0));
+    let dx, dy;
+    if (pos) { dx = pos.x - x1; dy = pos.y - y1; } else { E.colagens = (E.colagens || 0) + 1; dx = dy = 40 * E.colagens; }
+    const mapa = {};
+    const novos = nos.map(n => {
+      let id;
+      do id = 'n' + Math.random().toString(36).slice(2, 7); while (no(id) || Object.values(mapa).includes(id));
+      mapa[n.id] = id;
+      return Object.assign(JSON.parse(JSON.stringify(n)), { id, x: Math.round(((+n.x || 0) + dx) / 10) * 10, y: Math.round(((+n.y || 0) + dy) / 10) * 10 });
+    });
+    f.nos.push(...novos);
+    for (const a of d.arestas || []) if (mapa[a.de] && mapa[a.para] && f.arestas.length < 80) f.arestas.push({ de: mapa[a.de], para: mapa[a.para] });
+    for (const n of novos) { const c = cartao(n); cartoes.set(n.id, c); camada.append(c); }
+    mudou(true); mostrarDica();
+    E.sel = { nos: new Set(novos.map(n => n.id)), aresta: null };
+    marcar(); desenharExec();
+    requestAnimationFrame(() => visivel(novos[0]));
+  }
+  function duplicar(ids) {
+    const d = dadosDe(ids);
+    if (!d.nos.length) return C.aviso('O Gatilho não se duplica: selecione outros nós.');
+    colar(d, { x: Math.min(...d.nos.map(n => n.x)) + 40, y: Math.min(...d.nos.map(n => n.y)) + 40 });
+  }
   const alcanca = (de, ate) => { const vis = new Set(), p = [de]; while (p.length) { const x = p.pop(); if (x === ate) return true; if (vis.has(x)) continue; vis.add(x); for (const a of f.arestas) if (a.de === x) p.push(a.para); } return false; };
   const podeLigar = (de, para) => para !== 'gatilho' && de !== para && !f.arestas.some(a => a.de === de && a.para === para) && !alcanca(para, de);
   function ligar(de, para) {
@@ -664,13 +814,28 @@ async function editorFluxo() {
 
   const tecla = ev => {
     if (!raiz.isConnected) { removeEventListener('keydown', tecla); return; }
-    if (ev.key === 'Escape') { if (!menu.hidden) menu.hidden = true; else selecionar(null); return; }
+    if (document.querySelector('.fundo-modal:not([hidden]), .fx-pop-ic')) return;
+    const a = document.activeElement, emCampo = a && (a.matches('input, textarea, select') || a.isContentEditable);
+    const k = (ev.key || '').toLowerCase(), ctrl = ev.ctrlKey || ev.metaKey;
+    if (ev.key === 'Escape') {
+      if (!menu.hidden || !ctxMenu.hidden) fecharMenus();
+      else if (emCampo) a.blur();
+      else { selecionar(); ferramenta(false); }
+      return;
+    }
+    if (emCampo || ev.altKey) return;   // digitando: Delete, Ctrl+Z, Ctrl+C… são do texto
+    if (ctrl && (k === 'z' || k === 'y')) { ev.preventDefault(); if (k === 'y' || ev.shiftKey) refazer(); else desfazer(); return; }
+    if (ctrl && k === 'a') { ev.preventDefault(); selecionar(f.nos.map(n => n.id)); return; }
+    if (ctrl && k === 'c') {
+      const t = getSelection && getSelection();
+      if (t && !t.isCollapsed && String(t).trim()) return;   // copiando a saída de um nó
+      if (selNos().length) { ev.preventDefault(); copiar(selNos()); }
+      return;
+    }
+    if (ctrl && k === 'v') { ev.preventDefault(); colar(null, E.cursor || null); return; }
+    if (ctrl && k === 'd') { ev.preventDefault(); if (selNos().length) duplicar(selNos()); return; }
     if (ev.key !== 'Delete' && ev.key !== 'Backspace') return;
-    const a = document.activeElement;
-    if (a && (a.matches('input, textarea, select') || a.isContentEditable)) return;   // apagando texto, não o nó
-    if (!E.sel || document.querySelector('.fundo-modal')) return;
-    ev.preventDefault();
-    if (E.sel.no) tirarNo(E.sel.no); else if (E.sel.aresta != null) tirarAresta(E.sel.aresta);
+    if (selNos().length) { ev.preventDefault(); tirarNos(selNos()); } else if (E.sel.aresta != null) { ev.preventDefault(); tirarAresta(E.sel.aresta); }
   };
   addEventListener('keydown', tecla);
 
@@ -690,10 +855,10 @@ async function editorFluxo() {
       if (!A || !B) return;
       const p0 = [A.x + LARG_NO, A.y + PORTA_Y], p3 = [B.x, B.y + PORTA_Y];
       const d = curva(p0[0], p0[1], p3[0], p3[1]);
-      const sel = E.sel && E.sel.aresta === i;
+      const sel = E.sel.aresta === i;
       const est = m ? (m[a.para] && m[a.de] && m[a.de].estado === 'ok' && m[a.para].estado !== 'pulado' ? ' e-ok' : ' e-apagada') : '';
       const hit = sv('path', { d, class: 'fx-seta-hit' });
-      hit.addEventListener('pointerdown', ev => { ev.stopPropagation(); menu.hidden = true; selecionar({ aresta: i }); });
+      hit.addEventListener('pointerdown', ev => { if (ev.pointerType === 'mouse' && ev.button !== 0) return; ev.stopPropagation(); fecharMenus(); selecionar([], i); });
       gSetas.append(sv('path', { d, class: 'fx-seta' + (sel ? ' sel' : '') + est }), hit);
       if (sel) {
         const dx = Math.max(40, Math.abs(p3[0] - p0[0]) * 0.5);
@@ -763,7 +928,7 @@ async function editorFluxo() {
 
   function cartao(n) {
     const info = NOS[n.tipo] || NOS.gota;
-    const c = h('div', { class: `fx-no fx-t-${n.tipo}` + (E.sel && E.sel.no === n.id ? ' sel' : ''), 'data-id': n.id, style: `left:${n.x}px;top:${n.y}px` },
+    const c = h('div', { class: `fx-no fx-t-${n.tipo}` + (E.sel.nos.has(n.id) ? ' sel' : ''), 'data-id': n.id, style: `left:${n.x}px;top:${n.y}px` },
       n.tipo !== 'gatilho' ? h('span', { class: 'fx-porta fx-ent', title: 'Entrada' }) : null,
       h('span', { class: 'fx-porta fx-sai', title: 'Arraste até outro nó para ligar' }),
       h('div', { class: 'fx-no-cab', title: 'Arraste para mover' }, h('span', { class: 'fx-selo' }, C.icone(info.ic, 14)), h('b', {}, info.nome),
@@ -773,21 +938,53 @@ async function editorFluxo() {
       h('div', { class: 'fx-no-exec' }));
     c.addEventListener('pointerdown', ev => {
       if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      if (ev.pointerType === 'touch' && toques.size) return;   // segundo dedo: vai para a pinça do canvas
       ev.stopPropagation();
-      menu.hidden = true;
+      fecharMenus();
       if (ev.target.closest('.fx-sai')) { ev.preventDefault(); return comecarLigacao(ev, n); }
-      if (!E.sel || E.sel.no !== n.id) selecionar({ no: n.id });
-      if (!ev.target.closest('.fx-no-cab') || ev.target.closest('button, input, select, textarea')) return;
+      const emCampo = ev.target.closest('button, input, select, textarea, .fx-saida');
+      if ((ev.shiftKey || ev.ctrlKey || ev.metaKey || E.ferramenta) && !emCampo) {   // somar/tirar da seleção
+        ev.preventDefault(); alternar(n.id); return;
+      }
+      const jaSel = E.sel.nos.has(n.id);
+      if (!jaSel) selecionar([n.id]);
+      else if (E.sel.aresta != null) { E.sel.aresta = null; desenharSetas(); }
+      if (emCampo) return;
+      const lp = toqueLongo(ev, () => abrirCtx(ev.clientX, ev.clientY, n.id));
+      if (!ev.target.closest('.fx-no-cab')) return;
       ev.preventDefault();
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-      const x0 = n.x, y0 = n.y;
-      c.classList.add('arrastando');
+      // arrasta o grupo selecionado inteiro (ou só este nó)
+      const grupo = (E.sel.nos.has(n.id) ? selNos() : [n.id]).map(no).filter(Boolean).map(m => [m, m.x, m.y, cartoes.get(m.id)]);
+      let movendo = false;
       arrastar(ev, (dx, dy) => {
-        n.x = Math.round(x0 + dx / E.vista.z); n.y = Math.round(y0 + dy / E.vista.z);
-        c.style.left = n.x + 'px'; c.style.top = n.y + 'px'; desenharSetas();
-      }, moveu => { c.classList.remove('arrastando'); if (moveu) mudou(); });
+        if (lp.foi) return;
+        if (!movendo && ev.pointerType !== 'mouse' && Math.hypot(dx, dy) < 8) return;   // dedo tremendo não arrasta (e deixa o toque longo)
+        if (!movendo) { movendo = true; lp.parar(); for (const g of grupo) if (g[3]) g[3].classList.add('arrastando'); }
+        for (const [m, x0, y0, el] of grupo) {
+          m.x = Math.round(x0 + dx / E.vista.z); m.y = Math.round(y0 + dy / E.vista.z);
+          if (el) { el.style.left = m.x + 'px'; el.style.top = m.y + 'px'; }
+        }
+        desenharSetas();
+      }, () => {
+        for (const g of grupo) if (g[3]) g[3].classList.remove('arrastando');
+        if (movendo) mudou(true);
+        else if (!lp.foi && jaSel && E.sel.nos.size > 1) selecionar([n.id]);   // clique simples num nó do grupo: fica só ele
+      });
     });
     return c;
+  }
+
+  /** Toque longo (dedo ou caneta, ~500 ms parado): chama fn. Devolve { foi, parar }. */
+  function toqueLongo(ev, fn) {
+    const st = { foi: false, parar: () => {} };
+    if (ev.pointerType === 'mouse') return st;
+    const fim = () => { clearTimeout(t); removeEventListener('pointermove', mv); removeEventListener('pointerup', fim); removeEventListener('pointercancel', fim); };
+    const mv = e => { if (e.pointerId === ev.pointerId && Math.hypot(e.clientX - ev.clientX, e.clientY - ev.clientY) > 8) fim(); };
+    const t = setTimeout(() => { fim(); st.foi = true; try { if (navigator.vibrate) navigator.vibrate(12); } catch (e) { /* sem vibração */ } fn(); }, 500);
+    addEventListener('pointermove', mv); addEventListener('pointerup', fim); addEventListener('pointercancel', fim);
+    st.parar = fim;
+    return st;
   }
 
   function comecarLigacao(ev, n) {
@@ -847,20 +1044,79 @@ async function editorFluxo() {
       if (!lista.children.length) lista.append(h('p', { class: 'fx-nota', style: 'padding:8px 10px' }, 'Nenhum nó com esse nome.'));
     };
     busca.addEventListener('input', desenhar);
-    busca.addEventListener('keydown', ev => { if (ev.key === 'Enter') { const b = lista.querySelector('.fx-menu-item'); if (b) b.click(); } if (ev.key === 'Escape') menu.hidden = true; });
+    busca.addEventListener('keydown', ev => { if (ev.key === 'Enter') { const b = lista.querySelector('.fx-menu-item'); if (b) b.click(); } if (ev.key === 'Escape') { menu.hidden = true; E.posAdd = null; } });
     desenhar();
     menu.replaceChildren(h('div', { class: 'fx-menu-busca' }, C.icone('busca', 14), busca), lista);
     menu.hidden = false;
     setTimeout(() => busca.focus(), 20);
   }
-  raiz.addEventListener('pointerdown', ev => { if (!menu.hidden && !menu.contains(ev.target) && !btAdd.contains(ev.target)) menu.hidden = true; });
+  function fecharMenus() { menu.hidden = true; ctxMenu.hidden = true; }
+  raiz.addEventListener('pointerdown', ev => {
+    E.ultimoPonteiro = ev.pointerType;
+    if (!menu.hidden && !menu.contains(ev.target) && !btAdd.contains(ev.target)) menu.hidden = true;
+    if (!ctxMenu.hidden && !ctxMenu.contains(ev.target)) ctxMenu.hidden = true;
+  }, true);
+
+  // ----- menu de contexto: botão direito do mouse ou toque longo (no nó ou no canvas vazio) -----
+  function abrirCtx(cx, cy, id) {
+    fecharMenus();
+    const pos = mundo({ clientX: cx, clientY: cy });
+    const item = (ic, txt, atalho, fn, off, cls = '') => h('button', { class: 'fx-ctx-item ' + cls, role: 'menuitem', disabled: !!off, onclick: () => { ctxMenu.hidden = true; fn(); } },
+      C.icone(ic, 15), h('span', {}, txt), atalho ? h('kbd', {}, atalho) : null);
+    const clipe = !!lerClipe();
+    let itens;
+    if (id && no(id)) {
+      if (!E.sel.nos.has(id)) selecionar([id]);
+      const ids = selNos(), sem = ids.filter(x => x !== 'gatilho');
+      const ligado = f.arestas.some(a => ids.includes(a.de) || ids.includes(a.para));
+      itens = [h('div', { class: 'fx-ctx-tit' }, ids.length > 1 ? `${ids.length} nós selecionados` : (NOS[no(id).tipo] || NOS.gota).nome),
+        item('copiar', 'Duplicar', 'Ctrl+D', () => duplicar(sem), !sem.length),
+        item('documento', 'Copiar', 'Ctrl+C', () => copiar(sem), !sem.length),
+        item('colar', 'Colar', 'Ctrl+V', () => colar(null, { x: pos.x + 30, y: pos.y + 30 }), !clipe),
+        item('selecao', 'Selecionar vários', '', () => { ferramenta(true); if (!E.sel.nos.has(id)) alternar(id); }),
+        item('desligar', ids.length > 1 ? 'Remover ligações' : 'Desligar entradas e saídas', '', () => desligar(ids), !ligado),
+        h('div', { class: 'fx-ctx-sep' }),
+        item('lixo', ids.length > 1 ? `Apagar ${sem.length} nós` : 'Apagar', 'Delete', () => tirarNos(sem), !sem.length, 'perigo')];
+    } else {
+      itens = [h('div', { class: 'fx-ctx-tit' }, 'Canvas'),
+        item('colar', 'Colar aqui', 'Ctrl+V', () => colar(null, pos), !clipe),
+        item('mais', 'Adicionar nó aqui', '', () => { E.posAdd = { x: Math.round(pos.x / 10) * 10, y: Math.round(pos.y / 10) * 10 }; abrirMenu(); }),
+        item('selecao', 'Selecionar tudo', 'Ctrl+A', () => selecionar(f.nos.map(n => n.id))),
+        item('ajustar', 'Mostrar tudo', '', () => ajustar(true))];
+    }
+    ctxMenu.replaceChildren(...itens);
+    ctxMenu.style.left = ''; ctxMenu.style.top = '';
+    ctxMenu.hidden = false;
+    if (!raiz.classList.contains('estreito')) {   // na tela estreita é uma folha de baixo (CSS)
+      const r = raiz.getBoundingClientRect();
+      ctxMenu.style.left = Math.max(6, Math.min(cx - r.left, r.width - ctxMenu.offsetWidth - 6)) + 'px';
+      ctxMenu.style.top = Math.max(6, Math.min(cy - r.top, r.height - ctxMenu.offsetHeight - 6)) + 'px';
+    }
+    const b = ctxMenu.querySelector('.fx-ctx-item:not(:disabled)');
+    if (b && E.ultimoPonteiro === 'mouse') b.focus({ preventScroll: true });
+  }
+  raiz.addEventListener('contextmenu', ev => {
+    if (ev.target.closest('input, textarea, select, .fx-saida, .fx-menu, .fx-ctx, .fx-hist, .fx-barra')) return;   // menu do texto fica o do navegador
+    ev.preventDefault();
+    if (E.ultimoPonteiro && E.ultimoPonteiro !== 'mouse') return;   // no toque quem abre é o toque longo
+    if (!palco.contains(ev.target)) return;
+    const c = ev.target.closest('.fx-no');
+    abrirCtx(ev.clientX, ev.clientY, c ? c.dataset.id : null);
+  });
+  ctxMenu.addEventListener('keydown', ev => {
+    const l = [...ctxMenu.querySelectorAll('.fx-ctx-item:not(:disabled)')], i = l.indexOf(document.activeElement);
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); const j = (i + (ev.key === 'ArrowDown' ? 1 : -1) + l.length) % l.length; if (l[j]) l[j].focus(); }
+  });
 
   function adicionar(tipo) {
-    if (tipo === 'gatilho') { const g = no('gatilho'); centrar(g); selecionar({ no: 'gatilho' }); return; }
+    if (tipo === 'gatilho') { const g = no('gatilho'); centrar(g); selecionar(['gatilho']); return; }
     if (f.nos.length >= MAX_NOS) return C.aviso(`No máximo ${MAX_NOS} nós por fluxo.`);
-    const base = (E.sel && E.sel.no && no(E.sel.no)) || (f.nos.length === 1 ? no('gatilho') : null);   // canvas vazio: liga no gatilho
+    const um = selNos().length === 1 ? no(selNos()[0]) : null, aqui = E.posAdd;
+    E.posAdd = null;
+    const base = aqui ? null : um || (f.nos.length === 1 ? no('gatilho') : null);   // canvas vazio: liga no gatilho
     let x, y;
-    if (base) { x = base.x + 340; y = base.y; }
+    if (aqui) { x = aqui.x; y = aqui.y; }
+    else if (base) { x = base.x + 340; y = base.y; }
     else { const W = palco.clientWidth - (E.hist ? 330 : 0); x = (W / 2 - E.vista.x) / E.vista.z - LARG_NO / 2; y = (palco.clientHeight / 2 - E.vista.y) / E.vista.z - 90; }
     x = Math.round(x / 10) * 10; y = Math.round(y / 10) * 10;
     const alt = m => ((cartoes.get(m.id) || {}).offsetHeight || 160);
@@ -877,9 +1133,9 @@ async function editorFluxo() {
     }[tipo] || {});
     f.nos.push(n);
     if (base) f.arestas.push({ de: base.id, para: n.id });
-    mudou();
+    mudou(true);
     const c = cartao(n); cartoes.set(id, c); camada.append(c);
-    mostrarDica(); selecionar({ no: id });
+    mostrarDica(); selecionar([id]);
     requestAnimationFrame(() => visivel(n));
   }
   function centrar(n) {
@@ -894,29 +1150,35 @@ async function editorFluxo() {
     if (x < 10 || y < 10 || x + LARG_NO * v.z > W - 10 || y + 160 * v.z > H) centrar(n);
   }
 
-  // ----- arrastar o fundo (mover a vista), pinça com dois dedos e rodinha -----
+  // ----- arrastar o fundo (mover a vista), pinça com dois dedos, rodinha, seleção por área e toque longo -----
   const toques = new Map();
   let G = null;
-  const fotoGesto = () => { G = { v: Object.assign({}, E.vista), p: [...toques.values()].map(q => ({ x: q.x, y: q.y })), moveu: G ? G.moveu : false }; };
+  const fotoGesto = () => { G = { v: Object.assign({}, E.vista), p: [...toques.values()].map(q => ({ x: q.x, y: q.y })), moveu: G ? G.moveu : false, lp: G ? G.lp : null }; };
   palco.addEventListener('pointerdown', ev => {
-    if (ev.target.closest('.fx-no, .fx-x-aresta, .fx-seta-hit')) return;
+    const pinca = ev.pointerType === 'touch' && toques.size > 0;   // segundo dedo (mesmo em cima de um nó) entra na pinça
+    if (!pinca && ev.target.closest('.fx-no, .fx-x-aresta, .fx-seta-hit')) return;
     if (ev.pointerType === 'mouse' && ev.button !== 0 && ev.button !== 1) return;
-    ev.preventDefault();
+    if (E.banda) return;
+    if (!pinca && ((ev.pointerType === 'mouse' && ev.button === 0 && ev.shiftKey) || E.ferramenta)) { fecharMenus(); return comecarBanda(ev); }
+    ev.preventDefault(); ev.stopPropagation();
     if (document.activeElement && document.activeElement.blur && raiz.contains(document.activeElement)) document.activeElement.blur();
-    palco.setPointerCapture(ev.pointerId);
+    try { palco.setPointerCapture(ev.pointerId); } catch (e) { /* ponteiro já saiu */ }
     if (!toques.size) G = null;
     toques.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
     fotoGesto();
+    if (toques.size === 1) G.lp = toqueLongo(ev, () => { if (G) G.moveu = true; abrirCtx(ev.clientX, ev.clientY, null); });
+    else if (G.lp) G.lp.parar();
     palco.classList.add('movendo');
   });
   palco.addEventListener('pointermove', ev => {
+    if (ev.pointerType === 'mouse') E.cursor = mundo(ev);   // Ctrl+V cola onde está o mouse
     const t = toques.get(ev.pointerId);
     if (!t || !G) return;
     t.x = ev.clientX; t.y = ev.clientY;
     const p = [...toques.values()];
     if (p.length === 1) {
       const dx = p[0].x - G.p[0].x, dy = p[0].y - G.p[0].y;
-      if (!G.moveu && Math.hypot(dx, dy) < 3) return;
+      if (!G.moveu && Math.hypot(dx, dy) < (ev.pointerType === 'mouse' ? 3 : 8)) return;
       G.moveu = true;
       E.vista = { z: G.v.z, x: G.v.x + dx, y: G.v.y + dy };
     } else {
@@ -927,15 +1189,39 @@ async function editorFluxo() {
       G.moveu = true;
       E.vista = { z, x: m1.x - wx * z, y: m1.y - wy * z };
     }
+    if (G.lp) G.lp.parar();
     aplicarVista();
   });
+  palco.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse') E.cursor = null; });
   const soltar = ev => {
     if (!toques.has(ev.pointerId)) return;
     toques.delete(ev.pointerId);
-    if (!toques.size) { palco.classList.remove('movendo'); if (G && !G.moveu) selecionar(null); G = null; } else fotoGesto();
+    if (!toques.size) { palco.classList.remove('movendo'); if (G && G.lp) G.lp.parar(); if (G && !G.moveu) selecionar(); G = null; } else fotoGesto();
   };
   palco.addEventListener('pointerup', soltar);
   palco.addEventListener('pointercancel', soltar);
+
+  /** Seleção por área: Shift + arrastar no canvas (ou com a ferramenta "Selecionar vários" ligada, no toque). */
+  function comecarBanda(ev) {
+    ev.preventDefault();
+    const r = palco.getBoundingClientRect(), p0 = mundo(ev);
+    const base = ev.shiftKey || ev.ctrlKey || ev.metaKey || E.ferramenta ? [...E.sel.nos] : [];
+    const caixa = h('div', { class: 'fx-banda', hidden: true });
+    palco.append(caixa);
+    E.banda = true;
+    arrastar(ev, (dx, dy, e) => {
+      caixa.hidden = false;
+      const x = Math.min(ev.clientX, e.clientX) - r.left, y = Math.min(ev.clientY, e.clientY) - r.top;
+      caixa.style.left = x + 'px'; caixa.style.top = y + 'px';
+      caixa.style.width = Math.abs(e.clientX - ev.clientX) + 'px'; caixa.style.height = Math.abs(e.clientY - ev.clientY) + 'px';
+      const p1 = mundo(e), ax = Math.min(p0.x, p1.x), bx = Math.max(p0.x, p1.x), ay = Math.min(p0.y, p1.y), by = Math.max(p0.y, p1.y);
+      const dentro = f.nos.filter(n => { const hh = (cartoes.get(n.id) || {}).offsetHeight || 140; return n.x < bx && n.x + LARG_NO > ax && n.y < by && n.y + hh > ay; }).map(n => n.id);
+      selecionar([...new Set([...base, ...dentro])]);
+    }, moveu => {
+      caixa.remove(); E.banda = false;
+      if (!moveu && !base.length) selecionar();
+    });
+  }
   palco.addEventListener('wheel', ev => {
     const rolavel = ev.target.closest('textarea, .fx-saida.aberta');
     if (!ev.ctrlKey && !ev.metaKey && rolavel && rolavel.scrollHeight > rolavel.clientHeight + 1) return;   // rolar o texto do nó
@@ -1013,6 +1299,7 @@ async function editorFluxo() {
     vigiar();
   }, 2000);
 
+  ferramenta(E.ferramenta); botoesHist();
   const ajustarNaEntrada = !E.vista;
   if (!E.vista) E.vista = { x: 40, y: 40, z: 1 };
   aplicarVista();
