@@ -408,7 +408,7 @@ async function telaEmail() {
   for (const c of r.contas) {
     lado.append(h('div', { class: 'email-conta' }, '✉️ ' + c.email, c.modo === 'agir' ? null : h('small', { class: 'fraco' }, ' (só leitura)')));
     if (c.id === r.conta) for (const p of r.pastas) lado.append(h('button', { class: 'pasta-bt' + (E.pasta === p.i && E.pasta !== 'notificacoes' ? ' ativo' : ''), onclick: () => { E.pasta = p.i; E.aberto = null; C.recarregar(); } }, p.nome === 'INBOX' ? 'Caixa de entrada' : p.nome));
-    else lado.append(h('button', { class: 'pasta-bt', onclick: () => { E.conta = c.id; E.pasta = 0; E.aberto = null; C.recarregar(); } }, 'Abrir…'));
+    if (c.id !== r.conta || !r.pastas.length) lado.append(h('button', { class: 'pasta-bt', onclick: () => { E.conta = c.id; E.pasta = 0; E.aberto = null; C.recarregar(); } }, 'Caixa de entrada'));
   }
   if ((r.notificacoes || {}).total) lado.append(h('button', { class: 'pasta-bt' + (E.pasta === 'notificacoes' ? ' ativo' : ''), onclick: () => { E.pasta = 'notificacoes'; E.aberto = null; C.recarregar(); } }, '📱 Notificações do celular'));
   lado.append(h('div', { class: 'email-conta' }, '🏷️ Etiquetas'), h('button', { class: 'pasta-bt' + (!E.etiqueta ? ' ativo' : ''), onclick: () => { E.etiqueta = ''; C.recarregar(); } }, 'Todas'),
@@ -486,7 +486,7 @@ async function telaCrm() {
     h('div', { class: 'cartao' }, h('small', { class: 'fraco' }, 'Clientes · negociações'), h('div', { class: 'numero' }, `${s.clientes} · ${s.leads}`))),
   h('div', { class: 'abas-tela', style: 'margin-top:14px' }, ...[['clientes', '👥 Clientes'], ['pagamentos', '💰 Pagamentos']].map(([a, n]) =>
     h('button', { class: 'chip-op' + (T.crmAba === a ? ' sel' : ''), onclick: () => { T.crmAba = a; C.recarregar(); } }, n)),
-    botao('✨ Perguntar à gota', () => C.enviarPara('local', 'gota', 'Analise meu CRM e diga quem preciso cobrar ou contatar esta semana:\n\n' + resumoCrm(r)), 'link'))];
+    botao('✨ Perguntar à gota', () => C.enviarPara(T.serv, (gotasDoServ().find(g => g.id === 'gota') || gotasDoServ()[0] || { id: 'gota' }).id, 'Analise meu CRM e diga quem preciso cobrar ou contatar esta semana:\n\n' + resumoCrm(r)), 'link'))];
   const nomeCli = id => (r.clientes.find(c => c.id === id) || {}).nome || '—';
   if (T.crmAba === 'clientes') {
     if (!r.clientes.length) nos.push(vazio('Nenhum cliente ainda.', 'Adicione clientes e acompanhe do primeiro contato até o pagamento.'));
@@ -540,7 +540,7 @@ function editarPagamento(p) {
   const cli = h('select', {}, h('option', { value: '' }, '— sem cliente —'), ...cs.map(c => h('option', { value: c.id, selected: p.cliente === c.id }, c.nome)));
   const desc = h('input', { value: p.descricao || '', placeholder: 'Ex.: Mensalidade de dezembro' });
   const valor = h('input', { value: p.valor ? Number(p.valor).toFixed(2).replace('.', ',') : '', placeholder: '0,00', inputmode: 'decimal' });
-  const venc = h('input', { type: 'date', value: p.vencimento || new Date().toISOString().slice(0, 10) });
+  const venc = h('input', { type: 'date', value: p.vencimento || new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10) });
   const estado = h('select', {}, ...[['pendente', 'Pendente'], ['pago', 'Pago'], ['cancelado', 'Cancelado']].map(([k, n]) => h('option', { value: k, selected: (p.estado || 'pendente') === k }, n)));
   const link = h('input', { value: p.link || '', placeholder: 'Link de pagamento (Mercado Pago, Hotmart…) opcional' });
   const fechar = dialogo(p.id ? 'Pagamento' : 'Novo pagamento', [campo('Cliente', cli), campo('Descrição', desc), campo('Valor (R$)', valor), campo('Vencimento', venc), campo('Situação', estado), campo('Link', link)], [

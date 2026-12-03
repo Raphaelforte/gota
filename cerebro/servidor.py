@@ -2540,7 +2540,7 @@ def servir_v2(op, a, m):
     cfg = ler_json(CONFIG, {})
     if op == 'info':
         return {'servidor': dict(info_servidor(), nome=nome_local()), 'gotas': gotas_v2()}
-    if not cfg.get('servidor', True):
+    if not cfg.get('servidor', True) and de:   # de == '': a janela/app deste próprio aparelho
         raise RuntimeError(f'O {nome_local()} não está aceitando conversas de outros aparelhos (Configurações do servidor).')
     if op == 'gotas':
         return {'gotas': gotas_v2()}
@@ -2818,8 +2818,11 @@ def _rodar_topico(tid, texto):
     if not t:
         return
     with _vagas_topicos:
+        atual = next((x for x in _topicos() if x['id'] == tid), None)
+        if not atual or atual.get('estado') != 'espera':   # parado, concluído ou apagado enquanto esperava a vez
+            return
         t = _topico_mudar(tid, estado='trabalhando')
-        if not t or t.get('estado') != 'trabalhando':
+        if not t:
             return
         g0 = gota(t['gota'])
         primeira = len([x for x in t.get('mensagens', []) if x.get('de') == 'ela']) == 0
@@ -2862,7 +2865,16 @@ def _extra_topico(a, m):
         raise RuntimeError('tópico não encontrado')
     if not t.get('lido'):
         _topico_mudar(t['id'], lido=True)
-    return {'topico': t}
+    # pela rede a resposta tem limite de tamanho: as mensagens mais novas primeiro, cortando as antigas e longas
+    msgs, total = [], 0
+    for x in reversed(t.get('mensagens') or []):
+        x = dict(x, texto=str(x.get('texto') or '')[:30000])
+        total += len(x['texto'])
+        if msgs and total > 120000:
+            msgs.append({'de': 'sistema', 'texto': 'mensagens antigas ocultas', 't': x.get('t')})
+            break
+        msgs.append(x)
+    return {'topico': dict(t, mensagens=msgs[::-1])}
 
 
 def _extra_topico_criar(a, m):
@@ -2897,8 +2909,30 @@ def _extra_topico_responder(a, m):
 def _extra_topico_parar(a, m):
     t = next((x for x in _topicos() if x['id'] == str(a.get('id'))), None)
     if t:
-        parar_gota(f'{t["gota"]}~t{t["id"]}')
+        if not parar_gota(f'{t["gota"]}~t{t["id"]}') and t.get('estado') in ('espera', 'trabalhando'):
+            _topico_mudar(t['id'], estado='pronto', msg={'de': 'sistema', 'texto': 'Parado.'})   # na fila ou sem processo
     return {'ok': True}
+
+
+def limpar_interrompidos():
+    """Na partida: tópicos e execuções de fluxo que estavam rodando quando o cérebro parou não ficam presos."""
+    with _trava_telas:
+        l, mudou = _topicos(), False
+        for t in l:
+            if t.get('estado') in ('trabalhando', 'espera'):
+                t['estado'] = 'erro'
+                t.setdefault('mensagens', []).append({'de': 'sistema', 'texto': 'Interrompido (o cérebro reiniciou). Responda para tentar de novo.', 't': time.time()})
+                mudou = True
+        if mudou:
+            gravar_json(TOPICOS, l)
+        ex, mudou = ler_json(FLUXOS_EXEC, []), False
+        for x in ex:
+            if x.get('estado') in ('rodando', 'esperando'):
+                x['estado'], x['fim'], mudou = 'erro', x.get('fim') or time.time(), True
+                if x.get('etapas'):
+                    x['etapas'][-1].update(estado='erro', saida='Interrompido: o cérebro reiniciou.')
+        if mudou:
+            gravar_json(FLUXOS_EXEC, ex)
 
 
 def _extra_topico_apagar(a, m):
@@ -3002,7 +3036,8 @@ def _extra_biblioteca(a, m):
 
 def _extra_miniatura(a, m):
     c = _caminho_permitido(a.get('caminho'))
-    if _EXT_TIPO.get(c.rsplit('.', 1)[-1].lower()) != 'imagem' or os.path.getsize(c) > 1_500_000:
+    limite = 150_000 if m.get('de_aparelho') else 1_500_000   # pela rede a mensagem tem limite de tamanho
+    if _EXT_TIPO.get(c.rsplit('.', 1)[-1].lower()) != 'imagem' or os.path.getsize(c) > limite:
         return {'erro': 'sem miniatura'}
     ext = c.rsplit('.', 1)[-1].lower()
     mime = {'jpg': 'jpeg', 'svg': 'svg+xml'}.get(ext, ext)
@@ -3119,13 +3154,14 @@ def _extra_rotina_para_fluxo(a, m):
     l = next((x for x in lembretes() if x.get('id') == str(a.get('id'))), None)
     if not l:
         raise RuntimeError('rotina não encontrada')
+    if l.get('repetir') == 'mensal':
+        raise RuntimeError('rotinas mensais ainda não viram fluxo (os fluxos repetem por dia da semana ou intervalo)')
     lt = time.localtime(l['quando'])
     dias = {'diario': list(range(7)), 'dias_uteis': [0, 1, 2, 3, 4], 'semanal': [lt.tm_wday]}.get(l.get('repetir'), list(range(7)))
     r = _extra_fluxo_salvar({'fluxo': {'nome': l['texto'][:60], 'icone': '⏰', 'gota': l.get('gota') or 'gota',
                                        'gatilho': {'tipo': 'horario', 'hora': time.strftime('%H:%M', lt), 'dias': dias},
                                        'etapas': [{'tipo': 'gota', 'pedido': l['tarefa']}, {'tipo': 'avisar', 'titulo': l['texto'][:60]}]}}, m)
-    if l.get('repetir') != 'mensal':
-        apagar_lembrete(l['id'])
+    apagar_lembrete(l['id'])
     return r
 
 
@@ -3181,10 +3217,14 @@ def _gerar_imagem(descricao, nome):
     return cam, ''
 
 
+_trava_rodando = threading.Lock()
+
+
 def rodar_fluxo(f, motivo='horario'):
-    if f['id'] in _fluxos_rodando:
-        return
-    _fluxos_rodando[f['id']] = time.time()
+    with _trava_rodando:   # manual e agendador (ou dois aparelhos) ao mesmo tempo: só uma execução
+        if f['id'] in _fluxos_rodando:
+            return
+        _fluxos_rodando[f['id']] = time.time()
     ex = {'id': _id_curto(), 'fluxo': f['id'], 'nome': f['nome'], 'icone': f.get('icone', '🔀'), 'motivo': motivo,
           'inicio': time.time(), 'fim': 0, 'estado': 'rodando', 'etapas': []}
     gid = f.get('gota') or 'gota'
@@ -3437,7 +3477,7 @@ def _extra_email_caixa(a, m):
     if a.get('pasta') == 'notificacoes' or not contas_:
         itens = [{'id': i['id'], 'de': i.get('de') or i.get('app', ''), 'assunto': i.get('assunto', ''), 'data': time.strftime('%d/%m %H:%M', time.localtime(i['t'])),
                   'previa': curto(i.get('previa') or '', 140), 'lido': True, 'conta': 'notificacoes'} for i in reversed(E.R.itens(30))][:80]
-        pastas_ = []
+        pastas_, conta = [], ''
     else:
         r = E.caixa(conta or contas_[0]['id'], int(a.get('pasta') or 0) if str(a.get('pasta') or '0').isdigit() else 0,
                     dias=int(a.get('dias') or 14), maximo=60, busca=str(a.get('busca') or ''))
@@ -3562,9 +3602,9 @@ def _extra_loja(a, m):
         except Exception as ex:
             log(f'loja: {ex}')
     gs = gotas()
-    ids = {g['id'] for g in gs}
+    ids = {(g.get('nome'), g.get('papel')) for g in gs}
     personas = {g['id']: g.get('persona') or '' for g in gs}
-    prontas = [dict(x, instalada=x['id'] in ids) for x in GOTAS_PRONTAS]
+    prontas = [dict(x, instalada=(x['nome'], x['papel']) in ids) for x in GOTAS_PRONTAS]
     habs = [dict(h, em=[gid for gid, p in personas.items() if f'[Habilidade: {h["nome"]}]' in p]) for h in HABILIDADES]
     return {'apps': apps, 'conectadas': conectadas, 'gotas_prontas': prontas, 'habilidades': habs,
             'gotas': [{'id': g['id'], 'nome': g['nome'], 'cor': g.get('cor', 'azul')} for g in gs], 'integracoes': I is not None}
@@ -3595,6 +3635,8 @@ def _extra_loja_instalar(a, m):
         x = next((g for g in GOTAS_PRONTAS if g['id'] == a.get('id')), None)
         if not x:
             raise RuntimeError('gota pronta não encontrada')
+        if any(g.get('nome') == x['nome'] and g.get('papel') == x['papel'] for g in gotas()):
+            raise RuntimeError(f'a {x["nome"]} já está instalada')
         prov = 'auto' if 'auto' in CATALOGO else next(iter(CATALOGO))
         r = salvar_gota({'nome': x['nome'], 'cor': x['cor'], 'provedor': prov, 'persona': x['persona'], 'roupa': x['roupa'],
                          'forma': x['forma'], 'papel': x['papel'], 'visivel': True})
@@ -3610,6 +3652,8 @@ def _extra_loja_instalar(a, m):
             p = re.sub(r'\n?' + re.escape(marca) + r' [^\n]*', '', p).strip()
         else:
             p = (p + f'\n{marca} {h["texto"]}').strip()
+            if len(p) > 2000:
+                raise RuntimeError('a personalidade desta gota está no limite de tamanho: encurte-a para ligar a habilidade')
         return salvar_gota(dict(g, persona=p[:2000]))
     raise RuntimeError('tipo inválido')
 
@@ -4528,6 +4572,10 @@ if __name__ == '__main__':
             log(f'integrações: {ex}')
     else:
         log(f'integrações indisponíveis: {_erro_integracoes}')
+    try:
+        limpar_interrompidos()
+    except Exception as ex:
+        log(f'limpar interrompidos: {ex}')
     threading.Thread(target=agendador, daemon=True).start()
     threading.Thread(target=laco_assinaturas, daemon=True).start()
     if REDE is not None:

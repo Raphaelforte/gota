@@ -484,7 +484,7 @@ def _pasta_indice(c, i):
     if not l:
         m = imap(c)
         try:
-            l = _PASTAS_CACHE[c['id']] = [n for n, _, _ in pastas(m)]
+            l = _PASTAS_CACHE[c['id']] = [n for n, _, _ in _ordenar_pastas(pastas(m))]   # mesma ordem da caixa()
         finally:
             try: m.logout()
             except Exception: pass
@@ -681,6 +681,11 @@ def ler(mid):
     return '\n'.join(linhas) + '\n\n' + (t or '(sem texto)')
 
 
+def _ordenar_pastas(ps):
+    """Caixa de entrada primeiro, depois as outras por nome (ordem estável: o índice vai no ID do e-mail)."""
+    return sorted(ps, key=lambda x: (x[0].upper() != 'INBOX', x[0]))
+
+
 def caixa(conta=None, pasta=0, dias=14, maximo=60, busca=''):
     """Para a tela de E-mail: pastas da conta e os e-mails de uma delas (estruturado, mais novos primeiro).
     pasta: índice na lista de pastas (0 = a caixa de entrada)."""
@@ -688,10 +693,10 @@ def caixa(conta=None, pasta=0, dias=14, maximo=60, busca=''):
     m = imap(c)
     try:
         ps = pastas(m)
-        ordem = sorted(range(len(ps)), key=lambda k: (ps[k][0].upper() != 'INBOX', 0))
-        nomes = [ps[k][0] for k in ordem]
+        ps = _ordenar_pastas(ps)
+        nomes = [n for n, _, _ in ps]
         _PASTAS_CACHE[c['id']] = nomes
-        legs = [ps[k][1] for k in ordem]
+        legs = [leg for _, leg, _ in ps]
         i = pasta if 0 <= pasta < len(nomes) else 0
         _ok(m.select(_q(nomes[i]), readonly=True), 'a pasta')
         crit = ['SINCE', _data_imap(dias)]
