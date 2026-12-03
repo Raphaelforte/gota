@@ -139,7 +139,9 @@ public class FloatService extends Service {
     }
 
     private int dp(float v) { return Math.round(v * (tela != null ? tela : this).getResources().getDisplayMetrics().density); }
-    private int tamGota() { return dp(74); }
+    /** Tamanho do dock (Configurações › Dock › Tamanho, 70–140%). */
+    private float escalaDock() { return Math.max(70, Math.min(140, prefs != null ? prefs.getInt("dock_tamanho", 100) : 100)) / 100f; }
+    private int tamGota() { return Math.round(dp(74) * escalaDock()); }
     private int largEncaixe() { return Math.round(tamGota() * 0.56f); }
     private Rect limites() { return wm.getCurrentWindowMetrics().getBounds(); }
 
@@ -182,6 +184,7 @@ public class FloatService extends Service {
             h.postDelayed(relogio, 60000);
             cuidarDoCerebro();
             new Thread(this::ouvirEventos, "eventos").start();
+            prefs.registerOnSharedPreferenceChangeListener(ouvintePrefs);   // Configurações › Dock aplicadas na hora
         }
         if (("ANEXO".equals(acao) || "ABRIR".equals(acao) || "REUNIAO".equals(acao) || "PULSO".equals(acao) || "CODIGO".equals(acao)) && intent != null) {
             if (wm == null) mostrarNaTela(intent.getIntExtra("tela", prefs.getInt("tela", 0)));
@@ -238,8 +241,10 @@ public class FloatService extends Service {
                 .setContentTitle("As gotas estão na tela")
                 .setContentText("Toque para configurar as gotas")
                 .setContentIntent(abrir)
-                .addAction(new Notification.Action.Builder(null, "⌨️ Teclado", PendingIntent.getActivity(this, 2,
+                .addAction(new Notification.Action.Builder(null, "Teclado", PendingIntent.getActivity(this, 2,
                         new Intent(this, TrocarTeclado.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)).build())
+                .addAction(new Notification.Action.Builder(null, "Dock", PendingIntent.getActivity(this, 3,
+                        new Intent(this, DockActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)).build())
                 .addAction(new Notification.Action.Builder(null, "Desligar", parar).build())
                 .setOngoing(true)
                 .build();
@@ -249,6 +254,8 @@ public class FloatService extends Service {
     }
 
     private void mostrarNaTela(int id) {
+        if (wm != null) tirarAbaDock();
+        dockOculto = false;
         for (Bolha b : bolhas.values()) b.remover();
         bolhas.clear();
         DisplayManager dm = getSystemService(DisplayManager.class);
@@ -260,6 +267,7 @@ public class FloatService extends Service {
         // mostra logo as gotas da última vez (sem esperar o cérebro) e depois atualiza
         aplicar(gotasSalvas());
         carregarGotas();
+        cutucar();
     }
 
     private List<Gota> gotasSalvas() {
@@ -309,8 +317,19 @@ public class FloatService extends Service {
             return;
         }
         Bolha b = bolhas.get(it.getStringExtra("gota"));
+        if (b == null && it.getBooleanExtra("exata", false)) {   // aberta pela lista do app: só a gota pedida
+            int tent = it.getIntExtra("tentativa", 0);
+            if (tent < 12 && (it.getStringExtra("gota") + "").contains("/")) {   // as dos outros servidores chegam depois
+                it.putExtra("tentativa", tent + 1);
+                h.postDelayed(() -> tratar(it), 500);
+                return;
+            }
+            Toast.makeText(this, "Essa gota não está no dock agora (veja Preferências › Dock).", Toast.LENGTH_LONG).show();
+            return;
+        }
         if (b == null) b = bolhaTerminal();
         if (b == null) return;
+        cutucar();
         if ("PULSO".equals(acao)) {   // resposta escrita ou falada no relógio (ou na notificação)
             String tx = it.getStringExtra("texto");
             if (tx == null || tx.trim().isEmpty()) return;
@@ -423,7 +442,7 @@ public class FloatService extends Service {
 
     // ---------- dock: com mais de uma gota, elas ficam empilhadas na mesma borda ----------
 
-    private int passoDock() { return dp(62); }
+    private int passoDock() { return Math.round(dp(62) * escalaDock()); }
     private boolean emDock() { return bolhas.size() > 1; }
 
     /** As daqui primeiro (na ordem do cérebro), depois as dos outros servidores. */
@@ -433,22 +452,182 @@ public class FloatService extends Service {
         return l;
     }
 
-    private int ladoDock() { return prefs.getInt("dock_lado", prefs.getInt("lado", 1)); }
+    private int ladoDock() { return ladoDock(prefs); }
 
-    /** Altura (y da janela) da gota no dock: a pilha começa em dock_y e sempre cabe na tela. */
-    private int yDock(Bolha b) {
-        List<Bolha> l = ordemDock();
-        int i = Math.max(0, l.indexOf(b)), n = l.size();
-        Rect r = limites();
-        int max = Math.max(dp(40), r.height() - tamGota() - dp(60) - (n - 1) * passoDock());
-        int base = Math.max(dp(40), Math.min(prefs.getInt("dock_y", prefs.getInt("y", r.height() / 5)), max));
-        return base + i * passoDock();
+    /** dock_lado: "direita" | "esquerda" (versões antigas gravavam 1/-1 como número). */
+    static int ladoDock(SharedPreferences p) {
+        Object v = p.getAll().get("dock_lado");
+        if (v instanceof String) return "esquerda".equals(v) ? -1 : 1;
+        if (v instanceof Integer) return (Integer) v < 0 ? -1 : 1;
+        Object l = p.getAll().get("lado");
+        return l instanceof Integer && (Integer) l < 0 ? -1 : 1;
     }
 
-    /** Depois de arrastar uma gota do dock: a pilha passa a começar onde ela ficou (e na borda dela). */
+    /** dock_altura: 0 = alto da tela, 1 = embaixo (sem ela, começa perto do alto, como antes). */
+    static float alturaDock(SharedPreferences p) {
+        Object v = p.getAll().get("dock_altura");
+        if (v instanceof Float) return Math.max(0f, Math.min(1f, (Float) v));
+        return 0.18f;
+    }
+
+    /** Altura (y da janela) da gota no dock: a pilha começa na dock_altura e sempre cabe na tela. */
+    private int yDock(Bolha b) {
+        List<Bolha> l = ordemDock();
+        int i = Math.max(0, l.indexOf(b)), n = Math.max(1, l.size());
+        int[] f = faixaDock(n);
+        return Math.round(f[0] + alturaDock(prefs) * (f[1] - f[0])) + i * passoDock();
+    }
+
+    /** Onde o topo da pilha pode ficar: {mínimo, máximo} em pixels. */
+    private int[] faixaDock(int n) {
+        Rect r = limites();
+        int min = dp(40), max = Math.max(min, r.height() - tamGota() - dp(60) - (n - 1) * passoDock());
+        return new int[]{min, max};
+    }
+
+    private boolean gravandoDock = false;
+
+    /** Depois de arrastar uma gota: a pilha passa a começar onde ela ficou (e na borda dela): grava dock_altura e dock_lado. */
     private void guardarDock(Bolha guia) {
         int i = Math.max(0, ordemDock().indexOf(guia));
-        prefs.edit().putInt("dock_y", guia.lpGota.y - i * passoDock()).putInt("dock_lado", guia.lado).apply();
+        int[] f = faixaDock(Math.max(1, bolhas.size()));
+        float alt = f[1] <= f[0] ? 0f : Math.max(0f, Math.min(1f, (guia.lpGota.y - i * passoDock() - f[0]) / (float) (f[1] - f[0])));
+        gravandoDock = true;
+        prefs.edit().putFloat("dock_altura", alt).putString("dock_lado", guia.lado > 0 ? "direita" : "esquerda").remove("dock_y").apply();
+        gravandoDock = false;
+    }
+
+    /** Configurações › Dock › Quais gotas aparecem: lista de "servidor/gota" ("local/…" para as daqui); vazia = todas. */
+    private boolean noDock(String servidor, String gota) {
+        String s = prefs.getString("dock_gotas", "[]");
+        if (s == null || s.trim().isEmpty() || s.trim().equals("[]")) return true;
+        try {
+            JSONArray a = new JSONArray(s);
+            if (a.length() == 0) return true;
+            String k = (servidor == null ? "local" : servidor) + "/" + gota;
+            for (int i = 0; i < a.length(); i++) if (k.equals(a.optString(i))) return true;
+            return false;
+        } catch (Exception e) { return true; }
+    }
+
+    // ---------- Configurações do dock ao vivo (a DockActivity grava; aqui aplica) ----------
+
+    private final java.util.Set<String> mudancasDock = new java.util.HashSet<>();
+    private final Runnable aplicarDockR = this::aplicarConfigDock;
+    private final SharedPreferences.OnSharedPreferenceChangeListener ouvintePrefs = (p, k) -> {
+        if (k == null || !k.startsWith("dock_") || gravandoDock) return;
+        mudancasDock.add(k);
+        h.removeCallbacks(aplicarDockR);
+        h.postDelayed(aplicarDockR, 120);
+    };
+
+    private void aplicarConfigDock() {
+        if (wm == null) { mudancasDock.clear(); return; }
+        java.util.Set<String> m = new java.util.HashSet<>(mudancasDock);
+        mudancasDock.clear();
+        if (m.contains("dock_tamanho")) { mostrarNaTela(telaAtual); cutucar(); return; }   // recria as gotas no tamanho novo
+        if (m.contains("dock_gotas") || m.contains("dock_remotas")) { aplicar(gotasSalvas()); atualizarDock(); }
+        if (m.contains("dock_mostrar")) visibilidadeDock();
+        if (m.contains("dock_lado") || m.contains("dock_altura") || m.contains("dock_gotas") || m.contains("dock_remotas")) {
+            int lado = ladoDock();
+            for (Bolha b : bolhas.values()) {
+                if (b.painelAberto || b.lpGota == null) continue;
+                if (b.anim != null) b.anim.cancel();
+                b.tirarEtiqueta();
+                b.lado = lado;
+                if (!emDock()) b.lpGota.y = b.yLivre(yDock(b));
+                b.mover(true, null);
+            }
+        }
+        cutucar();
+    }
+
+    private boolean dockVisivel() { return prefs.getBoolean("dock_mostrar", true); }
+
+    /** "Mostrar o dock" desligado: as gotas somem da borda (o serviço, os avisos e o chat aberto pelo app continuam). */
+    private void visibilidadeDock() {
+        boolean v = dockVisivel() && !dockOculto;
+        for (Bolha b : bolhas.values()) {
+            if (b.gota == null) continue;
+            b.gota.animate().cancel();
+            b.gota.setAlpha(1f);
+            b.gota.setTranslationX(0);
+            b.gota.setVisibility(v || b.painelAberto ? View.VISIBLE : View.INVISIBLE);
+            if (!v) b.tirarEtiqueta();
+        }
+        if (!dockVisivel()) { tirarAbaDock(); dockOculto = false; }
+    }
+
+    // ---------- ocultar quando não estiver em uso: o dock vira uma faixa fina na borda ----------
+
+    private boolean dockOculto = false;
+    private FrameLayout abaDock;
+    private WindowManager.LayoutParams lpAba;
+    private final Runnable ocultarR = this::ocultarDock;
+
+    /** Qualquer uso (toque, aviso, chat): mostra o dock e reinicia a contagem para ocultar. */
+    private void cutucar() {
+        h.removeCallbacks(ocultarR);
+        if (dockOculto) mostrarDockOculto();
+        if (prefs != null && prefs.getBoolean("dock_ocultar", false) && dockVisivel()) h.postDelayed(ocultarR, 5000);
+    }
+
+    private void ocultarDock() {
+        if (wm == null || dockOculto || !prefs.getBoolean("dock_ocultar", false) || !dockVisivel() || bolhas.isEmpty()) return;
+        for (Bolha b : bolhas.values())
+            if (b.painelAberto || b.cartao != null || !b.encaixada || b.lpGota == null || (b.anim != null && b.anim.isRunning())
+                    || (b.etiqueta != null && b.etiqueta.getParent() != null)) { h.postDelayed(ocultarR, 3000); return; }
+        dockOculto = true;
+        int topo = Integer.MAX_VALUE, base = 0;
+        for (Bolha b : bolhas.values()) {
+            topo = Math.min(topo, b.lpGota.y);
+            base = Math.max(base, b.lpGota.y + b.lpGota.height);
+            final GotaView gv = b.gota;
+            gv.animate().alpha(0f).translationX(ladoDock() * dp(16)).setDuration(220)
+                    .withEndAction(() -> { if (dockOculto) gv.setVisibility(View.INVISIBLE); }).start();
+        }
+        mostrarAbaDock(topo + dp(10), Math.max(dp(44), base - topo - dp(20)));
+    }
+
+    private void mostrarDockOculto() {
+        dockOculto = false;
+        tirarAbaDock();
+        for (Bolha b : bolhas.values()) {
+            if (b.gota == null) continue;
+            b.gota.setVisibility(dockVisivel() || b.painelAberto ? View.VISIBLE : View.INVISIBLE);
+            b.gota.animate().alpha(1f).translationX(0).setDuration(200).start();
+        }
+    }
+
+    /** Faixa fina na borda (5dp visível, 22dp de área de toque): tocar ou arrastar mostra o dock. */
+    private void mostrarAbaDock(int y, int altura) {
+        tirarAbaDock();
+        int lado = ladoDock();
+        abaDock = new FrameLayout(tela);
+        View faixa = new View(tela);
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(0xB38E8E95);
+        d.setCornerRadius(dp(3));
+        faixa.setBackground(d);
+        FrameLayout.LayoutParams fl = new FrameLayout.LayoutParams(dp(5), -1, (lado > 0 ? Gravity.END : Gravity.START) | Gravity.CENTER_VERTICAL);
+        fl.setMargins(dp(2), 0, dp(2), 0);
+        abaDock.addView(faixa, fl);
+        abaDock.setContentDescription("Mostrar o dock");
+        abaDock.setOnTouchListener((v, e) -> {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) cutucar();
+            return true;
+        });
+        lpAba = new WindowManager.LayoutParams(dp(22), altura, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS, PixelFormat.TRANSLUCENT);
+        lpAba.gravity = Gravity.TOP | Gravity.START;
+        lpAba.x = lado > 0 ? limites().width() - dp(22) : 0;
+        lpAba.y = y;
+        try { wm.addView(abaDock, lpAba); abaDock.setAlpha(0f); abaDock.animate().alpha(1f).setDuration(200).start(); }
+        catch (Exception e) { abaDock = null; }
+    }
+
+    private void tirarAbaDock() {
+        if (abaDock != null) { try { wm.removeView(abaDock); } catch (Exception ignored) {} abaDock = null; }
     }
 
     /** Leva as gotas para o lugar delas no dock (menos a do chat aberto, a que está sendo arrastada e as que já estão lá). */
@@ -496,7 +675,7 @@ public class FloatService extends Service {
                     if (b != null && !b.painelAberto && o.has("nao_lidas")) b.marcarNaoLidas(o.optInt("nao_lidas"));
                     continue;
                 }
-                if (locais + manter.size() >= MAX_DOCK) continue;
+                if (locais + manter.size() >= MAX_DOCK || !noDock(sid, o.optString("id"))) continue;
                 String chave = sid + "/" + o.optString("id");
                 manter.add(chave);
                 Gota g = Gota.de(o);
@@ -560,7 +739,7 @@ public class FloatService extends Service {
         List<String> manter = new ArrayList<>();
         int i = 0;
         for (Gota g : lista) {
-            if (!g.visivel) continue;
+            if (!g.visivel || !noDock(null, g.id)) continue;
             manter.add(g.id);
             Bolha b = bolhas.get(g.id);
             if (b == null) { b = new Bolha(g, i); bolhas.put(g.id, b); }
@@ -672,7 +851,7 @@ public class FloatService extends Service {
             this.servidorNome = servidorNome == null ? "" : servidorNome;
             this.forma = GotaView.formaValida(forma);
             if (servidor != null) gravarHist = false;   // a conversa delas mora no outro servidor
-            lado = prefs.getInt("lado_" + chave(), prefs.getInt("lado", 1));
+            lado = ladoDock();   // Configurações › Dock › Lado (arrastar uma gota também muda)
             criarGota(ordem);
         }
 
@@ -716,8 +895,8 @@ public class FloatService extends Service {
             centro = cBorda(lado);
             lpGota.x = Math.round(centro - tam / 2f);
             // começa alta (20% da tela): longe da aba do painel lateral (Edge) da Samsung, que fica no meio da borda
-            int yPadrao = g.id.equals("gota") ? prefs.getInt("y", b.height() / 5) : b.height() / 5 + ordem * dp(88);
-            lpGota.y = yLivre(Math.max(dp(40), Math.min(prefs.getInt("y_" + chave(), yPadrao), b.height() - tam - dp(60))));
+            // começa na altura do dock (Configurações › Dock › Altura na borda); arrumarDock empilha as outras depois
+            lpGota.y = yLivre(Math.max(dp(40), Math.min(yDock(this), b.height() - tam - dp(60))));
             gota.setEncaixe(1f, lado, lado > 0 ? b.width() - centro : centro);
             gota.setOnTouchListener(new View.OnTouchListener() {
                 float rx, ry, ultX, c0; int px, py, dirAnt, viradas, ladoIni; boolean moveu, segurou, colada; long inicioViradas;
@@ -726,6 +905,7 @@ public class FloatService extends Service {
                 @Override public boolean onTouch(View v, MotionEvent e) {
                     switch (e.getActionMasked()) {
                         case MotionEvent.ACTION_DOWN:
+                            cutucar();
                             rx = e.getRawX(); ry = e.getRawY(); px = lpGota.x; py = lpGota.y; moveu = false; segurou = false; ladoIni = lado; c0 = centro;
                             ultX = rx; dirAnt = 0; viradas = 0;
                             h.postDelayed(segurar, 550);
@@ -783,7 +963,7 @@ public class FloatService extends Service {
                             float fx = e.getRawX(), mdx = fx - rx, mdy = e.getRawY() - ry;
                             lado = ladoDe(fx, lim.width(), ladoIni);
                             prefs.edit().putInt("y_" + chave(), lpGota.y).putInt("lado_" + chave(), lado).apply();
-                            if (emDock()) guardarDock(Bolha.this);
+                            guardarDock(Bolha.this);   // o dock passa a começar aqui, nesta borda (dock_altura e dock_lado)
                             // puxou para dentro da tela (mesmo um pouquinho, na horizontal): abre a conversa
                             float paraDentro = ladoIni > 0 ? -mdx : mdx;
                             float daBorda = lado > 0 ? lim.width() - fx : fx;
@@ -798,6 +978,7 @@ public class FloatService extends Service {
                     return false;
                 }
             });
+            if (!dockVisivel() || dockOculto) gota.setVisibility(View.INVISIBLE);
             wm.addView(gota, lpGota);
         }
 
@@ -993,7 +1174,9 @@ public class FloatService extends Service {
                 fecharPainel(true);
                 startActivity(new Intent(FloatService.this, TrocarTeclado.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             }));
-            topo.addView(botaoIcone(Icone.CONFIG, 34, circulo(bgTopo), this::abrirConfiguracoes));
+            View cfg = botaoIcone(Icone.CONFIG, 34, circulo(bgTopo), this::menuConfiguracoes);
+            cfg.setTag("config");
+            topo.addView(cfg);
             iconeSom = (Icone) botaoIcone(falar ? Icone.SOM : Icone.MUDO, 34, circulo(bgTopo), () -> {
                 falar = !falar;
                 prefs.edit().putBoolean("falar", falar).apply();
@@ -1246,6 +1429,7 @@ public class FloatService extends Service {
         void fecharPainel(boolean encaixar) {
             if (!painelAberto) return;
             painelAberto = false;
+            h.post(FloatService.this::cutucar);
             final View raiz = raizPainel;
             painel.animate().alpha(0f).scaleX(0.9f).scaleY(0.9f).setDuration(170).setInterpolator(new DecelerateInterpolator())
                     .withEndAction(() -> { try { wm.removeView(raiz); } catch (Exception ignored) {} }).start();
@@ -1733,6 +1917,7 @@ public class FloatService extends Service {
         // ----- não lidas (anel do dock) -----
 
         void marcarNaoLidas(int n) {
+            if (n > naoLidas) cutucar();   // novidade: o dock oculto aparece
             naoLidas = Math.max(0, n);
             gota.setAnel(naoLidas);
         }
@@ -1777,6 +1962,8 @@ public class FloatService extends Service {
         // ----- etiqueta: o balãozinho ao lado da gota com o que ela está fazendo -----
 
         void etiqueta(String s, long ms) {
+            if (!painelAberto && !dockVisivel()) return;   // dock escondido: sem balãozinho
+            if (!painelAberto) cutucar();
             if (painelAberto) {
                 definirStatus(s);
                 h.removeCallbacks(voltarStatus);
@@ -1851,6 +2038,7 @@ public class FloatService extends Service {
             for (JSONObject x : aprovacoes) if (x.optString("id").equals(e.optString("id"))) return;
             aprovacoes.add(e);
             estado(GotaView.PRECISA);
+            cutucar();
             tirarEtiqueta();
             Sons.tocar(FloatService.this, R.raw.gota_alerta);
             mostrarCartao();
@@ -1908,7 +2096,7 @@ public class FloatService extends Service {
             if (!det.isEmpty()) {
                 TextView t3 = new TextView(tela);
                 t3.setText(det);
-                t3.setTextColor(0xFFCBD5E1);
+                t3.setTextColor(0xB3FFFFFF);
                 t3.setTextSize(12);
                 t3.setTypeface(android.graphics.Typeface.MONOSPACE);
                 t3.setMaxLines(5);
@@ -1921,7 +2109,7 @@ public class FloatService extends Service {
             bt.setPadding(0, dp(12), 0, 0);
             LinearLayout.LayoutParams lb = new LinearLayout.LayoutParams(0, -2, 1);
             lb.setMargins(dp(3), 0, dp(3), 0);
-            bt.addView(botaoTexto("Negar", 0xFF374151, () -> responderAprovacao(id, "negar")), lb);
+            bt.addView(botaoTexto("Negar", 0xFF303035, () -> responderAprovacao(id, "negar")), lb);
             bt.addView(botaoTexto("Permitir", 0xFFEA580C, () -> responderAprovacao(id, "permitir")), lb);
             c.addView(bt);
             Rect b = limites();
@@ -2102,7 +2290,7 @@ public class FloatService extends Service {
                 } catch (Exception e) { err = e.getMessage(); }
                 final String c = cam, er = err;
                 h.post(() -> {
-                    for (Bolha o : bolhas.values()) { o.gota.setVisibility(View.VISIBLE); o.mostrarCartao(); }
+                    for (Bolha o : bolhas.values()) { o.gota.setVisibility(dockVisivel() && !dockOculto ? View.VISIBLE : View.INVISIBLE); o.mostrarCartao(); }
                     if (c != null) adicionarAnexo(c, "print da tela");
                     else if (!"cancelado".equals(er)) Toast.makeText(FloatService.this, "Print: " + er, Toast.LENGTH_LONG).show();
                     abrirPainel();
@@ -2165,6 +2353,25 @@ public class FloatService extends Service {
             i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR");
             i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
             ouvido.startListening(i);
+        }
+
+        /** Engrenagem do mini chat: Configurações do app ou do dock. */
+        void menuConfiguracoes() {
+            View ancora = painel != null ? painel.findViewWithTag("config") : null;
+            try {
+                android.widget.PopupMenu pm = new android.widget.PopupMenu(new android.view.ContextThemeWrapper(tela, R.style.Gota), ancora);
+                pm.getMenu().add(0, 1, 0, "Configurações da Gota");
+                pm.getMenu().add(0, 2, 1, "Configurações do dock");
+                pm.setOnMenuItemClickListener(it -> { if (it.getItemId() == 2) abrirDock(); else abrirConfiguracoes(); return true; });
+                pm.show();
+            } catch (Exception e) { abrirConfiguracoes(); }
+        }
+
+        void abrirDock() {
+            fecharPainel(true);
+            Intent i = new Intent(FloatService.this, DockActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try { startActivity(i, android.app.ActivityOptions.makeBasic().setLaunchDisplayId(telaAtual).toBundle()); }
+            catch (Exception e) { Toast.makeText(FloatService.this, "Abra o app Gota › Preferências › Dock", Toast.LENGTH_LONG).show(); }
         }
 
         /** Abre o app de configuração na mesma tela em que a gota está. */
@@ -2238,6 +2445,10 @@ public class FloatService extends Service {
     @Override
     public void onDestroy() {
         instancia = null;
+        if (prefs != null) prefs.unregisterOnSharedPreferenceChangeListener(ouvintePrefs);
+        h.removeCallbacks(ocultarR);
+        h.removeCallbacks(aplicarDockR);
+        if (wm != null) tirarAbaDock();
         for (Bolha b : bolhas.values()) b.remover();
         bolhas.clear();
         rodando = false;

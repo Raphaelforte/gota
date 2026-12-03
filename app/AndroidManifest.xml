@@ -62,7 +62,7 @@
         android:usesCleartextTraffic="true"
         android:extractNativeLibs="true"
         android:debuggable="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Gota">
 
         <activity
             android:name=".InstalarActivity"
@@ -139,6 +139,12 @@
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:windowSoftInputMode="adjustResize" />
+        <!-- Configurações do dock (lado, altura, tamanho, ocultar, quais gotas) -->
+        <activity
+            android:name=".DockActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true" />
         <!-- "Este celular é servidor": mantém a Gota acordada para atender os outros aparelhos -->
         <service
             android:name=".ServidorService"
@@ -160,7 +166,7 @@
             android:name=".AnexoActivity"
             android:exported="true"
             android:label="Gota"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:theme="@style/Gota.Translucida"
             android:taskAffinity=""
             android:excludeFromRecents="true"
             android:launchMode="standard">
@@ -179,7 +185,7 @@
         <activity
             android:name=".GravadorActivity"
             android:exported="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:theme="@style/Gota.Translucida"
             android:taskAffinity=""
             android:excludeFromRecents="true"
             android:noHistory="true" />
@@ -190,7 +196,7 @@
             android:excludeFromRecents="true"
             android:noHistory="false"
             android:taskAffinity=""
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:theme="@style/Gota.Translucida" />
         <service
             android:name=".Teclado"
             android:label="Teclado da Gota"
@@ -224,7 +230,7 @@
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:noHistory="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:theme="@style/Gota.Translucida" />
 
         <receiver android:name=".Complemento" android:exported="false" />
 
