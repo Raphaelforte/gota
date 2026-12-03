@@ -1122,43 +1122,166 @@ async function abrirEmail(m, r, box) {
 // ---------- CRM ----------
 
 const NOMES_ETAPA = { lead: 'Lead', conversa: 'Em conversa', proposta: 'Proposta', cliente: 'Cliente', perdido: 'Perdido' };
+const NOMES_EST = { pago: 'Pago', atrasado: 'Atrasado', pendente: 'Pendente', cancelado: 'Cancelado' };
+const COR_EST = { pago: 'verde', atrasado: 'vermelha', pendente: 'laranja' };
+const dataBr = d => (d || '').split('-').reverse().join('/');
+const dataT = t => t ? new Date(t * 1000).toLocaleDateString('pt-BR') : '';
+const numBr = v => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: false });
+
+/** Colunas das tabelas do CRM: k (chave), n (título), v (valor para ordenar/exportar), td (célula), num, oculta (padrão). */
+function colunasCrm(r, aba) {
+  const nomeCli = id => (r.clientes.find(c => c.id === id) || {}).nome || '';
+  if (aba === 'clientes') {
+    const pags = id => r.pagamentos.filter(p => p.cliente === id);
+    const soma = (id, f) => pags(id).filter(f).reduce((s, p) => s + +p.valor, 0);
+    return [
+      { k: 'nome', n: 'Nome', v: c => c.nome || '', td: c => h('b', {}, c.nome || '—') },
+      { k: 'empresa', n: 'Empresa', v: c => c.empresa || '' },
+      { k: 'email', n: 'E-mail', v: c => c.email || '' },
+      { k: 'telefone', n: 'Telefone', v: c => c.telefone || '' },
+      { k: 'etapa', n: 'Etapa', v: c => NOMES_ETAPA[c.etapa || 'lead'] || c.etapa, ord: c => r.etapas.indexOf(c.etapa || 'lead'),
+        td: c => h('span', { class: 'etiqueta ' + ({ cliente: 'verde', proposta: 'laranja', conversa: 'azul', perdido: 'vermelha' }[c.etapa] || '') }, NOMES_ETAPA[c.etapa || 'lead'] || c.etapa) },
+      { k: 'a_receber', n: 'A receber', num: true, v: c => soma(c.id, p => p.estado === 'pendente'), td: c => { const v = soma(c.id, p => p.estado === 'pendente'); return v ? h('span', { class: 'laranja-txt' }, reais(v)) : h('span', { class: 'fraco' }, '—'); } },
+      { k: 'recebido', n: 'Recebido', num: true, oculta: true, v: c => soma(c.id, p => p.estado === 'pago'), td: c => reais(soma(c.id, p => p.estado === 'pago')) },
+      { k: 'n_pag', n: 'Pagamentos', num: true, oculta: true, v: c => pags(c.id).length },
+      { k: 'notas', n: 'Notas', oculta: true, v: c => c.notas || '', td: c => h('span', { class: 'fraco corta-cel', title: c.notas || '' }, c.notas || '') },
+      { k: 'criado', n: 'Criado em', oculta: true, v: c => dataT(c.criado), ord: c => +c.criado || 0 },
+    ];
+  }
+  return [
+    { k: 'vencimento', n: 'Vencimento', v: p => dataBr(p.vencimento), ord: p => p.vencimento || '' },
+    { k: 'cliente', n: 'Cliente', v: p => nomeCli(p.cliente), td: p => nomeCli(p.cliente) || h('span', { class: 'fraco' }, '—') },
+    { k: 'descricao', n: 'Descrição', v: p => p.descricao || '' },
+    { k: 'valor', n: 'Valor', num: true, v: p => +p.valor || 0, td: p => reais(p.valor) },
+    { k: 'situacao', n: 'Situação', v: p => NOMES_EST[p.estado_visto] || p.estado_visto, td: p => h('span', { class: 'etiqueta ' + (COR_EST[p.estado_visto] || '') }, NOMES_EST[p.estado_visto] || p.estado_visto) },
+    { k: 'origem', n: 'Origem', v: p => p.origem || 'manual' },
+    { k: 'pago_em', n: 'Pago em', oculta: true, v: p => dataBr(p.pago_em), ord: p => p.pago_em || '' },
+    { k: 'link', n: 'Link', oculta: true, v: p => p.link || '', td: p => p.link ? h('span', { class: 'fraco corta-cel', title: p.link }, p.link) : '' },
+    { k: 'criado', n: 'Criado em', oculta: true, v: p => dataT(p.criado), ord: p => +p.criado || 0 },
+  ];
+}
 
 async function telaCrm() {
   acoes(seletorServidor(), botao('＋ Cliente', () => editarCliente({})), botao('＋ Pagamento', () => editarPagamento({})), botao('Importar CSV', importarCsv, 'link'));
   const r = await op('crm');
   T.crm = r;
-  const s = r.resumo;
+  const s = r.resumo, aba = T.crmAba;
+  T.crmFiltro = T.crmFiltro || { clientes: { q: '', est: '' }, pagamentos: { q: '', est: '' } };
+  const filtro = T.crmFiltro[aba];
+  const cols = colunasCrm(r, aba);
+  const chaveOcultas = 'crm.ocultas.' + aba, chaveOrdem = 'crm.ordem.' + aba;
+  let ocultas = pref(chaveOcultas, cols.filter(c => c.oculta).map(c => c.k));
+  let ordem = pref(chaveOrdem, aba === 'pagamentos' ? { k: 'vencimento', d: -1 } : null);
+  const vistaCli = pref('crm.vista', 'tabela');
+
   const nos = [h('div', { class: 'grade grade-num' },
     h('div', { class: 'cartao' }, h('small', { class: 'fraco' }, 'Recebido no mês'), h('div', { class: 'numero bom-txt' }, reais(s.recebido_mes))),
     h('div', { class: 'cartao' }, h('small', { class: 'fraco' }, 'A receber'), h('div', { class: 'numero' }, reais(s.a_receber))),
     h('div', { class: 'cartao' }, h('small', { class: 'fraco' }, 'Atrasado'), h('div', { class: 'numero' + (s.atrasado ? ' erro-txt' : '') }, reais(s.atrasado))),
     h('div', { class: 'cartao' }, h('small', { class: 'fraco' }, 'Clientes · negociações'), h('div', { class: 'numero' }, `${s.clientes} · ${s.leads}`))),
   h('div', { class: 'abas-tela', style: 'margin-top:14px' }, ...[['clientes', 'Clientes', 'pessoas'], ['pagamentos', 'Pagamentos', 'dinheiro']].map(([a, n, ic]) =>
-    h('button', { class: 'aba-sub' + (T.crmAba === a ? ' sel' : ''), onclick: () => { T.crmAba = a; C.recarregar(); } }, C.icone(ic, 15), n)),
+    h('button', { class: 'aba-sub' + (aba === a ? ' sel' : ''), onclick: () => { T.crmAba = a; C.recarregar(); } }, C.icone(ic, 15), n,
+      h('span', { class: 'conta-sub' }, String(a === 'clientes' ? r.clientes.length : r.pagamentos.length)))),
     botao('Perguntar à gota', () => C.enviarPara(T.serv, (gotasDoServ().find(g => g.id === 'gota') || gotasDoServ()[0] || { id: 'gota' }).id, 'Analise meu CRM e diga quem preciso cobrar ou contatar esta semana:\n\n' + resumoCrm(r)), 'link'))];
-  const nomeCli = id => (r.clientes.find(c => c.id === id) || {}).nome || '—';
-  if (T.crmAba === 'clientes') {
-    if (!r.clientes.length) nos.push(vazio('Nenhum cliente ainda.', 'Adicione clientes e acompanhe do primeiro contato até o pagamento.'));
-    else nos.push(h('div', { class: 'kanban' }, ...r.etapas.map(et => {
-      const cs = r.clientes.filter(c => (c.etapa || 'lead') === et);
-      return h('div', { class: 'coluna' }, h('div', { class: 'coluna-cab' }, NOMES_ETAPA[et], h('span', { class: 'etiqueta' }, String(cs.length))),
-        ...cs.map(c => {
-          const devido = r.pagamentos.filter(p => p.cliente === c.id && p.estado === 'pendente').reduce((s2, p) => s2 + +p.valor, 0);
-          return h('button', { class: 'cartao clicavel cli', onclick: () => editarCliente(c) }, h('b', {}, c.nome), c.empresa ? h('small', { class: 'fraco' }, ' · ' + c.empresa) : null,
-            c.email || c.telefone ? h('div', { class: 'fraco pequeno corta' }, [c.email, c.telefone].filter(Boolean).join(' · ')) : null,
-            devido ? h('div', { class: 'pequeno laranja-txt' }, 'a receber ' + reais(devido)) : null);
-        }));
-    })));
-  } else {
-    const ps = [...r.pagamentos].sort((a, b) => String(b.vencimento || '').localeCompare(String(a.vencimento || '')));
-    if (!ps.length) nos.push(vazio('Nenhum pagamento ainda.', 'Registre cobranças ou importe o CSV do Mercado Pago ou da Hotmart.'));
-    else nos.push(h('table', { class: 'tabela' }, h('tr', {}, h('th', {}, 'Vencimento'), h('th', {}, 'Cliente'), h('th', {}, 'Descrição'), h('th', {}, 'Valor'), h('th', {}, 'Situação')),
-      ...ps.map(p => h('tr', { class: 'clicavel', onclick: () => editarPagamento(p) }, h('td', {}, (p.vencimento || '').split('-').reverse().join('/')), h('td', {}, nomeCli(p.cliente)),
-        h('td', {}, p.descricao || ''), h('td', {}, reais(p.valor)),
-        h('td', {}, h('span', { class: 'etiqueta ' + ({ pago: 'verde', atrasado: 'vermelha', pendente: 'laranja' }[p.estado_visto] || '') }, { pago: 'Pago', atrasado: 'Atrasado', pendente: 'Pendente', cancelado: 'Cancelado' }[p.estado_visto] || p.estado_visto),
-          p.origem && p.origem !== 'manual' ? h('small', { class: 'fraco' }, ' ' + p.origem) : null)))));
+
+  const todos = aba === 'clientes' ? r.clientes : r.pagamentos;
+  if (!todos.length) {
+    nos.push(aba === 'clientes' ? vazio('Nenhum cliente ainda.', 'Adicione clientes e acompanhe do primeiro contato até o pagamento.')
+      : vazio('Nenhum pagamento ainda.', 'Registre cobranças ou importe o CSV do Mercado Pago ou da Hotmart.'));
+    return nos;
   }
+
+  // barra: contagem, busca, situação, vista, Colunas (ocultas: N) e Exportar
+  const conta = h('span', { class: 'crm-conta fraco' });
+  const busca = h('input', { type: 'search', class: 'busca-tela', placeholder: aba === 'clientes' ? 'Buscar cliente…' : 'Buscar pagamento…', value: filtro.q });
+  const opcoesEst = aba === 'clientes' ? [['', 'Todas as etapas'], ...r.etapas.map(e => [e, NOMES_ETAPA[e] || e])]
+    : [['', 'Todas as situações'], ...Object.entries(NOMES_EST)];
+  const selEst = h('select', { class: 'sel-serv', title: aba === 'clientes' ? 'Etapa' : 'Situação' }, ...opcoesEst.map(([k, n]) => h('option', { value: k, selected: filtro.est === k }, n)));
+  const btCols = h('button', { class: 'secundario com-icone' });
+  const btExp = h('button', { class: 'secundario com-icone', title: 'Exportar as linhas e colunas visíveis em CSV' }, C.icone('baixar', 15), 'Exportar');
+  const ehTabela = aba === 'pagamentos' || vistaCli === 'tabela';
+  const trocaVista = aba === 'clientes' ? h('div', { class: 'troca-vista' }, ...[['tabela', 'Tabela', 'lista'], ['quadro', 'Quadro por etapa', 'colunas']].map(([v, n, ic]) =>
+    h('button', { class: vistaCli === v ? 'sel' : '', title: n, 'aria-label': n, onclick: () => { guardarPref('crm.vista', v); C.recarregar(); } }, C.icone(ic, 15)))) : null;
+  const caixa = h('div', { class: 'crm-caixa' });
+  nos.push(h('div', { class: 'crm-barra' }, conta, busca, selEst, h('span', { class: 'espaco' }), trocaVista, ehTabela ? btCols : null, btExp), caixa);
+
+  const visiveis = () => cols.filter(c => !ocultas.includes(c.k));
+  const linhas = () => {
+    const q = filtro.q.trim().toLowerCase();
+    let l = todos.filter(x => !filtro.est || (aba === 'clientes' ? (x.etapa || 'lead') : x.estado_visto) === filtro.est);
+    if (q) l = l.filter(x => cols.some(c => String(c.v(x)).toLowerCase().includes(q)));
+    if (ordem) {
+      const c = cols.find(x => x.k === ordem.k);
+      if (c) {
+        const f = c.ord || c.v;
+        l = [...l].sort((a, b) => { const x = f(a), y = f(b); return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'pt-BR', { numeric: true })) * ordem.d; });
+      }
+    }
+    return l;
+  };
+  const desenhar = () => {
+    const l = linhas(), vs = visiveis();
+    conta.textContent = `${l.length} ${aba === 'clientes' ? (l.length === 1 ? 'cliente' : 'clientes') : (l.length === 1 ? 'pagamento' : 'pagamentos')}` + (l.length < todos.length ? ` de ${todos.length}` : '');
+    btCols.replaceChildren(C.icone('colunas', 15), 'Colunas', ocultas.length ? h('span', { class: 'conta-sub' }, 'ocultas: ' + ocultas.length) : null);
+    if (!l.length) return caixa.replaceChildren(vazio('Nada com esse filtro.', 'Mude a busca ou a situação para ver mais linhas.'));
+    if (!ehTabela) return caixa.replaceChildren(kanbanCrm(r, l));
+    const abrir = aba === 'clientes' ? editarCliente : editarPagamento;
+    caixa.replaceChildren(h('div', { class: 'crm-rolagem' }, h('table', { class: 'tabela crm-tabela' },
+      h('thead', {}, h('tr', {}, ...vs.map(c => h('th', { class: (c.num ? 'num ' : '') + 'ordenavel' + (ordem && ordem.k === c.k ? ' ordenado' : ''), title: 'Ordenar por ' + c.n.toLowerCase(),
+        onclick: () => { ordem = !ordem || ordem.k !== c.k ? { k: c.k, d: 1 } : ordem.d === 1 ? { k: c.k, d: -1 } : null; guardarPref(chaveOrdem, ordem); desenhar(); } },
+        c.n, h('span', { class: 'seta-ord' }, ordem && ordem.k === c.k ? (ordem.d === 1 ? '↑' : '↓') : ''))))),
+      h('tbody', {}, ...l.map(x => h('tr', { class: 'clicavel', onclick: () => abrir(x) }, ...vs.map(c => {
+        const v = c.td ? c.td(x) : c.v(x);
+        return h('td', { class: c.num ? 'num' : '' }, v === '' || v == null ? '' : typeof v === 'number' ? (c.k === 'n_pag' ? String(v) : reais(v)) : v);
+      })))))));
+  };
+  busca.addEventListener('input', () => { filtro.q = busca.value; desenhar(); });
+  selEst.addEventListener('change', () => { filtro.est = selEst.value; desenhar(); });
+  btCols.addEventListener('click', () => {
+    const marcar = (k, on) => { ocultas = on ? ocultas.filter(x => x !== k) : [...new Set([...ocultas, k])]; guardarPref(chaveOcultas, ocultas); desenhar(); };
+    popover(btCols, h('div', { class: 'pop-tit' }, 'Colunas visíveis'),
+      ...cols.map(c => h('label', { class: 'pop-check' }, h('input', { type: 'checkbox', checked: !ocultas.includes(c.k), disabled: c.k === cols[0].k, onchange: ev => marcar(c.k, ev.target.checked) }), c.n)),
+      h('button', { class: 'link', onclick: ev => { ocultas = cols.filter(c => c.oculta).map(c => c.k); guardarPref(chaveOcultas, ocultas); desenhar(); ev.target.closest('.pop-tela')._fechar(); } }, 'Voltar ao padrão'));
+  });
+  btExp.addEventListener('click', () => {
+    const vs = ehTabela ? visiveis() : cols.filter(c => !c.oculta);
+    const nome = `CRM ${aba} ${new Date().toISOString().slice(0, 10)}`;
+    const csv = csvDe(vs, linhas());
+    const local = servidoresV2().some(x => x.id === 'local');
+    if (!local) return baixarCsv(csv, nome);   // na web: download do navegador
+    // na janela do computador o download do navegador pode não funcionar: o cérebro grava em Downloads e abre
+    popover(btExp, h('div', { class: 'pop-tit' }, `Exportar ${linhas().length} linha(s) · ${vs.length} coluna(s)`),
+      h('button', { class: 'menu-linha', onclick: async ev => { ev.target.closest('.pop-tela')._fechar(); try { const x = await C.apiOk('/servidores/op', { servidor: 'local', op: 'crm_exportar', args: { csv, nome } }); C.aviso('Salvo em ' + x.caminho); C.abrir({ caminho: x.caminho }); } catch (e) { C.aviso(e.message); } } },
+        C.icone('pasta', 15), 'Salvar em Downloads e abrir'),
+      h('button', { class: 'menu-linha', onclick: ev => { ev.target.closest('.pop-tela')._fechar(); baixarCsv(csv, nome); } }, C.icone('baixar', 15), 'Baixar pelo navegador'));
+  });
+  desenhar();
   return nos;
+}
+
+/** CSV com ";" e vírgula decimal (abre direto no Excel em português e no Google Planilhas). */
+function csvDe(cols, linhas) {
+  const cel = v => { const t = typeof v === 'number' ? numBr(v) : String(v == null ? '' : v); return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  return [cols.map(c => cel(c.n)).join(';'), ...linhas.map(x => cols.map(c => cel(c.v(x))).join(';'))].join('\r\n') + '\r\n';
+}
+function baixarCsv(csv, nome) {
+  const url = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }));
+  const a = h('a', { href: url, download: nome + '.csv', style: 'display:none' });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+function kanbanCrm(r, clientes) {
+  return h('div', { class: 'kanban' }, ...r.etapas.map(et => {
+    const cs = clientes.filter(c => (c.etapa || 'lead') === et);
+    return h('div', { class: 'coluna' }, h('div', { class: 'coluna-cab' }, NOMES_ETAPA[et], h('span', { class: 'etiqueta' }, String(cs.length))),
+      ...cs.map(c => {
+        const devido = r.pagamentos.filter(p => p.cliente === c.id && p.estado === 'pendente').reduce((s2, p) => s2 + +p.valor, 0);
+        return h('button', { class: 'cartao clicavel cli', onclick: () => editarCliente(c) }, h('b', {}, c.nome), c.empresa ? h('small', { class: 'fraco' }, ' · ' + c.empresa) : null,
+          c.email || c.telefone ? h('div', { class: 'fraco pequeno corta' }, [c.email, c.telefone].filter(Boolean).join(' · ')) : null,
+          devido ? h('div', { class: 'pequeno laranja-txt' }, 'a receber ' + reais(devido)) : null);
+      }));
+  }));
 }
 
 function resumoCrm(r) {

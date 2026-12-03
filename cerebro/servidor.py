@@ -4157,6 +4157,38 @@ def _extra_crm(a, m):
     return c
 
 
+def _pasta_downloads():
+    """Pasta Downloads da pessoa (respeita o idioma: Downloads, Transferências…); no celular, /sdcard/Download."""
+    if not PC:
+        return '/sdcard/Download' if os.path.isdir('/sdcard/Download') else PASTA_GOTA_SD
+    try:
+        r = subprocess.run(['xdg-user-dir', 'DOWNLOAD'], capture_output=True, text=True, timeout=5).stdout.strip()
+        if r and r != CASA and os.path.isdir(r):
+            return r
+    except Exception:
+        pass
+    return next((f'{CASA}/{n}' for n in ('Downloads', 'Transferências') if os.path.isdir(f'{CASA}/{n}')), f'{CASA}/Downloads')
+
+
+def _extra_crm_exportar(a, m):
+    """Exportar do CRM: grava o CSV (montado pela tela, com as colunas visíveis) na pasta Downloads e devolve o caminho."""
+    texto = str(a.get('csv') or '')
+    if not texto.strip():
+        raise RuntimeError('nada para exportar')
+    if len(texto) > 5_000_000:
+        raise RuntimeError('o CSV ficou grande demais')
+    base = re.sub(r'\s+', ' ', re.sub(r'[^\w .-]+', '', str(a.get('nome') or 'CRM'))).strip(' .-')[:60] or 'CRM'
+    pasta = _pasta_downloads()
+    os.makedirs(pasta, exist_ok=True)
+    cam = f'{pasta}/{base}.csv'
+    n = 2
+    while os.path.exists(cam):
+        cam = f'{pasta}/{base} ({n}).csv'; n += 1
+    with open(cam, 'w', encoding='utf-8-sig', newline='') as fp:   # com BOM: o Excel abre os acentos certo
+        fp.write(texto)
+    return {'caminho': cam}
+
+
 def _crm_salvar_item(lista, item, campos):
     with _trava_telas:
         c = _crm()
@@ -4558,7 +4590,7 @@ _SERVIR_EXTRA.update({
     'fluxos': _extra_fluxos, 'fluxo_salvar': _extra_fluxo_salvar, 'fluxo_apagar': _extra_fluxo_apagar, 'fluxo_rodar': _extra_fluxo_rodar,
     'fluxo_parar': _extra_fluxo_parar, 'fluxo_aprovar': _extra_fluxo_aprovar,
     'rotina_para_fluxo': _extra_rotina_para_fluxo, 'crm': _extra_crm, 'crm_cliente': _extra_crm_cliente,
-    'crm_pagamento': _extra_crm_pagamento, 'crm_apagar': _extra_crm_apagar, 'crm_importar': _extra_crm_importar,
+    'crm_pagamento': _extra_crm_pagamento, 'crm_apagar': _extra_crm_apagar, 'crm_importar': _extra_crm_importar, 'crm_exportar': _extra_crm_exportar,
     'email_caixa': _extra_email_caixa, 'email_ler': _extra_email_ler, 'email_etiquetar': _extra_email_etiquetar,
     'email_ia': _extra_email_ia, 'email_ia_estado': _extra_email_ia_estado, 'email_responder': _extra_email_responder, 'email_mover': _extra_email_mover,
     'loja': _extra_loja, 'loja_buscar': _extra_loja_buscar, 'loja_detalhe': _extra_loja_detalhe,

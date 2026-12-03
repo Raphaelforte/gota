@@ -81,3 +81,29 @@
 .lista-apps canvas, .lista-seus canvas { flex-shrink:0; }
 .etq-bt { border:0; cursor:pointer; font:inherit; font-size:11px; }
 .papel-loja { font-weight:400; font-size:12px; }
+
+/* ---------- CRM: barra (contagem, busca, situação, Colunas, Exportar) e tabela ordenável ---------- */
+.crm-barra { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:8px 0 6px; }
+.crm-barra .espaco { flex:1; }
+.crm-barra input, .crm-barra select { margin:0; }
+.crm-barra .busca-tela { flex:0 1 220px; min-width:120px; }
+.crm-barra .secundario { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+.crm-conta { font-size:12.5px; margin-right:2px; white-space:nowrap; }
+.secundario .conta-sub { font-size:11px; color:var(--fraco); background:var(--vidro); border-radius:9px; padding:0 6px; line-height:17px; }
+.crm-rolagem { overflow-x:auto; }
+.crm-tabela { margin-top:2px; }
+.crm-tabela td { white-space:nowrap; }
+.crm-tabela th.ordenavel { cursor:pointer; user-select:none; white-space:nowrap; }
+.crm-tabela th.ordenavel:hover, .crm-tabela th.ordenado { color:var(--texto); }
+.seta-ord { display:inline-block; width:10px; margin-left:3px; }
+.corta-cel { display:inline-block; max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
+
+/* janelinha presa a um botão (Colunas, Exportar) */
+.pop-tela { position:fixed; z-index:40; display:flex; flex-direction:column; min-width:220px; max-height:70vh; overflow-y:auto; background:var(--menu); border:1px solid var(--borda); border-radius:var(--raio-l); padding:5px; box-shadow:var(--sombra); }
+.pop-tit { font-size:11.5px; color:var(--fraco); padding:5px 9px 4px; }
+.pop-check { display:flex; align-items:center; gap:9px; margin:0; padding:6px 9px; border-radius:var(--raio-s); font-size:13px; color:var(--texto); cursor:pointer; }
+.pop-check:hover { background:var(--vidro); }
+.pop-check input { margin:0; padding:0; width:auto; height:auto; flex-shrink:0; }
+.pop-tela .link { align-self:flex-start; border:0; background:none; padding:6px 9px; }
+.pop-tela .menu-linha { font-size:13px; padding:7px 9px; gap:9px; border-radius:var(--raio-s); }
+.pop-tela .menu-linha svg { color:var(--fraco); }
