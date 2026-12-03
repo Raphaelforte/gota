@@ -443,7 +443,7 @@ public class MaisActivity extends Activity {
 
     private Spinner escolhaDeGota(List<String[]> gs) {
         List<String> nomes = new ArrayList<>();
-        for (String[] g : gs) nomes.add("💧 " + g[1]);
+        for (String[] g : gs) nomes.add(g[1]);
         Spinner sp = new Spinner(this);
         ArrayAdapter<String> ad = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, nomes);
         ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -503,7 +503,7 @@ public class MaisActivity extends Activity {
                 if (est.equals("trabalhando") || est.equals("espera")) algumTrabalhando = true;
                 LinearLayout k = cartao();
                 k.addView(texto((t.optBoolean("lido", true) ? "" : "● ") + t.optString("titulo", "Tópico"), 15, true, Color.WHITE));
-                k.addView(texto("💧 " + t.optString("gota_nome", t.optString("gota")) + " · " + nomeEstado(est) + " · " + quando(t.optDouble("atualizado", 0)),
+                k.addView(texto(t.optString("gota_nome", t.optString("gota")) + " · " + nomeEstado(est) + " · " + quando(t.optDouble("atualizado", 0)),
                         12, false, corEstado(est)));
                 String ult = est.equals("trabalhando") ? "⏳ trabalhando…" : est.equals("espera") ? "🕒 na fila" : t.optString("ultima");
                 if (!ult.isEmpty()) k.addView(texto(curto(semMarcas(ult), 140), 13, false, TEXTO_2));
@@ -565,7 +565,7 @@ public class MaisActivity extends Activity {
         corpo.removeAllViews();
         corpo.addView(acao("‹ Tópicos", ROXO, () -> { topicoAberto = null; carregarAba(); }), margemTopo(-2, dp(12)));
         corpo.addView(texto(t.optString("titulo", "Tópico"), 19, true, Color.WHITE), margemTopo(-1, dp(8)));
-        corpo.addView(texto("💧 " + t.optString("gota") + " · " + nomeEstado(est), 13, false, corEstado(est)));
+        corpo.addView(texto(t.optString("gota") + " · " + nomeEstado(est), 13, false, corEstado(est)));
 
         JSONArray ms = t.optJSONArray("mensagens");
         List<String> opcoes = new ArrayList<>();
@@ -922,7 +922,7 @@ public class MaisActivity extends Activity {
             LinearLayout c = cartao();
             for (int i = 0; i < Math.min(gs.length(), 12); i++) {
                 JSONObject g = gs.optJSONObject(i);
-                c.addView(texto("💧 " + g.optString("nome") + " · " + g.optInt("msgs") + " mensagens", 14, false, Color.WHITE));
+                c.addView(texto(g.optString("nome") + " · " + g.optInt("msgs") + " mensagens", 14, false, Color.WHITE));
             }
             blocoDias.addView(c);
         }

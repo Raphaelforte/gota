@@ -231,7 +231,7 @@ public class ServidoresActivity extends Activity {
         LinearLayout t = new LinearLayout(this);
         t.setOrientation(LinearLayout.VERTICAL);
         t.setPadding(dp(12), 0, 0, 0);
-        t.addView(texto("🖥️ Servidores", 24, true, Color.WHITE));
+        t.addView(texto("Servidores", 24, true, Color.WHITE));
         t.addView(texto("Onde as suas gotas moram: este celular, um computador ou uma VPS.", 14, false, TEXTO_2));
         topo.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         lista.addView(topo);
@@ -266,7 +266,7 @@ public class ServidoresActivity extends Activity {
         LinearLayout k = cartao();
         boolean ligado = ServidorService.ligado(this);
         String nome = estado != null ? estado.optString("nome") : "";
-        k.addView(texto("📱 " + (nome.isEmpty() ? "Este celular" : nome), 16, true, Color.WHITE));
+        k.addView(texto((nome.isEmpty() ? "Este celular" : nome), 16, true, Color.WHITE));
         if (ligado) {
             int olhando = estado != null ? estado.optInt("olhando") : 0;
             k.addView(texto("🟢 servidor ligado" + (olhando > 0 ? " · " + olhando + (olhando == 1 ? " aparelho olhando agora" : " aparelhos olhando agora") : ""), 13, true, VERDE));

@@ -209,7 +209,7 @@ public class MainActivity extends Activity {
         b.setGravity(Gravity.CENTER_HORIZONTAL);
         b.setBackground(fundo(CARTAO, 16));
         b.setPadding(dp(12), dp(6), dp(12), dp(6));
-        TextView t = texto("🖥️ Servidores", 13, true, Color.WHITE);
+        TextView t = texto("Servidores", 13, true, Color.WHITE);
         t.setPadding(0, 0, 0, 0);
         b.addView(t);
         if (ServidorService.ligado(this)) {
@@ -454,7 +454,7 @@ public class MainActivity extends Activity {
         corpo.addView(conta, lpc);
 
         // Servidores: este celular, computadores e VPS da conta
-        corpo.addView(linhaAcao("🖥️ Servidores (este celular, computador, VPS)", ServidorService.ligado(this) ? "● servidor ligado" : "abrir", false,
+        corpo.addView(linhaAcao("Servidores (este celular, computador, VPS)", ServidorService.ligado(this) ? "● servidor ligado" : "abrir", false,
                 () -> startActivity(new Intent(this, ServidoresActivity.class))));
 
         corpo.addView(titulo("Contas"));
@@ -526,7 +526,7 @@ public class MainActivity extends Activity {
         l.add(chave("Sons das gotas", Cerebro.prefs(this).getBoolean("sons", true),
                 v -> Cerebro.prefs(this).edit().putBoolean("sons", v).apply()));
         // o FloatService lê "dock_remotas" ao montar o dock: mostra também as gotas dos outros servidores da conta
-        l.add(chave("🖥️ Gotas dos outros servidores no dock", Cerebro.prefs(this).getBoolean("dock_remotas", true), v -> {
+        l.add(chave("Gotas dos outros servidores no dock", Cerebro.prefs(this).getBoolean("dock_remotas", true), v -> {
             Cerebro.prefs(this).edit().putBoolean("dock_remotas", v).apply();
             recarregarTela();
         }));
@@ -748,11 +748,13 @@ public class MainActivity extends Activity {
     private View cartao(Gota g) {
         LinearLayout c = new LinearLayout(this);
         c.setGravity(Gravity.CENTER_VERTICAL);
-        c.setBackground(fundo(CARTAO, 18));
-        c.setPadding(dp(12), dp(10), dp(12), dp(10));
+        c.setBackground(fundo(CARTAO, 14));
+        c.setPadding(dp(10), dp(8), dp(12), dp(8));
         GotaView v = new GotaView(this, true);
         v.setCor(Gota.cores(g.cor));
-        c.addView(v, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        v.setForma(g.forma.isEmpty() ? null : g.forma);   // a pelúcia de cada gota (forma e roupa), igual à lista do computador
+        v.setRoupa(g.roupaEfetiva());
+        c.addView(v, new LinearLayout.LayoutParams(dp(52), dp(52)));
         LinearLayout t = new LinearLayout(this);
         t.setOrientation(LinearLayout.VERTICAL);
         t.setPadding(dp(12), 0, dp(8), 0);
