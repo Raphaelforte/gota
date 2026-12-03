@@ -261,23 +261,102 @@ async function abrirArquivo(a) {
   } catch (e) { C.aviso(e.message); }
 }
 
-// ---------- Fluxos (rotinas visuais) ----------
+// ---------- Fluxos: editor visual em grafo (nós ligados por setas), modelos com miniatura e histórico por nó ----------
 
-const ETAPAS = {
-  gota: { nome: 'Gota faz', ic: '💧', desc: 'Uma gota faz um pedido (recebe o resultado da etapa anterior).' },
-  aprovacao: { nome: 'Aprovação', ic: '✋', desc: 'Para e pede a sua aprovação (em qualquer aparelho).' },
-  web: { nome: 'Ler página', ic: '🌐', desc: 'Lê o texto de uma página da internet.' },
-  condicao: { nome: 'Condição', ic: '🔀', desc: 'Só continua se o resultado tiver (ou não tiver) um texto.' },
-  imagem: { nome: 'Criar imagem', ic: '🖼️', desc: 'Cria uma imagem a partir da linha IMAGEM: (precisa da chave da OpenAI).' },
-  avisar: { nome: 'Avisar no chat', ic: '🔔', desc: 'Manda o resultado como mensagem da gota (com notificação).' },
+const NOS = {
+  gatilho: { nome: 'Gatilho', grupo: 'Entradas', ic: 'raio', desc: 'Quando o fluxo começa: num horário, num dia do mês, a cada X minutos ou quando você mandar.' },
+  texto: { nome: 'Texto', grupo: 'Entradas', ic: 'texto', desc: 'Um texto fixo (tema, instruções, lista). {data} vira a data de hoje.' },
+  gota: { nome: 'Gota', grupo: 'Etapas', ic: 'gotas', desc: 'Uma gota faz um pedido com o que chega pelas setas.' },
+  web: { nome: 'Ler página', grupo: 'Etapas', ic: 'rede', desc: 'Lê o texto de uma página da internet.' },
+  imagem: { nome: 'Criar imagem', grupo: 'Etapas', ic: 'imagem', desc: 'Cria uma imagem a partir da linha IMAGEM: (precisa da chave da OpenAI).' },
+  esperar: { nome: 'Esperar', grupo: 'Etapas', ic: 'relogio', desc: 'Espera alguns minutos antes de seguir.' },
+  condicao: { nome: 'Condição', grupo: 'Fluxo', ic: 'ramo', desc: 'Só segue se o texto tiver (ou não tiver) uma palavra; se não, para só este caminho.' },
+  aprovacao: { nome: 'Aprovação', grupo: 'Fluxo', ic: 'aprovar', desc: 'Para e pede a sua aprovação (em qualquer aparelho). Negado: para só este caminho.' },
+  avisar: { nome: 'Avisar no chat', grupo: 'Saídas', ic: 'sino', desc: 'Manda o resultado como mensagem da gota (com notificação).' },
+  arquivo: { nome: 'Salvar arquivo', grupo: 'Saídas', ic: 'arquivo', desc: 'Guarda o texto num arquivo .md ou .txt na Biblioteca (pasta Gota › Fluxos).' },
 };
+const GRUPOS_NO = ['Entradas', 'Etapas', 'Fluxo', 'Saídas'];
+const COR_NO = { gatilho: '#f5b544', texto: '#f5b544', gota: '#a78bfa', web: '#22d3ee', imagem: '#f472b6', esperar: '#94a3b8',
+  condicao: '#fb923c', aprovacao: '#4ade80', avisar: '#60a5fa', arquivo: '#60a5fa' };
+const LARG_NO = 280, PORTA_Y = 23, MAX_NOS = 40;
+const EST_EXEC = { rodando: ['⏳', 'Rodando', 'azul'], esperando: ['✋', 'Esperando aprovação', 'ambar'], ok: ['✓', 'Concluído', 'verde'],
+  erro: ['⚠', 'Erro', 'vermelho'], negado: ['🚫', 'Não aprovado', 'vermelho'], parado: ['⏹', 'Parado', 'cinza'], 'sem-novidade': ['💤', 'Sem novidade', 'cinza'] };
+const EST_PASSO = { ok: ['✓', 'ok', 'verde'], erro: ['⚠', 'erro', 'vermelho'], pulado: ['⏭', 'pulado', 'cinza'], esperando: ['✋', 'esperando', 'ambar'],
+  rodando: ['⏳', 'rodando', 'azul'], parado: ['⏹', 'parado', 'cinza'], negado: ['🚫', 'negado', 'vermelho'], parou: ['⏸', 'parou aqui', 'cinza'] };
+const SVGNS = 'http://www.w3.org/2000/svg';
+
+function sv(tag, a = {}, ...filhos) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(a)) if (v != null) e.setAttribute(k, v);
+  for (const f of filhos) if (f) e.append(f);
+  return e;
+}
+
+function botaoIc(ic, txt, fn, cls = 'secundario') {
+  const b = botao('', fn, cls + ' fx-bt');
+  b.append(...[C.icone(ic, 15), txt ? h('span', { class: 'rot' }, txt) : null].filter(Boolean));
+  if (txt) b.title = txt;
+  return b;
+}
+
+function chip(est, tabela = EST_EXEC, extra = '') {
+  const [ic, nome, cor] = tabela[est] || ['•', est || '?', 'cinza'];
+  return h('span', { class: 'fx-chip ' + cor }, ic + ' ' + nome + (extra ? ' · ' + extra : ''));
+}
+
+function duracao(a, b) {
+  if (!a) return '';
+  const s = Math.max(0, Math.round((b || Date.now() / 1000) - a));
+  return s < 1 ? '<1 s' : s < 60 ? s + ' s' : s < 3600 ? Math.floor(s / 60) + ' min' + (s % 60 && s < 600 ? ' ' + (s % 60) + ' s' : '') : (s / 3600).toFixed(1).replace('.', ',') + ' h';
+}
 
 function descGatilho(g) {
-  if (!g || g.tipo === 'manual') return '▶️ Manual';
+  if (!g || g.tipo === 'manual') return '▶️ Quando você mandar';
   if (g.tipo === 'mensal') return `📅 Todo dia ${g.dia || 1} · ${g.hora}`;
   if (g.tipo === 'intervalo') return `🔁 A cada ${g.minutos >= 60 ? (g.minutos / 60).toLocaleString('pt-BR') + ' h' : g.minutos + ' min'}`;
   const d = g.dias || [];
   return `⏰ ${g.hora} · ` + (d.length === 7 ? 'todo dia' : d.join() === '0,1,2,3,4' ? 'dias úteis' : d.map(x => DIAS[x]).join(', '));
+}
+
+/** Nós e setas do fluxo (os antigos, só com etapas, viram uma corrente). */
+function grafo(f) {
+  if (f.nos && f.nos.length) return { nos: f.nos, arestas: f.arestas || [] };
+  const nos = [{ id: 'gatilho', tipo: 'gatilho', x: 0, y: 0 }], arestas = [];
+  (f.etapas || []).forEach((e, i) => { nos.push(Object.assign({}, e, { id: 'n' + (i + 1), x: (i + 1) * 340, y: 0 })); arestas.push({ de: nos[i].id, para: nos[i + 1].id }); });
+  return { nos, arestas };
+}
+
+function curva(x1, y1, x2, y2) {
+  const dx = Math.max(40, Math.abs(x2 - x1) * 0.5);
+  return `M${x1} ${y1} C${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+}
+
+/** Miniatura do grafo (galeria de modelos e lista de fluxos): retângulos coloridos por tipo ligados por curvas. */
+function miniGrafo(f) {
+  const { nos, arestas } = grafo(f);
+  const box = h('div', { class: 'fx-mini' });
+  if (!nos.length) return box;
+  const W = 280, H = 120, NH = 100;
+  const x1 = Math.min(...nos.map(n => n.x)), y1 = Math.min(...nos.map(n => n.y));
+  const bw = Math.max(...nos.map(n => n.x)) + LARG_NO - x1, bh = Math.max(...nos.map(n => n.y)) + NH - y1;
+  const s = Math.min((W - 36) / bw, (H - 30) / bh, 0.2);
+  const ox = (W - bw * s) / 2 - x1 * s, oy = (H - bh * s) / 2 - y1 * s;
+  const P = n => [ox + n.x * s, oy + n.y * s];
+  const por = Object.fromEntries(nos.map(n => [n.id, n]));
+  const svg = sv('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'xMidYMid meet', 'aria-hidden': 'true' });
+  for (const a of arestas) {
+    const A = por[a.de], B = por[a.para];
+    if (!A || !B) continue;
+    const [ax, ay] = P(A), [bx, by] = P(B);
+    svg.append(sv('path', { d: curva(ax + LARG_NO * s, ay + NH * s / 2, bx, by + NH * s / 2), class: 'fx-mini-seta' }));
+  }
+  for (const n of nos) {
+    const [x, y] = P(n), cor = COR_NO[n.tipo] || '#888';
+    svg.append(sv('rect', { x, y, width: LARG_NO * s, height: NH * s, rx: 5, fill: cor, 'fill-opacity': 0.2, stroke: cor, 'stroke-opacity': 0.85, 'stroke-width': 1.2 }),
+      sv('rect', { x: x + 5, y: y + 5, width: Math.min(22, LARG_NO * s * 0.4), height: 3, rx: 1.5, fill: cor, 'fill-opacity': 0.9 }));
+  }
+  box.append(svg);
+  return box;
 }
 
 async function telaFluxos() {
@@ -285,33 +364,32 @@ async function telaFluxos() {
   acoes(seletorServidor(), h('button', { class: 'principal', onclick: escolherModelo }, '＋ Novo fluxo'));
   const r = await op('fluxos');
   T.modelos = r.modelos;
-  const nos = [h('p', { class: 'fraco pequeno' }, 'Fluxos são rotinas em etapas: uma gota faz, outra revisa, você aprova e a gota avisa. Rodam sozinhos no horário ou quando você mandar.')];
-  if (!r.fluxos.length) nos.push(h('div', { class: 'secao' }, h('h3', {}, 'Comece por um modelo'), gradeModelos(r.modelos)));
+  const nos = [h('p', { class: 'fraco pequeno' }, 'Fluxos são rotinas montadas como um desenho: nós ligados por setas. Uma gota faz, outra revisa, você aprova e a gota avisa. Rodam sozinhos no horário ou quando você mandar.')];
+  if (!r.fluxos.length) nos.push(h('div', { class: 'secao' }, h('h3', {}, 'Comece com um modelo'), gradeModelos(r.modelos)));
   else {
-    const grade = h('div', { class: 'grade' });
+    const grade = h('div', { class: 'grade fx-grade' });
     for (const f of r.fluxos) {
       const rodando = r.rodando.includes(f.id);
       const ult = r.execucoes.find(x => x.fluxo === f.id);
-      grade.append(h('div', { class: 'cartao fluxo-cartao' + (f.ativo ? '' : ' desligado') },
-        h('div', { class: 'linha-topo' }, h('span', { class: 'fluxo-ic' }, f.icone || '🔀'), h('h4', {}, f.nome)),
-        h('p', { class: 'pequeno' }, descGatilho(f.gatilho) + (f.ativo ? '' : ' · desligado')),
-        h('div', { class: 'cadeia' }, ...f.etapas.map(e => h('span', { class: 'elo', title: ETAPAS[e.tipo].nome }, ETAPAS[e.tipo].ic))),
-        ult ? h('p', { class: 'fraco pequeno' }, 'Última vez: ' + dataCurta(ult.inicio) + ' · ' + estadoExec(ult.estado)) : null,
-        h('div', { class: 'linha' },
-          rodando ? h('span', { class: 'etiqueta azul' }, '⏳ rodando') : botao('▶ Rodar', async () => { await op('fluxo_rodar', { id: f.id }); C.aviso('Fluxo iniciado.'); setTimeout(C.recarregar, 800); }, 'principal'),
-          botao('Editar', () => { T.editor = JSON.parse(JSON.stringify(f)); C.recarregar(); }),
-          botao(f.ativo ? 'Desligar' : 'Ligar', async () => { await op('fluxo_salvar', { fluxo: Object.assign({}, f, { ativo: !f.ativo }) }); C.recarregar(); }, 'link'),
-          botao('Apagar', async () => { if (!confirm(`Apagar o fluxo "${f.nome}"?`)) return; await op('fluxo_apagar', { id: f.id }); C.recarregar(); }, 'link perigo-txt'))));
+      const abrir = () => abrirEditor(f);
+      grade.append(h('div', { class: 'fx-cartao' + (f.ativo ? '' : ' desligado') },
+        h('button', { class: 'fx-cartao-mini', title: 'Abrir no editor', onclick: abrir }, miniGrafo(f)),
+        h('div', { class: 'fx-cartao-txt' },
+          h('div', { class: 'linha-topo' }, h('span', { class: 'fluxo-ic' }, f.icone || '🔀'), h('h4', {}, f.nome)),
+          h('p', { class: 'pequeno fraco' }, descGatilho(f.gatilho) + (f.ativo ? '' : ' · desligado') + ` · ${grafo(f).nos.length - 1} nó(s)`),
+          ult ? h('p', { class: 'pequeno fx-ult' }, chip(ult.estado), h('span', { class: 'fraco' }, ' ' + dataCurta(ult.inicio))) : h('p', { class: 'pequeno fraco' }, 'Ainda não rodou.'),
+          h('div', { class: 'linha fx-cartao-bts' },
+            rodando ? botao('⏹ Parar', async () => { await op('fluxo_parar', { id: f.id }); C.aviso('Parando…'); setTimeout(C.recarregar, 800); }, 'perigo')
+              : botao('▶ Rodar', async () => { await op('fluxo_rodar', { id: f.id }); C.aviso('Fluxo iniciado.'); setTimeout(C.recarregar, 800); }, 'principal'),
+            botao('Editar', abrir),
+            botao(f.ativo ? 'Desligar' : 'Ligar', async () => { await op('fluxo_salvar', { fluxo: Object.assign({}, f, { ativo: !f.ativo }) }); C.recarregar(); }, 'link'),
+            botao('Apagar', async () => { if (!confirm(`Apagar o fluxo "${f.nome}"?`)) return; await op('fluxo_apagar', { id: f.id }); C.recarregar(); }, 'link perigo-txt')))));
     }
     nos.push(grade);
   }
   if (r.execucoes.length) {
-    nos.push(h('div', { class: 'secao' }, h('h3', {}, 'Execuções recentes'), ...r.execucoes.slice(0, 12).map(x => {
-      const det = h('details', { class: 'exec' }, h('summary', {}, `${x.icone || '🔀'} ${x.nome} · ${dataCurta(x.inicio)} · ${estadoExec(x.estado)}`),
-        ...x.etapas.map((e, i) => h('div', { class: 'exec-etapa' }, h('b', {}, `${i + 1}. ${ETAPAS[e.tipo] ? ETAPAS[e.tipo].ic + ' ' + ETAPAS[e.tipo].nome : e.tipo}`), ' — ', estadoExec(e.estado),
-          e.saida ? h('div', { class: 'fraco pequeno pre' }, e.saida) : null)));
-      return det;
-    })));
+    const porId = Object.fromEntries(r.fluxos.map(f => [f.id, f]));
+    nos.push(h('div', { class: 'secao' }, h('h3', {}, 'Execuções recentes'), ...r.execucoes.slice(0, 12).map((x, i) => execDetalhe(x, porId[x.fluxo], i === 0 && ['rodando', 'esperando'].includes(x.estado)))));
   }
   if ((r.rotinas || []).length) {
     nos.push(h('div', { class: 'secao' }, h('h3', {}, 'Rotinas antigas'), h('p', { class: 'fraco pequeno' }, 'Rotinas criadas pelo chat ("todo dia às 8…"). Transforme em fluxo para editar as etapas.'),
@@ -321,102 +399,559 @@ async function telaFluxos() {
   return nos;
 }
 
-function estadoExec(e) {
-  return { rodando: '⏳ rodando', esperando: '✋ esperando aprovação', ok: '✅ ok', erro: '⚠️ erro', negado: '🚫 não aprovado', parado: '⏹️ parado', 'sem-novidade': '💤 sem novidade', parou: '💤 parou aqui' }[e] || e;
+/** Nome de cada passo de uma execução (pelo nó do fluxo; execuções antigas não têm o id do nó). */
+function nomePasso(p, i, f) {
+  const n = f && grafo(f).nos.find(x => x.id === (p.no || 'n' + (i + 1)));
+  const base = (NOS[p.tipo] || { nome: p.tipo }).nome;
+  if (n && n.tipo === 'web' && n.url) return base + ': ' + n.url.replace(/^https?:\/\/(www\.)?/, '').split('/')[0];
+  if (n && n.titulo) return base + ': ' + n.titulo;
+  return base;
+}
+
+function execDetalhe(x, f, aberto) {
+  return h('details', { class: 'fx-exec', open: aberto },
+    h('summary', {}, chip(x.estado), h('span', { class: 'fx-exec-nome' }, `${x.icone || '🔀'} ${x.nome}`),
+      h('span', { class: 'fraco pequeno' }, dataCurta(x.inicio) + (x.fim ? ' · ' + duracao(x.inicio, x.fim) : '') + (x.motivo === 'horario' ? ' · no horário' : x.motivo === 'manual' ? ' · manual' : ''))),
+    h('div', { class: 'fx-exec-passos' }, ...x.etapas.map((p, i) => h('div', { class: 'fx-passo' },
+      h('span', { class: 'fx-passo-ic fx-t-' + p.tipo }, C.icone((NOS[p.tipo] || NOS.gota).ic, 13)),
+      h('div', { class: 'fx-passo-txt' },
+        h('div', { class: 'fx-passo-linha' }, h('b', {}, nomePasso(p, i, f)), chip(p.estado, EST_PASSO), p.inicio && p.fim ? h('small', { class: 'fraco' }, duracao(p.inicio, p.fim)) : null),
+        p.saida ? h('div', { class: 'fraco pequeno pre' }, p.saida) : null)))));
+}
+
+function abrirEditor(f) {
+  const c = JSON.parse(JSON.stringify(f));
+  Object.assign(c, JSON.parse(JSON.stringify(grafo(c))));
+  T.editor = { f: c, sel: null, vista: null, hist: false, exec: null, execs: [], rodando: false, sujo: false };
+  C.recarregar();
 }
 
 function gradeModelos(modelos, aoEscolher) {
-  return h('div', { class: 'grade' }, ...modelos.map(m => h('button', { class: 'cartao clicavel', onclick: () => {
-    if (aoEscolher) aoEscolher();
-    T.editor = { nome: m.nome === 'Canvas em branco' ? 'Novo fluxo' : m.nome, icone: m.icone, gatilho: JSON.parse(JSON.stringify(m.gatilho)), etapas: JSON.parse(JSON.stringify(m.etapas)), ativo: true, modelo: m.modelo, gota: 'gota' };
-    C.recarregar();
-  } }, h('div', { class: 'fluxo-ic grande' }, m.icone), h('h4', {}, m.nome), h('p', { class: 'fraco pequeno' }, m.descricao),
-    h('div', { class: 'cadeia' }, ...m.etapas.map(e => h('span', { class: 'elo' }, ETAPAS[e.tipo].ic))))));
+  const g0 = (gotasDoServ().find(g => g.id === 'gota') || gotasDoServ()[0] || { id: 'gota' }).id;
+  return h('div', { class: 'grade fx-galeria' }, ...modelos.map(m => {
+    const branco = m.modelo === 'branco';
+    return h('button', { class: 'fx-modelo' + (branco ? ' branco' : ''), onclick: () => {
+      if (aoEscolher) aoEscolher();
+      abrirEditor({ nome: branco ? 'Novo fluxo' : m.nome, icone: m.icone, gatilho: m.gatilho, nos: m.nos, arestas: m.arestas, ativo: true, modelo: m.modelo, gota: g0 });
+    } }, branco ? h('div', { class: 'fx-mini fx-mini-branco' }, h('span', {}, '＋')) : miniGrafo(m),
+    h('h4', {}, branco ? m.nome : m.icone + ' ' + m.nome), h('p', { class: 'fraco pequeno' }, m.descricao));
+  }));
 }
 
 function escolherModelo() {
   const fechar = dialogo('Novo fluxo: escolha um modelo', [gradeModelos(T.modelos || [], () => fechar())]);
+  const m = [...document.querySelectorAll('.fundo-modal .modal')].pop();
+  if (m) m.classList.add('fx-modal-largo');
 }
 
-/** Editor visual: gatilho no topo e as etapas encadeadas, com "+" entre elas. */
-function editorFluxo() {
-  const f = T.editor;
+/** Editor visual: canvas com grade de pontos, nós arrastáveis, setas entre as portas, zoom e histórico por nó. */
+async function editorFluxo() {
+  const E = T.editor, f = E.f;
+  if (!f.nos.some(n => n.id === 'gatilho')) f.nos.unshift({ id: 'gatilho', tipo: 'gatilho', x: -340, y: 0 });
+  f.gatilho = f.gatilho || { tipo: 'manual' };
   const gs = gotasDoServ();
-  acoes(botao('Cancelar', () => { T.editor = null; C.recarregar(); }, 'link'),
-    botao('Salvar', async () => {
-      if (!f.nome.trim()) throw new Error('Dê um nome ao fluxo.');
-      const r = await op('fluxo_salvar', { fluxo: f }); T.editor = null; C.aviso('Fluxo salvo.'); C.recarregar(); return r;
-    }, 'principal'));
-  const redesenhar = () => C.recarregar();
-  const nome = h('input', { value: f.nome, maxlength: 60, class: 'nome-fluxo', oninput: ev => { f.nome = ev.target.value; } });
-  const icone = h('input', { value: f.icone || '🔀', maxlength: 4, class: 'icone-fluxo', oninput: ev => { f.icone = ev.target.value; } });
-  // gatilho
-  const g = f.gatilho = f.gatilho || { tipo: 'manual' };
-  const tipoG = h('select', { onchange: ev => { g.tipo = ev.target.value; if (g.tipo === 'horario') { g.hora = g.hora || '08:00'; g.dias = g.dias || [0, 1, 2, 3, 4]; } if (g.tipo === 'intervalo') g.minutos = g.minutos || 60; if (g.tipo === 'mensal') { g.hora = g.hora || '08:00'; g.dia = g.dia || 1; } redesenhar(); } },
-    ...[['manual', '▶️ Quando eu mandar'], ['horario', '⏰ Num horário'], ['mensal', '📅 Todo mês, num dia'], ['intervalo', '🔁 A cada X minutos']].map(([v, n]) => h('option', { value: v, selected: g.tipo === v }, n)));
-  const extraG = [];
-  if (g.tipo === 'horario') {
-    extraG.push(h('input', { type: 'time', value: g.hora, class: 'curto', onchange: ev => { g.hora = ev.target.value; } }),
-      h('div', { class: 'dias' }, ...DIAS.map((d, i) => h('button', { class: 'chip-op' + (g.dias.includes(i) ? ' sel' : ''), onclick: ev => {
-        g.dias = g.dias.includes(i) ? g.dias.filter(x => x !== i) : [...g.dias, i].sort(); ev.currentTarget.classList.toggle('sel');
-      } }, d))));
+  const no = id => f.nos.find(n => n.id === id);
+  const mudou = () => { E.sujo = true; };
+
+  async function lerExecs() {
+    if (!f.id) return;
+    try {
+      const r = await op('fluxos');
+      E.execs = r.execucoes.filter(x => x.fluxo === f.id);
+      E.rodando = r.rodando.includes(f.id);
+      if (E.esperaNovo) { const x = E.execs.find(x => x.inicio >= E.esperaNovo); if (x) { E.exec = x.id; E.esperaNovo = 0; } }
+    } catch (e) { /* sem rede: tenta de novo depois */ }
   }
-  if (g.tipo === 'mensal') {
-    extraG.push(h('span', { class: 'fraco pequeno' }, 'dia '), h('input', { type: 'number', min: 1, max: 31, value: g.dia, class: 'curto', title: 'Dia do mês (em meses mais curtos, roda no último dia)', onchange: ev => { g.dia = Math.max(1, Math.min(31, +ev.target.value || 1)); } }),
-      h('span', { class: 'fraco pequeno' }, ' às '), h('input', { type: 'time', value: g.hora, class: 'curto', onchange: ev => { g.hora = ev.target.value; } }));
+  await lerExecs();
+
+  // ----- topo: nome, ícone, ligado, histórico, executar, salvar, cancelar -----
+  const btExec = h('span', { class: 'fx-lugar-exec' });
+  const desenharBtExec = () => btExec.replaceChildren(E.rodando
+    ? botaoIc('parar', 'Parar', async () => { await op('fluxo_parar', { id: f.id }); C.aviso('Parando…'); setTimeout(async () => { await lerExecs(); desenharExec(); }, 900); }, 'perigo')
+    : botaoIc('play', 'Executar fluxo', executar, 'principal'));
+  desenharBtExec();
+  acoes(h('input', { class: 'fx-icone', value: f.icone || '🔀', maxlength: 4, title: 'Ícone do fluxo (emoji)', oninput: ev => { f.icone = ev.target.value; mudou(); } }),
+    h('input', { class: 'fx-nome', value: f.nome || '', maxlength: 60, placeholder: 'Nome do fluxo', oninput: ev => { f.nome = ev.target.value; mudou(); } }),
+    h('label', { class: 'fx-ligado', title: 'Ligado: roda sozinho conforme o gatilho' }, h('input', { type: 'checkbox', checked: f.ativo !== false, onchange: ev => { f.ativo = ev.target.checked; mudou(); } }), h('i'), h('span', {}, 'Ligado')),
+    botaoIc('historico', 'Histórico', () => { E.hist = !E.hist; hist.hidden = !E.hist; desenharExec(); }),
+    btExec,
+    botao('Salvar', async () => { await salvar(); T.editor = null; C.aviso('Fluxo salvo.'); C.recarregar(); }, 'principal fx-salvar'),
+    botao('Cancelar', () => { if (E.sujo && !confirm('Sair sem salvar as mudanças?')) return; T.editor = null; C.recarregar(); }, 'link'));
+
+  async function salvar() {
+    if (!String(f.nome || '').trim()) throw new Error('Dê um nome ao fluxo.');
+    const r = await op('fluxo_salvar', { fluxo: f });
+    Object.assign(f, r.fluxo);
+    E.sujo = false;
+    montarTudo();
+    return r.fluxo;
   }
-  if (g.tipo === 'intervalo') extraG.push(h('input', { type: 'number', min: 15, step: 15, value: g.minutos, class: 'curto', onchange: ev => { g.minutos = +ev.target.value; } }), h('span', { class: 'fraco pequeno' }, ' minutos (mínimo 15)'));
-  const canvas = h('div', { class: 'canvas-fluxo' },
-    h('div', { class: 'no-fluxo gatilho' }, h('div', { class: 'no-cab' }, h('span', {}, '⚡'), h('b', {}, 'Gatilho')), h('div', { class: 'linha' }, tipoG, ...extraG),
-      h('label', {}, 'Gota principal (usada nas etapas sem gota escolhida e no aviso)', selGotasCom(f.gota, gs, v => { f.gota = v; }))));
-  const mais = i => h('div', { class: 'conector' }, h('i', { class: 'seta' }), h('button', { class: 'mais-etapa', title: 'Adicionar etapa aqui', onclick: ev => menuEtapa(ev, i) }, '＋'));
-  canvas.append(mais(0));
-  f.etapas.forEach((e, i) => { canvas.append(noEtapa(e, i, gs)); canvas.append(mais(i + 1)); });
-  if (!f.etapas.length) canvas.append(h('p', { class: 'fraco pequeno centro' }, 'Clique no ＋ para adicionar a primeira etapa.'));
-  return [h('div', { class: 'linha', style: 'margin-top:0' }, icone, nome, h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: f.ativo !== false, onchange: ev => { f.ativo = ev.target.checked; } }), 'Ligado')),
-    h('p', { class: 'fraco pequeno' }, 'Dica: no pedido, {anterior} é o resultado da etapa anterior e {data} é a data e hora de agora.'), canvas];
-}
 
-function selGotasCom(atual, gs, aoMudar) {
-  const s = selGotas(atual, gs); s.addEventListener('change', () => aoMudar(s.value)); return s;
-}
+  async function executar() {
+    await salvar();
+    await op('fluxo_rodar', { id: f.id });
+    E.esperaNovo = Date.now() / 1000 - 3; E.rodando = true; E.hist = true; hist.hidden = false;
+    desenharBtExec();
+    C.aviso('Fluxo iniciado.');
+    await lerExecs(); desenharExec();
+  }
 
-function menuEtapa(ev, pos) {
-  const m = document.querySelector('#menu-flutuante');
-  m.replaceChildren(h('div', { class: 'menu-tit' }, 'Adicionar etapa'), ...Object.entries(ETAPAS).map(([t, e]) => h('button', { class: 'menu-linha', title: e.desc, onclick: () => {
-    m.hidden = true;
-    const nova = { tipo: t };
-    if (t === 'gota') nova.pedido = '';
-    if (t === 'aprovacao') nova.texto = 'Pode continuar?';
-    if (t === 'web') nova.url = 'https://';
-    if (t === 'condicao') nova.contem = '';
-    if (t === 'avisar') nova.titulo = T.editor.nome;
-    T.editor.etapas.splice(pos, 0, nova); C.recarregar();
-  } }, e.ic + ' ' + e.nome)));
-  const r = ev.currentTarget.getBoundingClientRect();
-  m.hidden = false;
-  m.style.left = Math.min(r.left, innerWidth - m.offsetWidth - 8) + 'px';
-  m.style.top = Math.min(r.bottom + 4, innerHeight - m.offsetHeight - 8) + 'px';
-  ev.stopPropagation();
-}
+  // ----- canvas -----
+  const raiz = h('div', { class: 'fx-editor' });
+  const palco = h('div', { class: 'fx-palco' });
+  const camada = h('div', { class: 'fx-camada' });
+  const gSetas = sv('g');
+  const svg = sv('svg', { class: 'fx-setas' }, gSetas);
+  const xAresta = h('button', { class: 'fx-x-aresta', title: 'Tirar esta ligação (Delete)', hidden: true, onclick: ev => { ev.stopPropagation(); if (E.sel && E.sel.aresta != null) tirarAresta(E.sel.aresta); } }, C.icone('fechar', 11));
+  const dica = h('div', { class: 'fx-dica', hidden: true }, 'Clique em “Adicionar nó” ou arraste da bolinha à direita do Gatilho até outro nó para ligar.');
+  camada.append(svg, xAresta);
+  palco.append(camada, dica);
+  const cartoes = new Map();
+  const pct = h('button', { class: 'fx-pct', title: 'Voltar para 100%', onclick: () => zoomEm(null, null, 1) }, '100%');
+  const menu = h('div', { class: 'fx-menu', hidden: true });
+  const btAdd = h('button', { class: 'fx-add', onclick: ev => { ev.stopPropagation(); menu.hidden ? abrirMenu() : (menu.hidden = true); } }, C.icone('mais', 15), h('span', {}, 'Adicionar nó'));
+  const icBt = (ic, tit, fn) => h('button', { class: 'fx-ic-bt', title: tit, onclick: fn }, C.icone(ic, 16));
+  const barra = h('div', { class: 'fx-barra' },
+    icBt('menos', 'Diminuir (Ctrl + rolar)', () => zoomEm(null, null, E.vista.z / 1.2)), pct,
+    icBt('mais', 'Aumentar (Ctrl + rolar)', () => zoomEm(null, null, E.vista.z * 1.2)),
+    icBt('ajustar', 'Ajustar à tela (mostrar tudo)', () => ajustar(true)), h('span', { class: 'fx-sep' }), btAdd);
+  const hist = h('aside', { class: 'fx-hist', hidden: !E.hist });
+  const vendo = h('div', { class: 'fx-vendo', hidden: true });   // execução mostrada no canvas (com o histórico fechado)
+  raiz.append(palco, vendo, barra, menu, hist);
 
-function noEtapa(e, i, gs) {
-  const f = T.editor, info = ETAPAS[e.tipo];
-  const mover = d => { const j = i + d; if (j < 0 || j >= f.etapas.length) return; [f.etapas[i], f.etapas[j]] = [f.etapas[j], f.etapas[i]]; C.recarregar(); };
-  const corpo = [];
-  const txt = (k, ph, rows = 0) => rows ? h('textarea', { rows, placeholder: ph, oninput: ev => { e[k] = ev.target.value; } }, e[k] || '') : h('input', { value: e[k] || '', placeholder: ph, oninput: ev => { e[k] = ev.target.value; } });
-  if (e.tipo === 'gota') corpo.push(h('label', {}, 'Gota', selGotasCom(e.gota || f.gota, gs, v => { e.gota = v; })), h('label', {}, 'Pedido', txt('pedido', 'O que a gota deve fazer nesta etapa?', 4)));
-  if (e.tipo === 'aprovacao') corpo.push(h('label', {}, 'Pergunta', txt('texto', 'Pode continuar?')), h('p', { class: 'fraco pequeno' }, 'O pedido aparece em todos os seus aparelhos com o resultado até aqui; vale a primeira resposta (espera até 12 horas).'));
-  if (e.tipo === 'web') corpo.push(h('label', {}, 'Endereço da página', txt('url', 'https://…')));
-  if (e.tipo === 'condicao') corpo.push(h('label', {}, 'Continua se o resultado tiver', txt('contem', 'Ex.: ALERTA')), h('label', {}, '…e não tiver (opcional)', txt('nao_contem', '')));
-  if (e.tipo === 'imagem') corpo.push(h('p', { class: 'fraco pequeno' }, info.desc + ' A imagem fica na Biblioteca (pasta Gota › Fluxos).'));
-  if (e.tipo === 'avisar') corpo.push(h('label', {}, 'Título do aviso', txt('titulo', f.nome)), h('label', {}, 'Gota que avisa', selGotasCom(e.gota || f.gota, gs, v => { e.gota = v; })));
-  return h('div', { class: 'no-fluxo t-' + e.tipo },
-    h('div', { class: 'no-cab' }, h('span', {}, info.ic), h('b', {}, `${i + 1}. ${info.nome}`),
-      h('span', { class: 'no-bts' },
-        h('button', { class: 'mini-bt', title: 'Subir', onclick: () => mover(-1) }, '↑'), h('button', { class: 'mini-bt', title: 'Descer', onclick: () => mover(1) }, '↓'),
-        h('button', { class: 'mini-bt', title: 'Tirar etapa', onclick: () => { f.etapas.splice(i, 1); C.recarregar(); } }, '✕'))),
-    ...corpo);
+  function aplicarVista() {
+    const v = E.vista;
+    camada.style.transform = `translate(${v.x}px, ${v.y}px) scale(${v.z})`;
+    palco.style.backgroundSize = `${20 * v.z}px ${20 * v.z}px`;
+    palco.style.backgroundPosition = `${v.x}px ${v.y}px`;
+    pct.textContent = Math.round(v.z * 100) + '%';
+  }
+  const limZ = z => Math.min(2, Math.max(0.25, z));
+  function zoomEm(cx, cy, z) {
+    const r = palco.getBoundingClientRect(), v = E.vista;
+    if (cx == null) { cx = r.left + r.width / 2; cy = r.top + r.height / 2; }
+    z = limZ(z);
+    const wx = (cx - r.left - v.x) / v.z, wy = (cy - r.top - v.y) / v.z;
+    E.vista = { z, x: cx - r.left - wx * z, y: cy - r.top - wy * z };
+    aplicarVista();
+  }
+  function ajustar(todo) {
+    const W = palco.clientWidth - (E.hist ? 330 : 0), H = palco.clientHeight - 64;
+    if (W <= 0 || H <= 0) return;
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    for (const n of f.nos) {
+      const c = cartoes.get(n.id), hh = (c && c.offsetHeight) || 140;
+      x1 = Math.min(x1, n.x); y1 = Math.min(y1, n.y); x2 = Math.max(x2, n.x + LARG_NO); y2 = Math.max(y2, n.y + hh);
+    }
+    // cabe tudo se der; senão fica legível (mínimo 60%) e começa pelo gatilho, à esquerda
+    const caber = Math.min(1, (W - 80) / (x2 - x1), (H - 60) / (y2 - y1));
+    const z = todo ? Math.max(0.25, caber) : Math.max(0.6, caber);
+    const x = (x2 - x1) * z <= W - 80 ? (W - (x2 - x1) * z) / 2 - x1 * z : 40 - x1 * z;
+    const y = (y2 - y1) * z <= H - 60 ? (H - (y2 - y1) * z) / 2 - y1 * z + 8 : 30 - y1 * z;
+    E.vista = { z, x, y };
+    aplicarVista();
+  }
+  const mundo = ev => { const r = palco.getBoundingClientRect(); return { x: (ev.clientX - r.left - E.vista.x) / E.vista.z, y: (ev.clientY - r.top - E.vista.y) / E.vista.z }; };
+
+  /** Arrastar com o ponteiro (mouse, caneta ou dedo); chama aoMover(dx, dy) em pixels de tela. */
+  function arrastar(ev, aoMover, aoSoltar) {
+    const x0 = ev.clientX, y0 = ev.clientY;
+    let moveu = false;
+    const mv = e => { if (e.pointerId !== ev.pointerId) return; const dx = e.clientX - x0, dy = e.clientY - y0; if (!moveu && Math.hypot(dx, dy) < 3) return; moveu = true; aoMover(dx, dy, e); };
+    const fim = e => {
+      if (e.pointerId !== ev.pointerId) return;
+      removeEventListener('pointermove', mv); removeEventListener('pointerup', fim); removeEventListener('pointercancel', fim);
+      if (aoSoltar) aoSoltar(moveu, e);
+    };
+    addEventListener('pointermove', mv); addEventListener('pointerup', fim); addEventListener('pointercancel', fim);
+  }
+
+  // ----- seleção e remoção -----
+  function selecionar(s) {
+    E.sel = s;
+    for (const [id, c] of cartoes) c.classList.toggle('sel', !!(s && s.no === id));
+    desenharSetas();
+  }
+  function tirarNo(id) {
+    if (id === 'gatilho') return;
+    f.nos = f.nos.filter(n => n.id !== id);
+    f.arestas = f.arestas.filter(a => a.de !== id && a.para !== id);
+    const c = cartoes.get(id); if (c) c.remove();
+    cartoes.delete(id); mudou(); selecionar(null); mostrarDica();
+  }
+  function tirarAresta(i) { f.arestas.splice(i, 1); mudou(); selecionar(null); }
+  const alcanca = (de, ate) => { const vis = new Set(), p = [de]; while (p.length) { const x = p.pop(); if (x === ate) return true; if (vis.has(x)) continue; vis.add(x); for (const a of f.arestas) if (a.de === x) p.push(a.para); } return false; };
+  const podeLigar = (de, para) => para !== 'gatilho' && de !== para && !f.arestas.some(a => a.de === de && a.para === para) && !alcanca(para, de);
+  function ligar(de, para) {
+    if (f.arestas.some(a => a.de === de && a.para === para)) return;
+    if (alcanca(para, de)) return C.aviso('Essa ligação faria um ciclo: o fluxo precisa sempre andar para a frente.');
+    if (f.arestas.length >= 80) return C.aviso('No máximo 80 ligações por fluxo.');
+    f.arestas.push({ de, para }); mudou(); desenharSetas();
+  }
+
+  const tecla = ev => {
+    if (!raiz.isConnected) { removeEventListener('keydown', tecla); return; }
+    if (ev.key === 'Escape') { if (!menu.hidden) menu.hidden = true; else selecionar(null); return; }
+    if (ev.key !== 'Delete' && ev.key !== 'Backspace') return;
+    const a = document.activeElement;
+    if (a && (a.matches('input, textarea, select') || a.isContentEditable)) return;   // apagando texto, não o nó
+    if (!E.sel || document.querySelector('.fundo-modal')) return;
+    ev.preventDefault();
+    if (E.sel.no) tirarNo(E.sel.no); else if (E.sel.aresta != null) tirarAresta(E.sel.aresta);
+  };
+  addEventListener('keydown', tecla);
+
+  // ----- setas (curvas SVG na mesma camada transformada) -----
+  function desenharSetas() {
+    const x = execAtual(), m = x ? passosPorNo(x) : null;
+    let x1 = -600, y1 = -600, x2 = 600, y2 = 600;
+    for (const n of f.nos) { x1 = Math.min(x1, n.x - 600); y1 = Math.min(y1, n.y - 600); x2 = Math.max(x2, n.x + LARG_NO + 600); y2 = Math.max(y2, n.y + 900); }
+    if (E.ligando) { x1 = Math.min(x1, E.ligando.x - 300); y1 = Math.min(y1, E.ligando.y - 300); x2 = Math.max(x2, E.ligando.x + 300); y2 = Math.max(y2, E.ligando.y + 300); }
+    svg.setAttribute('viewBox', `${x1} ${y1} ${x2 - x1} ${y2 - y1}`);
+    svg.setAttribute('width', x2 - x1); svg.setAttribute('height', y2 - y1);
+    svg.style.left = x1 + 'px'; svg.style.top = y1 + 'px';
+    gSetas.replaceChildren();
+    xAresta.hidden = true;
+    f.arestas.forEach((a, i) => {
+      const A = no(a.de), B = no(a.para);
+      if (!A || !B) return;
+      const p0 = [A.x + LARG_NO, A.y + PORTA_Y], p3 = [B.x, B.y + PORTA_Y];
+      const d = curva(p0[0], p0[1], p3[0], p3[1]);
+      const sel = E.sel && E.sel.aresta === i;
+      const est = m ? (m[a.para] && m[a.de] && m[a.de].estado === 'ok' && m[a.para].estado !== 'pulado' ? ' e-ok' : ' e-apagada') : '';
+      const hit = sv('path', { d, class: 'fx-seta-hit' });
+      hit.addEventListener('pointerdown', ev => { ev.stopPropagation(); menu.hidden = true; selecionar({ aresta: i }); });
+      gSetas.append(sv('path', { d, class: 'fx-seta' + (sel ? ' sel' : '') + est }), hit);
+      if (sel) {
+        const dx = Math.max(40, Math.abs(p3[0] - p0[0]) * 0.5);
+        const mx = (p0[0] + 3 * (p0[0] + dx) + 3 * (p3[0] - dx) + p3[0]) / 8, my = (p0[1] + p3[1]) / 2;
+        xAresta.style.left = mx + 'px'; xAresta.style.top = my + 'px'; xAresta.hidden = false;
+      }
+    });
+    if (E.ligando) {
+      const A = no(E.ligando.de);
+      gSetas.append(sv('path', { d: curva(A.x + LARG_NO, A.y + PORTA_Y, E.ligando.x, E.ligando.y), class: 'fx-seta viva' }));
+    }
+  }
+
+  // ----- cartões dos nós -----
+  function campos(n) {
+    const txt = (k, ph, rows) => rows
+      ? h('textarea', { rows, placeholder: ph, spellcheck: 'false', oninput: ev => { n[k] = ev.target.value; mudou(); } }, n[k] || '')
+      : h('input', { value: n[k] || '', placeholder: ph, oninput: ev => { n[k] = ev.target.value; mudou(); } });
+    const rot = (r, e) => h('label', { class: 'fx-campo' }, h('span', {}, r), e);
+    const nota = t => h('p', { class: 'fx-nota' }, t);
+    const selG = (atual, fn) => { const s = selGotas(atual, gs.length ? gs : [{ id: atual || 'gota', nome: atual || 'gota' }]); s.addEventListener('change', () => { fn(s.value); mudou(); }); return s; };
+    switch (n.tipo) {
+      case 'gatilho': return camposGatilho(n, rot, selG);
+      case 'texto': return [txt('texto', 'Escreva o texto (tema, instruções, lista…)', 4), nota('{data} vira a data e hora de agora.')];
+      case 'gota': return [rot('Gota', selG(n.gota || f.gota, v => { n.gota = v; })), rot('Pedido', txt('pedido', 'O que a gota deve fazer? {anterior} = o que chega pelas setas.', 5))];
+      case 'web': return [rot('Endereço da página', txt('url', 'https://…'))];
+      case 'imagem': return [nota('Usa a linha “IMAGEM: …” do texto que chega (ou o fim dele). A imagem fica na Biblioteca, em Gota › Fluxos.')];
+      case 'esperar': return [rot('Esperar', h('div', { class: 'fx-linha' }, h('input', { type: 'number', min: 1, max: 1440, value: n.minutos || 10, class: 'fx-num',
+        onchange: ev => { n.minutos = Math.max(1, Math.min(1440, Math.round(+ev.target.value) || 1)); ev.target.value = n.minutos; mudou(); } }), h('span', { class: 'fraco' }, 'minutos (até 24 h)')))];
+      case 'condicao': return [rot('Segue se o texto tiver', txt('contem', 'Ex.: ALERTA')), rot('…e não tiver (opcional)', txt('nao_contem', '')),
+        nota('Se não bater, só este caminho para; os outros seguem.')];
+      case 'aprovacao': return [rot('Pergunta', txt('texto', 'Pode continuar?')), nota('Aparece em todos os seus aparelhos com o resultado até aqui (espera até 12 h).')];
+      case 'avisar': return [rot('Título do aviso', txt('titulo', f.nome || 'Fluxo')), rot('Gota que avisa', selG(n.gota || f.gota, v => { n.gota = v; }))];
+      case 'arquivo': return [rot('Nome do arquivo', txt('arquivo', 'Ex.: Resumo {data}')),
+        rot('Formato', h('select', { onchange: ev => { n.formato = ev.target.value; mudou(); } }, h('option', { value: 'md', selected: n.formato !== 'txt' }, 'Markdown (.md)'), h('option', { value: 'txt', selected: n.formato === 'txt' }, 'Texto (.txt)'))),
+        nota('Fica na Biblioteca, em Gota › Fluxos.')];
+    }
+    return [];
+  }
+
+  function camposGatilho(n, rot, selG) {
+    const g = f.gatilho;
+    const tipo = h('select', { onchange: ev => {
+      g.tipo = ev.target.value;
+      if (g.tipo === 'horario') { g.hora = g.hora || '08:00'; g.dias = g.dias || [0, 1, 2, 3, 4]; }
+      if (g.tipo === 'intervalo') g.minutos = g.minutos || 60;
+      if (g.tipo === 'mensal') { g.hora = g.hora || '08:00'; g.dia = g.dia || 1; }
+      mudou(); trocarCartao(n);
+    } }, ...[['manual', '▶️ Quando eu mandar'], ['horario', '⏰ Num horário'], ['mensal', '📅 Todo mês, num dia'], ['intervalo', '🔁 A cada X minutos']].map(([v, t]) => h('option', { value: v, selected: g.tipo === v }, t)));
+    const out = [rot('Quando começa', tipo)];
+    if (g.tipo === 'horario') {
+      out.push(h('div', { class: 'fx-linha' }, h('input', { type: 'time', value: g.hora, class: 'fx-hora', onchange: ev => { g.hora = ev.target.value; mudou(); } })),
+        h('div', { class: 'fx-dias' }, ...DIAS.map((d, i) => h('button', { class: 'fx-dia' + (g.dias.includes(i) ? ' sel' : ''), onclick: ev => {
+          g.dias = g.dias.includes(i) ? g.dias.filter(x => x !== i) : [...g.dias, i].sort(); ev.currentTarget.classList.toggle('sel'); mudou();
+        } }, d))));
+    }
+    if (g.tipo === 'mensal') {
+      out.push(h('div', { class: 'fx-linha' }, h('span', { class: 'fraco' }, 'dia'), h('input', { type: 'number', min: 1, max: 31, value: g.dia, class: 'fx-num', title: 'Dia do mês (em meses mais curtos, roda no último dia)', onchange: ev => { g.dia = Math.max(1, Math.min(31, +ev.target.value || 1)); mudou(); } }),
+        h('span', { class: 'fraco' }, 'às'), h('input', { type: 'time', value: g.hora, class: 'fx-hora', onchange: ev => { g.hora = ev.target.value; mudou(); } })));
+    }
+    if (g.tipo === 'intervalo') {
+      out.push(h('div', { class: 'fx-linha' }, h('input', { type: 'number', min: 15, step: 15, value: g.minutos, class: 'fx-num', onchange: ev => { g.minutos = Math.max(15, +ev.target.value || 60); mudou(); } }), h('span', { class: 'fraco' }, 'minutos (mínimo 15)')));
+    }
+    out.push(rot('Gota principal', selG(f.gota, v => { f.gota = v; })));
+    return out;
+  }
+
+  function cartao(n) {
+    const info = NOS[n.tipo] || NOS.gota;
+    const c = h('div', { class: `fx-no fx-t-${n.tipo}` + (E.sel && E.sel.no === n.id ? ' sel' : ''), 'data-id': n.id, style: `left:${n.x}px;top:${n.y}px` },
+      n.tipo !== 'gatilho' ? h('span', { class: 'fx-porta fx-ent', title: 'Entrada' }) : null,
+      h('span', { class: 'fx-porta fx-sai', title: 'Arraste até outro nó para ligar' }),
+      h('div', { class: 'fx-no-cab', title: 'Arraste para mover' }, h('span', { class: 'fx-selo' }, C.icone(info.ic, 14)), h('b', {}, info.nome),
+        h('span', { class: 'fx-no-chip' }),
+        n.tipo !== 'gatilho' ? h('button', { class: 'fx-no-x', title: 'Tirar nó (Delete)', onclick: ev => { ev.stopPropagation(); tirarNo(n.id); } }, C.icone('fechar', 12)) : null),
+      h('div', { class: 'fx-no-corpo' }, ...campos(n)),
+      h('div', { class: 'fx-no-exec' }));
+    c.addEventListener('pointerdown', ev => {
+      if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+      ev.stopPropagation();
+      menu.hidden = true;
+      if (ev.target.closest('.fx-sai')) { ev.preventDefault(); return comecarLigacao(ev, n); }
+      if (!E.sel || E.sel.no !== n.id) selecionar({ no: n.id });
+      if (!ev.target.closest('.fx-no-cab') || ev.target.closest('button, input, select, textarea')) return;
+      ev.preventDefault();
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      const x0 = n.x, y0 = n.y;
+      c.classList.add('arrastando');
+      arrastar(ev, (dx, dy) => {
+        n.x = Math.round(x0 + dx / E.vista.z); n.y = Math.round(y0 + dy / E.vista.z);
+        c.style.left = n.x + 'px'; c.style.top = n.y + 'px'; desenharSetas();
+      }, moveu => { c.classList.remove('arrastando'); if (moveu) mudou(); });
+    });
+    return c;
+  }
+
+  function comecarLigacao(ev, n) {
+    E.ligando = Object.assign({ de: n.id }, mundo(ev));
+    raiz.classList.add('ligando');
+    let alvo = null;
+    const achar = e => {
+      const el = document.elementFromPoint(e.clientX, e.clientY), c = el && el.closest('.fx-no');
+      const id = c && c.dataset.id;
+      return id && podeLigar(n.id, id) ? id : null;
+    };
+    desenharSetas();
+    arrastar(ev, (dx, dy, e) => {
+      Object.assign(E.ligando, mundo(e));
+      const a = achar(e);
+      if (a !== alvo) { if (alvo && cartoes.get(alvo)) cartoes.get(alvo).classList.remove('alvo'); alvo = a; if (alvo) cartoes.get(alvo).classList.add('alvo'); }
+      desenharSetas();
+    }, (moveu, e) => {
+      if (alvo && cartoes.get(alvo)) cartoes.get(alvo).classList.remove('alvo');
+      const a = moveu ? achar(e) : null;
+      E.ligando = null; raiz.classList.remove('ligando');
+      if (a) ligar(n.id, a);
+      else if (moveu) { const el = document.elementFromPoint(e.clientX, e.clientY), c = el && el.closest('.fx-no'); if (c && c.dataset.id !== n.id) ligar(n.id, c.dataset.id); }
+      desenharSetas();
+    });
+  }
+
+  function trocarCartao(n) {
+    const velho = cartoes.get(n.id), novo = cartao(n);
+    cartoes.set(n.id, novo);
+    if (velho) velho.replaceWith(novo); else camada.append(novo);
+    desenharExec();
+  }
+  function mostrarDica() { dica.hidden = f.nos.length > 1; }
+  function montarTudo() {
+    for (const c of cartoes.values()) c.remove();
+    cartoes.clear();
+    for (const n of f.nos) { const c = cartao(n); cartoes.set(n.id, c); camada.append(c); }
+    mostrarDica();
+    desenharExec();
+  }
+
+  // ----- adicionar nó (menu agrupado com busca) -----
+  function abrirMenu() {
+    const busca = h('input', { type: 'search', class: 'fx-busca', placeholder: 'Buscar nós', spellcheck: 'false' });
+    const lista = h('div', { class: 'fx-menu-lista' });
+    const desenhar = () => {
+      const q = busca.value.trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+      const casa = ([t, i]) => !q || (i.nome + ' ' + i.desc + ' ' + i.grupo).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').includes(q);
+      lista.replaceChildren();
+      for (const g of GRUPOS_NO) {
+        const itens = Object.entries(NOS).filter(([t, i]) => i.grupo === g).filter(casa);
+        if (!itens.length) continue;
+        lista.append(h('div', { class: 'fx-menu-grupo' }, g), ...itens.map(([t, i]) => h('button', { class: 'fx-menu-item fx-t-' + t, title: i.desc, onclick: () => { menu.hidden = true; adicionar(t); } },
+          h('span', { class: 'fx-selo' }, C.icone(i.ic, 14)), h('span', {}, i.nome), t === 'gatilho' ? h('small', { class: 'fraco' }, 'sempre presente') : null)));
+      }
+      if (!lista.children.length) lista.append(h('p', { class: 'fx-nota', style: 'padding:8px 10px' }, 'Nenhum nó com esse nome.'));
+    };
+    busca.addEventListener('input', desenhar);
+    busca.addEventListener('keydown', ev => { if (ev.key === 'Enter') { const b = lista.querySelector('.fx-menu-item'); if (b) b.click(); } if (ev.key === 'Escape') menu.hidden = true; });
+    desenhar();
+    menu.replaceChildren(h('div', { class: 'fx-menu-busca' }, C.icone('busca', 14), busca), lista);
+    menu.hidden = false;
+    setTimeout(() => busca.focus(), 20);
+  }
+  raiz.addEventListener('pointerdown', ev => { if (!menu.hidden && !menu.contains(ev.target) && !btAdd.contains(ev.target)) menu.hidden = true; });
+
+  function adicionar(tipo) {
+    if (tipo === 'gatilho') { const g = no('gatilho'); centrar(g); selecionar({ no: 'gatilho' }); return; }
+    if (f.nos.length >= MAX_NOS) return C.aviso(`No máximo ${MAX_NOS} nós por fluxo.`);
+    const base = (E.sel && E.sel.no && no(E.sel.no)) || (f.nos.length === 1 ? no('gatilho') : null);   // canvas vazio: liga no gatilho
+    let x, y;
+    if (base) { x = base.x + 340; y = base.y; }
+    else { const W = palco.clientWidth - (E.hist ? 330 : 0); x = (W / 2 - E.vista.x) / E.vista.z - LARG_NO / 2; y = (palco.clientHeight / 2 - E.vista.y) / E.vista.z - 90; }
+    x = Math.round(x / 10) * 10; y = Math.round(y / 10) * 10;
+    const alt = m => ((cartoes.get(m.id) || {}).offsetHeight || 160);
+    for (let i = 0; i < 40; i++) {   // não cair em cima de outro nó: desce até achar lugar livre
+      const m = f.nos.find(m => m.x < x + LARG_NO + 30 && x < m.x + LARG_NO + 30 && m.y < y + 170 && y < m.y + alt(m) + 30);
+      if (!m) break;
+      y = Math.round((m.y + alt(m) + 40) / 10) * 10;
+    }
+    let id;
+    do id = 'n' + Math.random().toString(36).slice(2, 7); while (no(id));
+    const n = Object.assign({ id, tipo, x, y }, {
+      texto: { texto: '' }, gota: { gota: f.gota, pedido: '' }, web: { url: 'https://' }, esperar: { minutos: 10 }, condicao: { contem: '' },
+      aprovacao: { texto: 'Pode continuar?' }, avisar: { titulo: f.nome || '' }, arquivo: { arquivo: (f.nome || 'Fluxo') + ' {data}', formato: 'md' },
+    }[tipo] || {});
+    f.nos.push(n);
+    if (base) f.arestas.push({ de: base.id, para: n.id });
+    mudou();
+    const c = cartao(n); cartoes.set(id, c); camada.append(c);
+    mostrarDica(); selecionar({ no: id });
+    requestAnimationFrame(() => visivel(n));
+  }
+  function centrar(n) {
+    const c = cartoes.get(n.id), W = palco.clientWidth - (E.hist ? 330 : 0);
+    E.vista.x = W / 2 - (n.x + LARG_NO / 2) * E.vista.z;
+    E.vista.y = (palco.clientHeight - 64) / 2 - (n.y + ((c && c.offsetHeight) || 140) / 2) * E.vista.z;
+    aplicarVista();
+  }
+  function visivel(n) {
+    const v = E.vista, W = palco.clientWidth - (E.hist ? 330 : 0), H = palco.clientHeight - 64;
+    const x = n.x * v.z + v.x, y = n.y * v.z + v.y;
+    if (x < 10 || y < 10 || x + LARG_NO * v.z > W - 10 || y + 160 * v.z > H) centrar(n);
+  }
+
+  // ----- arrastar o fundo (mover a vista), pinça com dois dedos e rodinha -----
+  const toques = new Map();
+  let G = null;
+  const fotoGesto = () => { G = { v: Object.assign({}, E.vista), p: [...toques.values()].map(q => ({ x: q.x, y: q.y })), moveu: G ? G.moveu : false }; };
+  palco.addEventListener('pointerdown', ev => {
+    if (ev.target.closest('.fx-no, .fx-x-aresta, .fx-seta-hit')) return;
+    if (ev.pointerType === 'mouse' && ev.button !== 0 && ev.button !== 1) return;
+    ev.preventDefault();
+    if (document.activeElement && document.activeElement.blur && raiz.contains(document.activeElement)) document.activeElement.blur();
+    palco.setPointerCapture(ev.pointerId);
+    if (!toques.size) G = null;
+    toques.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    fotoGesto();
+    palco.classList.add('movendo');
+  });
+  palco.addEventListener('pointermove', ev => {
+    const t = toques.get(ev.pointerId);
+    if (!t || !G) return;
+    t.x = ev.clientX; t.y = ev.clientY;
+    const p = [...toques.values()];
+    if (p.length === 1) {
+      const dx = p[0].x - G.p[0].x, dy = p[0].y - G.p[0].y;
+      if (!G.moveu && Math.hypot(dx, dy) < 3) return;
+      G.moveu = true;
+      E.vista = { z: G.v.z, x: G.v.x + dx, y: G.v.y + dy };
+    } else {
+      const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) || 1;
+      const r = palco.getBoundingClientRect(), z = limZ(G.v.z * d(p[0], p[1]) / d(G.p[0], G.p[1]));
+      const m0 = { x: (G.p[0].x + G.p[1].x) / 2 - r.left, y: (G.p[0].y + G.p[1].y) / 2 - r.top }, m1 = { x: (p[0].x + p[1].x) / 2 - r.left, y: (p[0].y + p[1].y) / 2 - r.top };
+      const wx = (m0.x - G.v.x) / G.v.z, wy = (m0.y - G.v.y) / G.v.z;
+      G.moveu = true;
+      E.vista = { z, x: m1.x - wx * z, y: m1.y - wy * z };
+    }
+    aplicarVista();
+  });
+  const soltar = ev => {
+    if (!toques.has(ev.pointerId)) return;
+    toques.delete(ev.pointerId);
+    if (!toques.size) { palco.classList.remove('movendo'); if (G && !G.moveu) selecionar(null); G = null; } else fotoGesto();
+  };
+  palco.addEventListener('pointerup', soltar);
+  palco.addEventListener('pointercancel', soltar);
+  palco.addEventListener('wheel', ev => {
+    const rolavel = ev.target.closest('textarea, .fx-saida.aberta');
+    if (!ev.ctrlKey && !ev.metaKey && rolavel && rolavel.scrollHeight > rolavel.clientHeight + 1) return;   // rolar o texto do nó
+    ev.preventDefault();
+    const k = ev.deltaMode === 1 ? 16 : 1;
+    if (ev.ctrlKey || ev.metaKey) zoomEm(ev.clientX, ev.clientY, E.vista.z * Math.exp(-Math.max(-60, Math.min(60, ev.deltaY * k)) * 0.004));
+    else { E.vista.x -= ev.deltaX * k; E.vista.y -= ev.deltaY * k; aplicarVista(); }
+  }, { passive: false });
+
+  // ----- histórico: execuções deste fluxo e o resultado de cada nó no canvas -----
+  const execAtual = () => (E.exec && E.execs.find(x => x.id === E.exec)) || null;
+  function passosPorNo(x) {
+    const m = {};
+    x.etapas.forEach((p, i) => { m[p.no || 'n' + (i + 1)] = p; });
+    m.gatilho = { estado: 'ok', inicio: x.inicio, fim: x.inicio };
+    return m;
+  }
+  function desenharExec() {
+    const x = execAtual(), m = x ? passosPorNo(x) : {};
+    raiz.classList.toggle('com-exec', !!x);
+    vendo.hidden = !x || E.hist;
+    if (x) vendo.replaceChildren(chip(x.estado), h('span', {}, 'Execução de ' + dataCurta(x.inicio)),
+      h('button', { class: 'fx-ic-bt', title: 'Parar de mostrar esta execução', onclick: () => { E.exec = null; desenharExec(); } }, C.icone('fechar', 13)));
+    for (const [id, c] of cartoes) {
+      const n = no(id), p = m[id];
+      const lugar = c.querySelector('.fx-no-chip'), box = c.querySelector('.fx-no-exec');
+      c.dataset.estado = x ? (p ? p.estado : 'nada') : '';
+      lugar.replaceChildren();
+      box.replaceChildren();
+      if (!x) continue;
+      if (id === 'gatilho') { lugar.append(h('span', { class: 'fx-chip azul' }, '▶ ' + new Date(x.inicio * 1000).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }))); continue; }
+      if (!p) { lugar.append(h('span', { class: 'fx-chip cinza' }, 'não rodou')); continue; }
+      lugar.append(chip(p.estado, EST_PASSO, p.fim ? duracao(p.inicio, p.fim) : ''));
+      if (p.saida) {
+        const s = h('div', { class: 'fx-saida' }, p.saida);
+        const longa = p.saida.length > 140 || p.saida.split('\n').length > 3;
+        box.append(s);
+        if (longa) box.append(h('button', { class: 'fx-ver', onclick: ev => { const ab = s.classList.toggle('aberta'); ev.currentTarget.textContent = ab ? 'ver menos' : 'ver saída completa'; } }, 'ver saída completa'));
+      }
+      if (n && n.tipo === 'aprovacao' && p.estado === 'esperando') {
+        box.append(p.aprovacao
+          ? h('div', { class: 'fx-aprovar' }, h('span', {}, 'Esperando a sua aprovação'),
+            botao('Aprovar', async () => { const r = await op('fluxo_aprovar', { id: p.aprovacao, resposta: 'permitir' }); if (!r.ok) C.aviso('Já tinha sido respondido.'); await lerExecs(); desenharExec(); }, 'principal'),
+            botao('Negar', async () => { const r = await op('fluxo_aprovar', { id: p.aprovacao, resposta: 'negar' }); if (!r.ok) C.aviso('Já tinha sido respondido.'); await lerExecs(); desenharExec(); }, 'perigo'))
+          : h('p', { class: 'fx-nota' }, 'Esperando sua aprovação: responda no cartão do chat.'));
+      }
+    }
+    desenharSetas();
+    desenharHist();
+    desenharBtExec();
+  }
+  function desenharHist() {
+    if (hist.hidden) return;
+    const motivo = x => x.motivo === 'horario' ? 'no horário' : x.motivo === 'manual' ? 'manual' : (x.motivo || '');
+    hist.replaceChildren(
+      h('div', { class: 'fx-hist-cab' }, C.icone('historico', 15), h('b', {}, 'Histórico'), h('span', { class: 'fraco pequeno' }, E.execs.length ? String(E.execs.length) : ''),
+        h('button', { class: 'fx-ic-bt', title: 'Fechar', onclick: () => { E.hist = false; hist.hidden = true; desenharExec(); } }, C.icone('fechar', 14))),
+      !f.id ? h('p', { class: 'fx-nota' }, 'Salve e execute o fluxo para ver as execuções aqui.')
+        : !E.execs.length ? h('p', { class: 'fx-nota' }, 'Nenhuma execução ainda. Clique em “Executar fluxo”.')
+          : h('p', { class: 'fx-nota' }, E.exec ? 'O resultado de cada nó aparece no canvas. Clique de novo para limpar.' : 'Clique numa execução para ver o resultado de cada nó.'),
+      h('div', { class: 'fx-hist-lista' }, ...E.execs.map(x => h('button', { class: 'fx-hist-item' + (x.id === E.exec ? ' sel' : ''), onclick: () => {
+        E.exec = E.exec === x.id ? null : x.id;
+        if (E.exec && palco.clientWidth < 760) { E.hist = false; hist.hidden = true; }   // tela estreita: o painel sai da frente do canvas
+        desenharExec();
+      } },
+        h('div', { class: 'linha-entre' }, chip(x.estado), h('small', { class: 'fraco' }, x.fim ? duracao(x.inicio, x.fim) : duracao(x.inicio))),
+        h('div', { class: 'fx-hist-data' }, dataCurta(x.inicio) + ' · ' + motivo(x)),
+        h('div', { class: 'fx-hist-passos' }, ...x.etapas.map((p, i) => h('i', { class: 'p-' + p.estado, title: nomePasso(p, i, f) + ': ' + ((EST_PASSO[p.estado] || [])[1] || p.estado) })))))));
+  }
+  // enquanto roda, o histórico se atualiza sozinho
+  const vigiar = () => setTimeout(async () => {
+    if (!raiz.isConnected || T.editor !== E) return;
+    const x = execAtual();
+    if (E.rodando || E.esperaNovo || (x && ['rodando', 'esperando'].includes(x.estado))) { await lerExecs(); if (raiz.isConnected) desenharExec(); }
+    vigiar();
+  }, 2000);
+
+  const ajustarNaEntrada = !E.vista;
+  if (!E.vista) E.vista = { x: 40, y: 40, z: 1 };
+  aplicarVista();
+  montarTudo();
+  let tentativas = 0;
+  const iniciar = () => {   // a vista só se ajusta depois que o canvas entra na tela (precisa do tamanho dos cartões)
+    if (!raiz.isConnected || !palco.clientWidth) { if (tentativas++ < 300) requestAnimationFrame(iniciar); return; }
+    if (ajustarNaEntrada) ajustar();
+    vigiar();
+  };
+  requestAnimationFrame(iniciar);
+  return [raiz];
 }
 
 // ---------- E-mail ----------
