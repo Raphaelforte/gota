@@ -27,8 +27,9 @@
   .lado-tit, .lado-sub { display:none; }
   .loja-barra { flex-wrap:wrap; }
   .bib-grade { grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); }
-  .bib-topo { align-items:flex-start; }
-  .bib-abas { flex-wrap:wrap; }
+  .bib-topo { flex-wrap:wrap; }
+  .bib-topo .troca-vista { margin-left:auto; }
+  .bib-topo .bib-abas { flex-wrap:wrap; order:2; flex:1 1 100%; }
   .bib-abas .aba-sub { flex-shrink:0; }
 }
 
