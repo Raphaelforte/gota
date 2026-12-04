@@ -70,6 +70,7 @@ public class CofreActivity extends Activity {
     private JSONObject estado = new JSONObject();
     private JSONArray itens = new JSONArray(), gotas = new JSONArray(), servidores = new JSONArray(), servsConta = new JSONArray();
     private String euNome = "";
+    private boolean temPinLista = false;   // o cofre que listou os itens tem PIN (itens compartilhados só vão para cofres com PIN)
     private long confirmadoAte = 0;   // depois da digital, 60 s sem perguntar de novo
     private final Handler h = new Handler(Looper.getMainLooper());
     private int geracao = 0;
@@ -137,6 +138,9 @@ public class CofreActivity extends Activity {
         }).start();
     }
 
+    /** Plural de verdade: qtd(1, "item", "itens") = "1 item"; qtd(3, ...) = "3 itens". */
+    static String qtd(int n, String um, String varios) { return n == 1 ? "1 " + um : n + " " + varios; }
+
     private static JSONObject a(Object... kv) {
         JSONObject o = new JSONObject();
         try { for (int i = 0; i + 1 < kv.length; i += 2) o.put((String) kv[i], kv[i + 1]); } catch (Exception ignored) {}
@@ -201,6 +205,7 @@ public class CofreActivity extends Activity {
                     gotas = l.optJSONArray("gotas") == null ? new JSONArray() : l.optJSONArray("gotas");
                     servsConta = l.optJSONArray("servidores") == null ? new JSONArray() : l.optJSONArray("servidores");
                     euNome = l.optString("eu_nome");
+                    temPinLista = l.optBoolean("tem_pin");
                     mostrar("", false);
                     desenharSeletor();
                     desenhar();
@@ -232,11 +237,15 @@ public class CofreActivity extends Activity {
 
     private void desenhar() {
         corpo.removeAllViews();
+        JSONObject pedidoModo = estado.optJSONObject("modo_pedido");
+        if (pedidoModo != null) corpo.addView(cartaoModoPedido(pedidoModo), Ui.margem(-1, dp(8)));
         if (!estado.optString("erro_central").isEmpty()) {
             corpo.addView(Ui.texto(this, "Cofre central fora do ar", 18, true, Ui.TEXTO), Ui.margem(-1, dp(14)));
             corpo.addView(Ui.texto(this, estado.optString("erro_central"), 14, false, Ui.TEXTO_2), Ui.margem(-1, dp(6)));
-            if (estado.optInt("aqui_esperando") > 0)
-                corpo.addView(Ui.texto(this, estado.optInt("aqui_esperando") + " item(ns) deste servidor esperando para ir ao cofre central.", 13, false, Ui.LARANJA), Ui.margem(-1, dp(6)));
+            int esp = estado.optInt("aqui_esperando");
+            if (esp > 0)
+                corpo.addView(Ui.texto(this, qtd(esp, "item deste servidor esperando", "itens deste servidor esperando") + " para ir ao cofre central.", 13, false, Ui.LARANJA), Ui.margem(-1, dp(6)));
+            if (estado.optInt("aqui_locais") > 0) corpo.addView(textoLocais(), Ui.margem(-1, dp(6)));
             corpo.addView(Ui.botaoLinha(this, "Tentar de novo", true, this::carregar), Ui.margem(-1, dp(12)));
             corpo.addView(Ui.botaoLinha(this, "Onde fica o cofre", false, this::ondeFicaCofre), Ui.margem(-1, dp(6)));
             return;
@@ -245,6 +254,11 @@ public class CofreActivity extends Activity {
         if (central()) corpo.addView(Ui.texto(this, estado.optJSONObject("central").optBoolean("sou_casa")
                 ? "Este servidor é o cofre central: as gotas dos outros servidores pedem para cá a cada uso (nada fica guardado lá)."
                 : "Cofre central no " + casaNome() + ": os itens ficam só lá; este servidor pede cada uso pela rede trancada.", 12.5f, false, 0xFFC4B5FD), Ui.margem(-1, dp(8)));
+        if (central()) {
+            int esp = estado.optInt("aqui_esperando");
+            if (esp > 0) corpo.addView(Ui.texto(this, qtd(esp, "item esperando", "itens esperando") + " neste servidor: vão para o cofre central assim que ele estiver online.", 12.5f, false, Ui.LARANJA), Ui.margem(-1, dp(6)));
+            if (estado.optInt("aqui_locais") > 0) corpo.addView(textoLocais(), Ui.margem(-1, dp(6)));
+        }
         JSONArray ped = estado.optJSONArray("pedidos");
         for (int i = 0; ped != null && i < ped.length(); i++) corpo.addView(cartaoPedido(ped.optJSONObject(i)), Ui.margem(-1, dp(8)));
         EditText[] e = new EditText[1];
@@ -290,6 +304,13 @@ public class CofreActivity extends Activity {
         preencher.run();
         TextView rodape = Ui.texto(this, "As gotas usam {{cofre:nome}} nos comandos: a Gota troca pelo valor na hora e esconde o valor nas respostas.", 12, false, Ui.TEXTO_3);
         corpo.addView(rodape, Ui.margem(-1, dp(12)));
+    }
+
+    /** Itens "só neste servidor" que ficaram aqui no modo cofre central (nunca saem; a janela do PC mostra a mesma conta). */
+    private TextView textoLocais() {
+        int n = estado.optInt("aqui_locais");
+        return Ui.texto(this, qtd(n, "item ficou só neste servidor", "itens ficaram só neste servidor") + ". Itens marcados \"só neste servidor\" nunca saem daqui. "
+                + (n == 1 ? "Ele volta" : "Eles voltam") + " a aparecer quando o cofre voltar a ser \"cada servidor tem o seu\".", 12.5f, false, Ui.TEXTO_2);
     }
 
     private int indice(String t) { for (int i = 0; i < ORDEM.length; i++) if (ORDEM[i].equals(t)) return i; return 0; }
@@ -450,6 +471,28 @@ public class CofreActivity extends Activity {
         });
     }
 
+    /** Pede o PIN do cofre (campo escondido). Usado quando o servidor responde que a ação precisa do PIN. */
+    private void pedirPin(String titulo, String texto, ComPin ok) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setPadding(dp(20), dp(8), dp(20), 0);
+        if (texto != null && !texto.isEmpty()) l.addView(Ui.texto(this, texto, 13, false, Ui.TEXTO_2), Ui.margem(-1, dp(4)));
+        EditText pin = Ui.campo(this, "PIN do cofre", "");
+        pin.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        l.addView(pin, Ui.margem(-1, dp(8)));
+        dialogo().setTitle(titulo).setView(l).setPositiveButton("Confirmar", (d, w) -> {
+            if (pin.getText().length() == 0) { mostrar("Digite o PIN do cofre.", true); return; }
+            ok.usar(pin.getText().toString());
+        }).setNegativeButton("Cancelar", null).show();
+    }
+
+    /** Código 2FA do momento: vale tanto quanto a senha, então pede o PIN do cofre (ou a digital, sem PIN). */
+    private void codigo2fa(JSONObject it) {
+        confirmar("Código 2FA de " + it.optString("titulo"), pin ->
+                fazer(a("acao", "totp", "id", it.optString("id"), "pin", pin), 20_000, r ->
+                        copiar(r.optString("codigo"), "Código " + r.optString("codigo") + " (vale mais " + r.optInt("resta") + " s)")));
+    }
+
     private interface ComSegredos { void usar(JSONObject segredos); }
 
     private void revelar(JSONObject it, String motivo, ComSegredos ok) {
@@ -508,9 +551,7 @@ public class CofreActivity extends Activity {
         if (temSegredo(it)) bts.addView(Ui.botaoLinha(this, it.optString("tipo").equals("login") ? "Copiar senha" : "Copiar valor", true, () -> copiarPrincipal(it)));
         if (it.optString("tipo").equals("login") && c != null && !c.optString("usuario").isEmpty())
             bts.addView(Ui.botaoLinha(this, "Copiar usuário", false, () -> copiar(c.optString("usuario"), "Usuário")), Ui.margem(-1, dp(6)));
-        if (tem(it, "totp")) bts.addView(Ui.botaoLinha(this, "Código 2FA agora", false, () -> fazer(a("acao", "totp", "id", it.optString("id")), 20_000, r -> {
-            copiar(r.optString("codigo"), "Código " + r.optString("codigo"));
-        })), Ui.margem(-1, dp(6)));
+        if (tem(it, "totp")) bts.addView(Ui.botaoLinha(this, "Código 2FA agora", false, () -> codigo2fa(it)), Ui.margem(-1, dp(6)));
         if (temSegredo(it)) bts.addView(Ui.botaoLinha(this, "Mostrar valores", false, () -> revelar(it, "ver", s -> {
             segs.removeAllViews();
             for (java.util.Iterator<String> k = s.keys(); k.hasNext(); ) {
@@ -611,7 +652,7 @@ public class CofreActivity extends Activity {
             for (int i = 0; i < servsConta.length(); i++) {
                 JSONObject sv = servsConta.optJSONObject(i);
                 CheckBox cb = new CheckBox(this);
-                cb.setText(sv.optString("nome") + (sv.optBoolean("este") ? " (este)" : sv.optBoolean("online") ? "" : " · desligado"));
+                cb.setText(sv.optString("nome") + (sv.optBoolean("este") ? " (este)" : sv.optBoolean("online") ? "" : " · desligado") + (sv.optBoolean("sem_pin") ? " · sem PIN" : ""));
                 cb.setTextColor(Ui.TEXTO);
                 cb.setTag(sv.optString("id"));
                 cb.setChecked(sv.optBoolean("este") || servSel.contains(sv.optString("id")));
@@ -621,11 +662,25 @@ public class CofreActivity extends Activity {
             }
             l.addView(ls);
         }
+        TextView avisoPin = Ui.texto(this, "", 12.5f, false, Ui.LARANJA);
+        Runnable conferirPin = () -> {   // este cofre tem PIN: o item só vai para servidores com PIN
+            List<String> sem = new ArrayList<>();
+            for (int i = 0; i < servsConta.length(); i++) {
+                JSONObject sv = servsConta.optJSONObject(i);
+                if (!sv.optBoolean("sem_pin") || sv.optBoolean("este")) continue;
+                if (onde[0].equals("todos") || (onde[0].equals("escolhidos") && servSel.contains(sv.optString("id")))) sem.add(sv.optString("nome"));
+            }
+            avisoPin.setText(temPinLista && !sem.isEmpty() ? String.join(", ", sem) + (sem.size() == 1 ? " não tem" : " não têm") + " PIN no cofre: o item só vai para lá depois que "
+                    + (sem.size() == 1 ? "ele tiver" : "eles tiverem") + " um PIN." : "");
+            avisoPin.setVisibility(avisoPin.getText().length() == 0 ? View.GONE : View.VISIBLE);
+        };
+        if (!cen && naConta) l.addView(avisoPin, Ui.margem(-1, dp(4)));
         desenharOnde[0] = () -> {
             pilsOnde.removeAllViews();
             String[][] os = {{"local", "Só neste servidor"}, {"todos", "Todos os meus aparelhos"}, {"escolhidos", "Servidores escolhidos"}};
             for (String[] o : os) pilsOnde.addView(pilula(o[1], o[0].equals(onde[0]), () -> { onde[0] = o[0]; desenharOnde[0].run(); }), margemDir());
             ls.setVisibility(onde[0].equals("escolhidos") ? View.VISIBLE : View.GONE);
+            conferirPin.run();
         };
         desenharOnde[0].run();
         // ----- quem pode usar -----
@@ -658,7 +713,7 @@ public class CofreActivity extends Activity {
             if (!onde[0].equals("escolhidos")) { onde[0] = "escolhidos"; desenharOnde[0].run(); }
             avisoOnde.setText("Para essas gotas usarem, o item passa a ficar também em " + String.join(", ", new java.util.LinkedHashSet<>(nomes)) + ".");
         };
-        for (CheckBox cs : marcasS) cs.setOnCheckedChangeListener((b, v) -> { if (v) servSel.add((String) cs.getTag()); else servSel.remove(cs.getTag()); });
+        for (CheckBox cs : marcasS) cs.setOnCheckedChangeListener((b, v) -> { if (v) servSel.add((String) cs.getTag()); else servSel.remove(cs.getTag()); conferirPin.run(); });
         for (int i = 0; i < gotas.length(); i++) {
             JSONObject g = gotas.optJSONObject(i);
             CheckBox cb = new CheckBox(this);
@@ -849,7 +904,13 @@ public class CofreActivity extends Activity {
         dialogo().setTitle("PIN do cofre").setView(l).setPositiveButton("Salvar", (d, w) -> {
             if (!novo.getText().toString().equals(rep.getText().toString())) { mostrar("Os PINs não batem.", true); return; }
             fazer(a("acao", "pin", "atual", atual.getText().toString(), "novo", novo.getText().toString()), 60_000,
-                    r -> { mostrar(novo.getText().length() > 0 ? "PIN ligado." : "PIN removido.", false); carregar(); });
+                    r -> {
+                        int saiu = r.optInt("saiu");
+                        mostrar((novo.getText().length() > 0 ? (tem ? "PIN trocado." : "PIN ligado.") : "PIN removido.")
+                                + (saiu > 0 ? " " + qtd(saiu, "item compartilhado por um servidor com PIN saiu", "itens compartilhados por servidores com PIN saíram")
+                                + " daqui (" + (saiu == 1 ? "continua" : "continuam") + " lá)." : ""), false);
+                        carregar();
+                    });
         }).setNegativeButton("Cancelar", null).show();
     }
 
@@ -873,19 +934,61 @@ public class CofreActivity extends Activity {
                 .setSingleChoiceItems(nomes.toArray(new String[0]), marcado, (d, w) -> esc[0] = w)
                 .setPositiveButton("Aplicar", (d, w) -> {
                     boolean cen = esc[0] > 0;
-                    try {
-                        new Thread(() -> {
-                            try {
-                                JSONObject r = Cerebro.chamar(this, "/servidores/op", new JSONObject().put("servidor", "local").put("op", "cofre")
-                                        .put("args", a("acao", "modo", "modo", cen ? "central" : "cada", "casa", ids.get(esc[0]))), 90_000, null);
-                                if (!r.optString("erro").isEmpty()) { mostrar(r.optString("erro"), true); return; }
-                                mostrar(cen ? "Pronto: cofre central no " + r.optJSONObject("central").optString("casa_nome") + ". Os itens dos outros servidores vão para lá." : "Pronto: cada servidor tem o seu.", false);
-                                h.postDelayed(this::carregar, 900);
-                            } catch (Exception e) { mostrar(e.getMessage(), true); }
-                        }).start();
-                    } catch (Exception e) { mostrar(e.getMessage(), true); }
+                    mudarModo(a("acao", "modo", "modo", cen ? "central" : "cada", "casa", ids.get(esc[0])));
                 })
                 .setNegativeButton("Cancelar", null).show();
+    }
+
+    /** Pede ao cérebro deste aparelho para mudar onde fica o cofre. Com PIN aqui, o servidor responde precisa_pin:
+     *  pergunta o PIN e manda de novo com confirmar (nada sai daqui sem isso). */
+    private void mudarModo(JSONObject args) {
+        boolean cen = "central".equals(args.optString("modo"));
+        new Thread(() -> {
+            try {
+                JSONObject r = Cerebro.chamar(this, "/servidores/op", new JSONObject().put("servidor", "local").put("op", "cofre").put("args", args), 90_000, null);
+                if (!r.optString("erro").isEmpty()) { mostrar(r.optString("erro"), true); return; }
+                if (r.optBoolean("precisa_pin")) {
+                    runOnUiThread(() -> pedirPin("Confirmar com o PIN", r.optString("texto"), pin -> {
+                        try { mudarModo(new JSONObject(args.toString()).put("pin", pin).put("confirmar", true)); } catch (Exception e) { mostrar(e.getMessage(), true); }
+                    }));
+                    return;
+                }
+                JSONObject c = r.optJSONObject("central");
+                JSONArray er = r.optJSONArray("erros");
+                mostrar("Pronto: " + (cen ? "cofre central no " + (c == null ? "?" : c.optString("casa_nome", "?")) : "cada servidor tem o seu")
+                        + (er != null && er.length() > 0 ? ". Falta: " + er.join("; ").replace("\"", "") + "." : "."), false);
+                h.postDelayed(this::carregar, 900);
+            } catch (Exception e) { mostrar(e.getMessage(), true); }
+        }).start();
+    }
+
+    /** Outro servidor da conta pediu para ser o cofre central. Este tem PIN: só muda com o PIN daqui e a confirmação (como no PC). */
+    private View cartaoModoPedido(JSONObject p) {
+        String casa = p.optString("casa_nome", "outro servidor");
+        LinearLayout c = new LinearLayout(this);
+        c.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable g = Ui.fundo(this, Ui.PAINEL, 10);
+        g.setStroke(Math.max(1, dp(1)), 0x59FB923C);
+        c.setBackground(g);
+        c.setPadding(dp(14), dp(12), dp(14), dp(12));
+        c.addView(Ui.texto(this, (p.optString("de_nome").isEmpty() ? "Outro servidor" : p.optString("de_nome")) + " quer usar um cofre central no " + casa, 14.5f, true, Ui.TEXTO));
+        c.addView(Ui.texto(this, "O cofre deste servidor tem PIN, então nada sai daqui sem a sua confirmação. O cofre central também precisa ter PIN.", 13, false, Ui.TEXTO_2), Ui.margem(-1, dp(4)));
+        LinearLayout bts = new LinearLayout(this);
+        bts.addView(Ui.botao(this, "Confirmar com o PIN", true, () -> pedirPin("Levar o cofre para o " + casa,
+                "Digite o PIN do cofre deste servidor para confirmar. Os itens compartilhados daqui vão para o cofre central; os itens \"só neste servidor\" ficam aqui.",
+                pin -> fazer(a("acao", "modo_confirmar", "aceitar", true, "pin", pin), 60_000, r -> {
+                    mostrar(r.optBoolean("mudou") ? "Pronto: cofre central no " + casa + "." : "Essa mudança já foi substituída por outra mais nova.", false);
+                    carregar();
+                }))));
+        TextView rec = Ui.botao(this, "Recusar", false, () -> fazer(a("acao", "modo_confirmar", "aceitar", false), 30_000, r -> {
+            mostrar("Recusado: este servidor continua com o cofre dele.", false);
+            carregar();
+        }));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.leftMargin = dp(8);
+        bts.addView(rec, lp);
+        c.addView(bts, Ui.margem(-1, dp(10)));
+        return c;
     }
 
     private void sincronizar() {
@@ -938,6 +1041,9 @@ public class CofreActivity extends Activity {
             case "exportar": return "exportou";
             case "destrancar": return "destrancou";
             case "sincronizar": return "sincronizou";
+            case "pin": return "mudou o PIN";
+            case "pin_errado": return "errou o PIN";
+            case "modo": return "mudou onde fica o cofre";
             default: return a;
         }
     }
