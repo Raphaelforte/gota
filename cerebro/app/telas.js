@@ -1637,7 +1637,11 @@ async function telaCrm() {
 
 /** CSV com ";" e vírgula decimal (abre direto no Excel em português e no Google Planilhas). */
 function csvDe(cols, linhas) {
-  const cel = v => { const t = typeof v === 'number' ? numBr(v) : String(v == null ? '' : v); return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  const cel = v => {
+    let t = typeof v === 'number' ? numBr(v) : String(v == null ? '' : v);
+    if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(t)) t = "'" + t;   // o Excel não roda como fórmula um nome como =HYPERLINK(…)
+    return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+  };
   return [cols.map(c => cel(c.n)).join(';'), ...linhas.map(x => cols.map(c => cel(c.v(x))).join(';'))].join('\r\n') + '\r\n';
 }
 function baixarCsv(csv, nome) {
@@ -1716,6 +1720,12 @@ function partesCsv(texto, max) {
   return out.length ? out : [texto];
 }
 
+/** Texto do arquivo CSV: UTF-8 quando for, senão Windows-1252 (o Excel e sistemas antigos gravam assim; "José" não vira "Jos�"). */
+async function textoCsv(f) {
+  const b = await f.arrayBuffer();
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return new TextDecoder('windows-1252').decode(b); }
+}
+
 function importarCsv() {
   const arq = h('input', { type: 'file', accept: '.csv,text/csv' });
   const origem = h('select', {}, ...[['mercadopago', 'Mercado Pago'], ['hotmart', 'Hotmart'], ['csv', 'Planilha (CSV)']].map(([k, n]) => h('option', { value: k }, n)));
@@ -1725,20 +1735,22 @@ function importarCsv() {
     botao('Importar', async () => {
       const f = arq.files[0]; if (!f) throw new Error('Escolha o arquivo.');
       // arquivo grande vai em partes pequenas (cada uma com o cabeçalho): cabe na mensagem da rede e dá para mostrar o progresso
-      const texto = await f.text();
+      const texto = await textoCsv(f);
       const partes = partesCsv(texto, 40000);
       const total = partes.reduce((s, p) => s + Math.max(0, p.split('\n').filter(l => l.trim()).length - 1), 0);
-      let importados = 0, repetidos = 0, feitas = 0;
+      let importados = 0, repetidos = 0, invalidas = 0, feitas = 0;
       prog.hidden = false;
       for (const p of partes) {
         prog.textContent = `Importando… ${feitas.toLocaleString('pt-BR')}/${total.toLocaleString('pt-BR')}`;
         const r = await op('crm_importar', { csv: p, origem: origem.value });
-        importados += r.importados || 0; repetidos += r.repetidos || 0;
+        importados += r.importados || 0; repetidos += r.repetidos || 0; invalidas += r.invalidas || 0;
         feitas += Math.max(0, p.split('\n').filter(l => l.trim()).length - 1);
       }
       fechar();
-      C.aviso((importados === 1 ? '1 pagamento importado.' : `${importados.toLocaleString('pt-BR')} pagamentos importados.`) +
-        (repetidos ? (repetidos === 1 ? ' 1 já estava no CRM e foi pulado.' : ` ${repetidos.toLocaleString('pt-BR')} já estavam no CRM e foram pulados.`) : ''));
+      const n = x => x.toLocaleString('pt-BR');
+      C.aviso((importados === 1 ? '1 pagamento importado.' : `${n(importados)} pagamentos importados.`) +
+        (repetidos ? (repetidos === 1 ? ' 1 já estava no CRM e foi pulado.' : ` ${n(repetidos)} já estavam no CRM e foram pulados.`) : '') +
+        (invalidas ? (invalidas === 1 ? ' 1 linha ficou de fora (valor ilegível ou aspas sem fechar).' : ` ${n(invalidas)} linhas ficaram de fora (valor ilegível ou aspas sem fechar).`) : ''));
       T.crmAba = 'pagamentos'; C.recarregar();
     }, 'principal')]);
 }
