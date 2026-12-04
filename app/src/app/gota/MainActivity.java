@@ -98,7 +98,9 @@ public class MainActivity extends Activity {
         boolean nav = casca && !tec;
         navBox.setVisibility(nav ? View.VISIBLE : View.GONE);
         navBox.setPadding(barras.left, 0, barras.right, barras.bottom);
-        raiz.setPadding(nav ? 0 : barras.left, barras.top, nav ? 0 : barras.right, tec ? teclado.bottom : nav ? 0 : barras.bottom);
+        raiz.setPadding(0, barras.top, 0, tec ? teclado.bottom : nav ? 0 : barras.bottom);
+        cabBox.setPadding(barras.left, 0, barras.right, 0);   // barra do sistema de lado (paisagem): nada embaixo dela
+        rolagem.setPadding(barras.left, 0, barras.right, 0);
     }
 
     /** Liga/desliga a casca (cabeçalho fixo + barra de baixo). Sem ela, a tela é só a lista rolável (cadastro). */
@@ -152,6 +154,9 @@ public class MainActivity extends Activity {
             getIntent().removeExtra("ir");
             getIntent().removeExtra("sub");
             editando = false;
+        } else if (painel != null && casca && !editando) {   // voltando para Tarefas/Explorar: mantém o tópico aberto e a rolagem
+            painel.retomar();
+            return;
         }
         if (!editando) montar();
     }
@@ -314,7 +319,8 @@ public class MainActivity extends Activity {
                 cabBox.addView(Ui.cabecalho(this, "Conversas", null, Ui.botaoIcone(this, Icone.MAIS, "Nova gota", () -> editar(null))));
                 abaGotas(lista, b);
         }
-        carregarDados(b.cartoes, b.ctas, b.provs, b.usoTxt, b.pils, b.semanal);
+        // gotas, provedores e contas: a lista e as páginas dos Ajustes (e o editor, que abre de lá) usam
+        if (tab.equals("conversas") || tab.equals("ajustes")) carregarDados(b.cartoes, b.ctas, b.provs, b.usoTxt, b.pils, b.semanal);
     }
 
     /** Seletor de servidor do cabeçalho: trocar redesenha a tela no servidor novo. */
@@ -1033,7 +1039,7 @@ public class MainActivity extends Activity {
                 Cerebro.prefs(this).edit().putBoolean("ligado", false).apply();
             }
         }));
-        if (FloatService.rodando && getDisplay() != null && getDisplay().getDisplayId() != 0)   // tela externa (DeX, monitor)
+        if (FloatService.rodando)   // gotinhas em outra tela (DeX, monitor): traz para esta
             l.add(linhaAcao("Trazer as gotas para esta tela", "trazer", false, this::ligar));
         l.add(Ui.linha(this, null, "Ajustes do dock", "Lado, altura, tamanho, ocultar e quais gotas aparecem",
                 Ui.icone(this, Icone.SETA, Ui.TEXTO_3, 16), () -> startActivity(new Intent(this, DockActivity.class))));
@@ -1566,6 +1572,7 @@ public class MainActivity extends Activity {
         if (painel != null) { painel.parar(); painel = null; }
         lista.removeAllViews();
         modoCasca(true);   // cabeçalho com ‹ e sem a barra de baixo (volta para onde estava)
+        cabBox.removeAllViews();
         navBox.removeAllViews();
         navBox.setVisibility(View.GONE);
         cabBox.addView(Ui.cabecalho(this, nova ? "Nova gota" : "Editar " + original.nome, this::montar));

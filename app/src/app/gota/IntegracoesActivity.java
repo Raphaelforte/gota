@@ -29,6 +29,10 @@ public class IntegracoesActivity extends Activity {
     @Override
     public void onConfigurationChanged(android.content.res.Configuration c) {
         super.onConfigurationChanged(c);
+        // girou a tela: a largura da lista acompanha (Ui.tela calcula uma vez)
+        android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) lista.getLayoutParams();
+        lp.width = Math.min(dp(c.screenWidthDp >= 840 ? 1100 : 600), Math.round(c.screenWidthDp * getResources().getDisplayMetrics().density));
+        lista.setLayoutParams(lp);
         painel.remontar();
     }
 

@@ -96,5 +96,18 @@ igual(r['lembrete']['repetir'], 'nao', 'op lembrete_criar')
 igual(r['lembrete']['id'] in {x['id'] for x in S._SERVIR_EXTRA['lembretes']({}, {})['lembretes']}, True, 'op lembretes')
 igual(S._SERVIR_EXTRA['lembrete_apagar']({'id': r['lembrete']['id']}, {})['ok'], True, 'op lembrete_apagar')
 
+# ----- limite: lembretes não empurram fluxos comuns para fora -----
+S.gravar_json(S.FLUXOS, [])
+for i in range(5):
+    S._extra_fluxo_salvar({'fluxo': {'nome': f'F{i}', 'etapas': [{'tipo': 'texto', 'texto': 'x'}]}}, {})
+for i in range(150):
+    S.criar_lembrete({'texto': f'L{i}', 'quando': iso(amanha9), 'repetir': 'diario'})
+igual(len([f for f in S._fluxos() if not f.get('simples')]), 5, 'fluxos comuns ficam')
+igual(len(S.lembretes()), 150, 'lembretes até 200')
+# fuso do aparelho: 09:00 em UTC-3 pedido a um servidor = 12:00 UTC
+l = S.criar_lembrete({'texto': 'fuso', 'quando': iso(amanha9), 'repetir': 'nao', 'fuso': -180})
+from datetime import timezone
+igual(l['quando'], amanha9.replace(tzinfo=timezone(timedelta(minutes=-180))).timestamp(), 'fuso convertido')
+
 print('ok' if not falhas else f'{falhas} falha(s)')
 sys.exit(1 if falhas else 0)

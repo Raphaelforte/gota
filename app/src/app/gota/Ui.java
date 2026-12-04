@@ -614,7 +614,12 @@ final class Ui {
             if (!id.equals(servidorEscolhido(a))) { escolherServidor(a, id); desenhar[0].run(); mudou.accept(id); }
         }));
         b.setTag(desenhar[0]);   // quem hospeda pode redesenhar depois de atualizar a lista: ((Runnable) v.getTag()).run()
-        atualizarServidores(a, desenhar[0]);
+        String antes = servidorEscolhido(a);
+        atualizarServidores(a, () -> {
+            desenhar[0].run();
+            // o servidor escolhido saiu da lista (offline, removido): a tela segue o seletor, que voltou para este celular
+            if (!servidorEscolhido(a).equals(antes)) mudou.accept(servidorEscolhido(a));
+        });
         return b;
     }
 

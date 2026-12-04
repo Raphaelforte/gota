@@ -89,6 +89,15 @@ final class PainelMais {
         h.removeCallbacksAndMessages(null);
     }
 
+    /** Voltando para a tela (depois de outra tela ou do celular bloqueado): recarrega sem perder o tópico aberto. */
+    void retomar() {
+        parado = false;
+        if (topicoAberto != null) abrirTopico(topicoAberto, false);
+        else { geracao++; carregarSemPiscar = true; carregarAba(); }
+    }
+
+    private boolean carregarSemPiscar = false;
+
     private boolean morto() { return parado || act.isFinishing(); }
 
     private int dp(float v) { return Math.round(v * act.getResources().getDisplayMetrics().density); }
@@ -325,7 +334,8 @@ final class PainelMais {
     private void carregarAba() {
         geracao++;
         h.removeCallbacks(atualizarTopico);
-        carregando();
+        if (carregarSemPiscar && corpo.getChildCount() > 0) carregarSemPiscar = false;   // fica o que já está na tela até chegar o novo
+        else carregando();
         switch (aba) {
             case "fluxos": buscar("fluxos", null, 75_000, this::desenharFluxos); break;
             case "lembretes": buscar("lembretes", null, 75_000, this::desenharLembretes); break;
@@ -814,8 +824,11 @@ final class PainelMais {
                 .setPositiveButton("Fechar", null)
                 .setNeutralButton("Abrir no editor", (d, w) -> abrirEditor())
                 .setNegativeButton("Apagar", (d, w) -> dialogo().setTitle("Apagar \"" + curto(o.optString("texto"), 40) + "\"?")
-                        .setPositiveButton("Apagar", (d2, w2) -> fazer(null, "Lembrete apagado.", () ->
-                                op("lembrete_apagar", new JSONObject().put("id", id), 75_000), null))
+                        .setPositiveButton("Apagar", (d2, w2) -> fazer(null, null, () ->
+                                op("lembrete_apagar", new JSONObject().put("id", id), 75_000), res -> {
+                            mostrarAviso(res.optBoolean("ok") ? "Lembrete apagado." : "Esse lembrete já não existia (talvez já tenha sido apagado ou já tocou).", !res.optBoolean("ok"));
+                            carregarAba();
+                        }))
                         .setNegativeButton("Cancelar", null).show())
                 .show();
     }
@@ -877,7 +890,8 @@ final class PainelMais {
             String gid = gs.get(Math.max(0, sp.getSelectedItemPosition()))[0];
             dl.dismiss();
             fazer("Criando…", null, () -> op("lembrete_criar", new JSONObject().put("texto", t).put("tarefa", tf)
-                    .put("quando", iso).put("repetir", repetir[0]).put("gota", gid), 75_000), res -> {
+                    .put("quando", iso).put("repetir", repetir[0]).put("gota", gid)
+                    .put("fuso", java.util.TimeZone.getDefault().getOffset(quando.getTimeInMillis()) / 60000), 75_000), res -> {
                 JSONObject lb = res.optJSONObject("lembrete");
                 mostrarAviso("✓ " + (tf.isEmpty() ? "Lembrete" : "Rotina") + " criado" + (tf.isEmpty() ? "" : "a")
                         + (lb != null && !lb.optString("descricao").isEmpty() ? ": " + lb.optString("descricao") : "."), false);

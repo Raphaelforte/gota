@@ -2012,12 +2012,21 @@ def _fluxo_de_lembrete(l, lid=None):
     return f
 
 
+def _limitar_fluxos(l):
+    """Fluxos comuns: os 100 mais novos; lembretes (fluxos simples) contam à parte, até 200 (como o lembretes.json antigo).
+    Um não empurra o outro para fora."""
+    comuns = [x for x in l if not x.get('simples')][-100:]
+    simples = [x for x in l if x.get('simples')][-200:]
+    manter = {id(x) for x in comuns + simples}
+    return [x for x in l if id(x) in manter]
+
+
 def _gravar_fluxo_simples(f):
     """Grava direto (sem o "incompleto fica desligado" do editor: um lembrete marcado continua marcado)."""
     with _trava_telas:
         l = [x for x in _fluxos() if x['id'] != f['id']]
         l.append(f)
-        gravar_json(FLUXOS, l[-100:])
+        gravar_json(FLUXOS, _limitar_fluxos(l))
 
 
 def migrar_lembretes():
@@ -2033,7 +2042,9 @@ def migrar_lembretes():
                 if not l.get('id') or l['id'] in ids:
                     continue
                 g = _gatilho_de_repetir(float(l['quando']), l.get('repetir', 'nao'), l.get('dia'))
-                _gravar_fluxo_simples(_fluxo_de_lembrete(dict(l, gatilho=g), l['id']))
+                f = _fluxo_de_lembrete(dict(l, gatilho=g), l['id'])
+                f['ultimo'] = 0   # um lembrete que já venceu (até 6 h) ainda dispara, como no agendador antigo
+                _gravar_fluxo_simples(f)
                 n += 1
             except Exception as ex:
                 log(f'migrar lembrete {l.get("id")}: {ex}')
@@ -2070,7 +2081,11 @@ def criar_lembrete(d):
     if not texto and not tarefa:
         raise RuntimeError('Lembrete sem texto.')
     try:
-        ts = datetime.fromisoformat(str(d.get('quando') or '').strip()).timestamp()
+        dt = datetime.fromisoformat(str(d.get('quando') or '').strip())
+        if dt.tzinfo is None and str(d.get('fuso', '')).lstrip('-').isdigit():   # hora do aparelho que pediu (outro fuso)
+            from datetime import timezone, timedelta
+            dt = dt.replace(tzinfo=timezone(timedelta(minutes=int(d['fuso']))))
+        ts = dt.timestamp()
     except Exception:
         raise RuntimeError('Não entendi a data do lembrete.')
     dia = datetime.fromtimestamp(ts).day
@@ -4252,7 +4267,7 @@ def _extra_fluxo_salvar(a, m):
             l[l.index(atual)] = novo
         else:
             l.append(novo)
-        gravar_json(FLUXOS, l[-100:])
+        gravar_json(FLUXOS, _limitar_fluxos(l))
     log(f'fluxo salvo: {novo["id"]} {novo["nome"]}')
     # falta: só quando a pessoa pediu Ligado e o fluxo ficou desligado por estar incompleto (a tela avisa e marca o campo)
     return {'fluxo': novo, 'falta': falta}
