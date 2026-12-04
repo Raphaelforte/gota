@@ -2501,6 +2501,13 @@ export function cartaoPedido(p, depois, servidor) {
       botao('Recusar', async () => { await fazer({ id: p.id, recusar: true }); depois && depois(); }, 'link')));
 }
 
+/** Texto de um arquivo: UTF-8 (com ou sem BOM), UTF-16 com BOM ou, se não for UTF-8, Windows-1252 (CSV do Excel no Windows). */
+function textoDoArquivo(buf) {
+  const b = new Uint8Array(buf);
+  if ((b[0] === 0xff && b[1] === 0xfe) || (b[0] === 0xfe && b[1] === 0xff)) return new TextDecoder(b[0] === 0xff ? 'utf-16le' : 'utf-16be').decode(b);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return new TextDecoder('windows-1252').decode(b); }
+}
+
 function ajustesCofre(corpo, e) {
   const linha = (t, d, ctl) => h('div', { class: 'opcao-linha' }, h('div', { class: 'opcao-txt' }, h('b', {}, t), d ? h('small', {}, d) : null), ctl);
   const alt = (v, fn) => { const i = h('input', { type: 'checkbox', class: 'alternador', checked: !!v }); i.addEventListener('change', async () => { try { await fn(i.checked); C.aviso('Salvo.'); } catch (x) { C.aviso(x.message); i.checked = !i.checked; } }); return i; };
@@ -2511,12 +2518,20 @@ function ajustesCofre(corpo, e) {
   arquivo.addEventListener('change', async () => {
     const f = arquivo.files[0]; if (!f) return;
     if (f.size > 4e6) return C.aviso('Arquivo grande demais (máximo 4 MB).');
-    const txt = await f.text(); arquivo.value = '';
+    const txt = textoDoArquivo(await f.arrayBuffer()); arquivo.value = '';
     try {
       let r;
-      if (/^\s*\{/.test(txt)) { const s = prompt('Senha da exportação:'); if (s == null) return; r = await opCofre('importar', { arquivo: txt, senha: s }); }
-      else r = await opCofre('importar', { csv: txt });
-      C.aviso(`${r.formato}: ${r.importados} importado(s)` + (r.pulados ? `, ${r.pulados} pulado(s) (já estavam)` : '') + '. Apague o arquivo CSV: ele tem as senhas em texto puro.');
+      if (/^\s*\{/.test(txt)) {
+        const v = await pedirSegredos('Importar do cofre da Gota', 'Digite a senha escolhida quando o arquivo foi exportado.', [{ rotulo: 'Senha do arquivo', nome: 's' }], { botaoTxt: 'Importar' });
+        if (!v) return;
+        r = await opCofre('importar', { arquivo: txt, senha: v.s });
+        C.aviso('Exportação da Gota: ' + qtdC(r.importados, 'item novo', 'itens novos') + (r.atualizados ? ' e ' + qtdC(r.atualizados, 'atualizado', 'atualizados') : '') + '.');
+      } else {
+        r = await opCofre('importar', { csv: txt });
+        const fora = [r.pulados ? qtdC(r.pulados, 'já estava no cofre', 'já estavam no cofre') : '', r.sem_senha ? qtdC(r.sem_senha, 'linha sem senha', 'linhas sem senha') : '',
+          r.invalidas ? qtdC(r.invalidas, 'linha que não deu para ler (aspas sem fechar ou dado inválido)', 'linhas que não deu para ler (aspas sem fechar ou dado inválido)') : ''].filter(Boolean);
+        C.aviso(`${r.formato}: ${qtdC(r.importados, 'item importado', 'itens importados')}.` + (fora.length ? ' Ficaram de fora: ' + fora.join(', ') + '.' : '') + ' Apague o arquivo CSV: ele tem as senhas em texto puro.');
+      }
       T.cofreAba = ''; C.recarregar();
     } catch (x) { C.aviso(x.message); }
   });

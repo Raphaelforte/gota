@@ -342,7 +342,11 @@ _COLS = {
 
 
 def ler_csv(texto):
-    """Devolve (formato, [itens novos]) de um CSV exportado por um gerenciador de senhas ou navegador."""
+    """Devolve (formato, [itens novos], {'sem_senha': n, 'invalidas': n}) de um CSV exportado por um gerenciador de senhas
+    ou navegador. Aceita bytes (UTF-8, UTF-16 com BOM ou, se não for UTF-8, Windows-1252/Latin-1 do Excel antigo).
+    invalidas: linhas que não dá para ler direito (ex.: uma aspa sem fechar engole as linhas seguintes)."""
+    if isinstance(texto, (bytes, bytearray)):
+        texto = texto_de_bytes(texto)
     texto = str(texto or '').lstrip('﻿')
     if not texto.strip():
         raise Erro('arquivo vazio')
@@ -360,7 +364,14 @@ def ler_csv(texto):
     fmt = ('Bitwarden' if 'login_password' in cab else 'Firefox' if 'formactionorigin' in cab else 'Chrome' if cab[:4] == ['name', 'url', 'username', 'password']
            else 'LastPass' if 'grouping' in cab else '1Password' if 'otpauth' in cab else 'KeePass' if 'login name' in cab else 'CSV')
     itens = []
+    info = {'sem_senha': 0, 'invalidas': 0}
+    curtos = [idx[k] for k in ('titulo', 'site', 'usuario', 'senha', 'totp') if idx[k] is not None]
     for l in linhas[1:]:
+        if not any(c.strip() for c in l):
+            continue
+        if len(l) > len(cab) or any(i < len(l) and '\n' in l[i] for i in curtos):   # aspa sem fechar: juntou linhas
+            info['invalidas'] += 1 + sum(c.rstrip('\r\n').count('\n') for c in l)
+            continue
         v = lambda k: (l[idx[k]].strip() if idx[k] is not None and idx[k] < len(l) else '')
         senha, obs, site = v('senha'), v('obs'), v('site')
         if v('tipo') in ('note', '2', 'securenote') or (not senha and obs and not site):
@@ -368,12 +379,24 @@ def ler_csv(texto):
                 itens.append({'tipo': 'nota', 'titulo': v('titulo') or 'Nota importada', 'campos': {'nota': obs}})
             continue
         if not senha:
+            info['sem_senha'] += 1
             continue
         host = urllib.parse.urlparse(site if '://' in site else 'https://' + site).hostname or '' if site else ''
         titulo = v('titulo') or (host[4:] if host.startswith('www.') else host) or 'Login importado'
         itens.append({'tipo': 'login', 'titulo': titulo, 'tags': [v('pasta')] if v('pasta') else [],
                       'campos': {'site': site, 'usuario': v('usuario'), 'senha': senha, 'totp': v('totp'), 'obs': obs}})
-    return fmt, itens
+    return fmt, itens, info
+
+
+def texto_de_bytes(b):
+    """Arquivo de texto em bytes: UTF-8 (com ou sem BOM), UTF-16 com BOM, senão Windows-1252 (Excel no Windows)."""
+    b = bytes(b)
+    if b[:2] in (b'\xff\xfe', b'\xfe\xff'):
+        return b.decode('utf-16')
+    try:
+        return b.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        return b.decode('cp1252', errors='replace')
 
 
 # ---------------- o cofre ----------------
@@ -825,12 +848,12 @@ class Cofre:
     # ----- importar / exportar / sincronizar -----
 
     def importar_csv(self, texto):
-        fmt, novos = ler_csv(texto)
+        fmt, novos, info = ler_csv(texto)
         with self._trava:
             d = self._exigir()
             ja = {(normalizar((x.get('campos') or {}).get('site')), normalizar((x.get('campos') or {}).get('usuario')),
                    (x.get('campos') or {}).get('senha')) for x in d['itens'] if x['tipo'] == 'login'}
-            ok = rep = 0
+            ok = rep = erro = 0
             for it in novos:
                 c = it['campos']
                 if it['tipo'] == 'login' and (normalizar(c.get('site')), normalizar(c.get('usuario')), c.get('senha')) in ja:
@@ -840,8 +863,8 @@ class Cofre:
                     self.salvar(it, origem='importado:' + fmt)
                     ok += 1
                 except Erro:
-                    rep += 1
-            return {'formato': fmt, 'importados': ok, 'pulados': rep}
+                    erro += 1      # ex.: código 2FA que não é base32
+            return {'formato': fmt, 'importados': ok, 'pulados': rep, 'sem_senha': info['sem_senha'], 'invalidas': info['invalidas'] + erro}
 
     def exportar(self, senha, sem_protegidos=False):
         """Arquivo cifrado com uma senha escolhida na hora (abre em outra Gota com importar_exportacao).
@@ -1151,6 +1174,19 @@ def _testes():
             r = self.c.importar_csv(bw)
             self.assertEqual((r['formato'], r['importados']), ('Bitwarden', 2))
             self.assertTrue(any(x['titulo'] == 'site.com' for x in self.c.listar()))
+
+        def test_csv_latin1_e_linhas_ruins(self):   # QA #16 e #17
+            l1 = 'name,url,username,password\nJosé Araújo,https://banco.com,jose,Ação#2024\n'.encode('cp1252')
+            r = self.c.importar_csv(l1)
+            self.assertEqual(r['importados'], 1)
+            x = self.c.listar()[0]
+            self.assertEqual((x['titulo'], self.c.valor(x['nome'], 'senha')), ('José Araújo', 'Ação#2024'))
+            self.assertEqual(texto_de_bytes('Ação'.encode('utf-8')), 'Ação')
+            self.assertEqual(texto_de_bytes('Ação'.encode('utf-16')), 'Ação')
+            ruim = ('name,url,username,password\nA,https://a.com,a,Senha#111\nB,https://b.com,b,\nC,https://c.com,c,"Sem#fechar\n'
+                    'D,https://d.com,d,Senha#444\nE,https://e.com,e,Senha#555\n')
+            r = self.c.importar_csv(ruim)
+            self.assertEqual((r['importados'], r['sem_senha'], r['invalidas']), (1, 1, 3))   # C engoliu D e E
 
         def test_exportar_e_sincronizar(self):
             self.c.salvar({'tipo': 'api', 'titulo': 'A', 'campos': {'chave': 'k-aaaaaaaa'}})

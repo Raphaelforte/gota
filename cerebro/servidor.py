@@ -6115,10 +6115,18 @@ def _extra_cofre(a, m):
                 r = COFRE.importar_exportacao(str(a.get('arquivo') or ''), str(a.get('senha')))
                 COFRE.auditar(acao='importar', gota='', itens=[], motivo=f'exportação da Gota: +{r["novos"]}', origem=origem)
                 return {'importados': r['novos'], 'pulados': 0, 'atualizados': r['mudados'], 'formato': 'Gota'}
-            if len(str(a.get('csv') or '')) > 4 * 1024 * 1024:
-                raise RuntimeError('arquivo grande demais (máximo 4 MB)')
-            r = COFRE.importar_csv(str(a.get('csv') or ''))
-            COFRE.auditar(acao='importar', gota='', itens=[], motivo=f'{r["formato"]}: +{r["importados"]}, {r["pulados"]} pulados', origem=origem)
+            if len(str(a.get('csv') or a.get('csv_b64') or '')) > 6 * 1024 * 1024:
+                raise RuntimeError('Arquivo grande demais (máximo 4 MB).')
+            if a.get('csv_b64'):   # bytes do arquivo: o cofre descobre a codificação (UTF-8 ou Windows-1252 do Excel)
+                try:
+                    bruto = base64.b64decode(str(a['csv_b64']))
+                except Exception:
+                    raise RuntimeError('Arquivo inválido.')
+                r = COFRE.importar_csv(bruto)
+            else:
+                r = COFRE.importar_csv(str(a.get('csv') or ''))
+            COFRE.auditar(acao='importar', gota='', itens=[], origem=origem,
+                          motivo=f'{r["formato"]}: +{r["importados"]}, {r["pulados"]} já estavam, {r["sem_senha"]} sem senha, {r["invalidas"]} inválidas')
             return r
         if acao == 'exportar':   # exportar = revelar tudo: as mesmas travas de "ver senha"
             if remoto and cfg.get('cofre_revelar_remoto') is False:
