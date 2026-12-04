@@ -1250,7 +1250,14 @@ public class FloatService extends Service {
             int bgTopo = Color.argb(22, 255, 255, 255);
             topo.addView(botaoIcone(Icone.TECLADO, 34, circulo(bgTopo), () -> {
                 fecharPainel(true);
-                startActivity(new Intent(FloatService.this, TrocarTeclado.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                boolean ligado = false;
+                for (android.view.inputmethod.InputMethodInfo i : getSystemService(android.view.inputmethod.InputMethodManager.class).getEnabledInputMethodList())
+                    if (i.getPackageName().equals(getPackageName())) ligado = true;
+                // Teclado da Gota ligado: a lista para trocar de teclado. Desligado: o app explica o que é antes (não pula direto
+                // para os ajustes de teclado do Android, que pareciam não ter nada a ver)
+                if (ligado) startActivity(new Intent(FloatService.this, TrocarTeclado.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                else startActivity(new Intent(FloatService.this, MainActivity.class).putExtra("teclado", true)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
             }));
             View cfg = botaoIcone(Icone.CONFIG, 34, circulo(bgTopo), this::menuConfiguracoes);
             cfg.setTag("config");
@@ -1452,7 +1459,9 @@ public class FloatService extends Service {
             if (visivel && sobre > 0) {
                 int[] loc = new int[2];
                 raizPainel.getLocationOnScreen(loc);
-                int topoTeclado = loc[1] + raizPainel.getHeight() - sobre;
+                // a janela tem uma margem transparente (sombra) de 14dp: ela pode ficar atrás do teclado (que fica por cima e
+                // recebe os toques), senão sobrava uma faixa vazia entre o chat e o teclado
+                int topoTeclado = loc[1] + raizPainel.getHeight() - sobre + dp(14) - dp(4);
                 int topoMin = ins.getInsets(android.view.WindowInsets.Type.statusBars()).top + dp(4);
                 int alt = Math.max(dp(220), Math.min(lpPainel.height, topoTeclado - topoMin));
                 lpPainel.y += (topoTeclado - alt) - loc[1];
@@ -2531,7 +2540,7 @@ public class FloatService extends Service {
                 @Override public void onEndOfSpeech() { estado(GotaView.PENSANDO); }
                 @Override public void onError(int e) {
                     estado(GotaView.PARADO);
-                    etiqueta(e == SpeechRecognizer.ERROR_CLIENT ? "Ditado cancelado" : "Não entendi, segure e tente de novo", 2500);
+                    etiqueta(e == SpeechRecognizer.ERROR_CLIENT ? "Ditado cancelado" : FalarActivity.erroVoz(e), 3000);
                 }
                 @Override public void onResults(Bundle b) {
                     ArrayList<String> l = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
@@ -2570,7 +2579,8 @@ public class FloatService extends Service {
 
         void abrirDock() {
             fecharPainel(true);
-            Intent i = new Intent(FloatService.this, DockActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            // "chat": ao voltar, a tela do dock reabre este mini chat (antes caía na lista do app)
+            Intent i = new Intent(FloatService.this, DockActivity.class).putExtra("chat", chave()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             try { startActivity(i, android.app.ActivityOptions.makeBasic().setLaunchDisplayId(telaAtual).toBundle()); }
             catch (Exception e) { Toast.makeText(FloatService.this, "Abra o app Gota › Preferências › Dock", Toast.LENGTH_LONG).show(); }
         }
@@ -2597,9 +2607,16 @@ public class FloatService extends Service {
         }
 
         void ouvir() {
-            if (micOuvindo) {   // tocar de novo enquanto ouve = parar
-                if (ouvido != null) ouvido.stopListening();
+            if (micOuvindo) {   // tocar de novo enquanto ouve = parar (na hora: antes o "ouvindo…" ficava mais uns 2 s)
                 micVisual(false);
+                estado(GotaView.PARADO);
+                if (campo.getText().toString().trim().isEmpty()) {   // nada entendido ainda: cancela
+                    if (ouvido != null) ouvido.cancel();
+                    definirStatus(null);
+                } else {   // já tem texto: termina e envia o que entendeu
+                    if (ouvido != null) ouvido.stopListening();
+                    definirStatus("entendendo…");
+                }
                 return;
             }
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -2612,7 +2629,7 @@ public class FloatService extends Service {
             }
             if (ouvido == null) ouvido = SpeechRecognizer.createSpeechRecognizer(FloatService.this);
             ouvido.setRecognitionListener(new RecognitionListener() {
-                @Override public void onReadyForSpeech(Bundle b) { estado(GotaView.OUVINDO); definirStatus("ouvindo…"); micVisual(true); }
+                @Override public void onReadyForSpeech(Bundle b) { if (!micOuvindo) return; estado(GotaView.OUVINDO); definirStatus("ouvindo…"); micVisual(true); }
                 @Override public void onBeginningOfSpeech() {}
                 @Override public void onRmsChanged(float v) { micNivel(v); }
                 @Override public void onBufferReceived(byte[] b) {}
@@ -2621,11 +2638,12 @@ public class FloatService extends Service {
                     estado(GotaView.PARADO);
                     definirStatus(null);
                     micVisual(false);
-                    if (e != SpeechRecognizer.ERROR_CLIENT) Toast.makeText(FloatService.this, "Não entendi, tente de novo", Toast.LENGTH_SHORT).show();
+                    if (e != SpeechRecognizer.ERROR_CLIENT) Toast.makeText(FloatService.this, FalarActivity.erroVoz(e), Toast.LENGTH_SHORT).show();
                 }
                 @Override public void onResults(Bundle b) {
                     ArrayList<String> l = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     micVisual(false);
+                    definirStatus(null);
                     if (l != null && !l.isEmpty()) { campo.setText(l.get(0)); enviar(); }
                 }
                 @Override public void onPartialResults(Bundle b) {   // mostra no campo o que está entendendo

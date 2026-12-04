@@ -47,6 +47,18 @@ public class DockActivity extends Activity {
         carregarServidores();
     }
 
+    /** Aberta pela engrenagem do mini chat: o Voltar reabre o mini chat (e não a lista do app, que podia estar embaixo). */
+    @Override
+    public void onBackPressed() {
+        String chat = getIntent().getStringExtra("chat");
+        if (chat != null && android.provider.Settings.canDrawOverlays(this)) {
+            try { startForegroundService(new Intent(this, FloatService.class).setAction("ABRIR").putExtra("gota", chat)); } catch (Exception ignored) {}
+            finishAndRemoveTask();
+            return;
+        }
+        super.onBackPressed();
+    }
+
     private void montar() {
         lista.removeAllViews();
         lista.addView(Ui.topo(this, "Dock", true));

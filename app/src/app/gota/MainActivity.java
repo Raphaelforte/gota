@@ -80,6 +80,10 @@ public class MainActivity extends Activity {
         if (Cerebro.prefs(this).getBoolean("maos_instalar", false) && getPackageManager().canRequestPackageInstalls()) {
             Cerebro.prefs(this).edit().remove("maos_instalar").apply();
             instalarMaos();
+        } else if (getIntent().getBooleanExtra("teclado", false)) {   // ícone de teclado do mini chat com o Teclado da Gota desligado
+            getIntent().removeExtra("teclado");
+            aba = "prefs";
+            h.postDelayed(this::ligarTeclado, 300);
         } else if (getIntent().getBooleanExtra("maos", false)) {
             getIntent().removeExtra("maos");
             Cerebro.prefs(this).edit().putBoolean("maos_guia", true).apply();
