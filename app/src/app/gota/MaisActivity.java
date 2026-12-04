@@ -39,7 +39,7 @@ public class MaisActivity extends Activity {
     private static final int FUNDO = 0xFF171719, CARTAO = 0xFF212124, CARTAO_2 = 0xFF29292D, TEXTO_2 = 0xFF8E8E95, VERDE = 0xFF86EFAC,
             VERMELHO = 0xFFFCA5A5, AMARELO = 0xFFFDE68A, LARANJA = 0xFFFDBA74, AZUL = 0xFFC4B5FD, ROXO = 0xFF818CF8;   // AZUL: violeta claro ("trabalhando"), sem azul na interface
     private static final String ANTIGO = "O cérebro desse servidor é de uma versão antiga e ainda não tem esta tela. Atualize a Gota lá e tente de novo.";
-    private static final String[][] ABAS = {{"topicos", "Tópicos"}, {"fluxos", "Fluxos"}, {"uso", "Uso"}, {"biblioteca", "Biblioteca"}, {"crm", "CRM"}};
+    private static final String[][] ABAS = {{"topicos", "Tópicos"}, {"fluxos", "Fluxos"}, {"uso", "Uso"}, {"biblioteca", "Biblioteca"}, {"crm", "CRM"}, {"habilidades", "Habilidades"}};
     private static final Pattern MARCAS = Pattern.compile("\\[\\[(gota|op[çc][õo]es):.*?\\]\\]", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
     private static final Pattern OPCOES = Pattern.compile("\\[\\[op[çc][õo]es:(.*?)\\]\\]", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
 
@@ -411,6 +411,9 @@ public class MaisActivity extends Activity {
             case "uso": carregarUso(); break;
             case "biblioteca": buscar("biblioteca", bibArgs(), 75_000, this::desenharBiblioteca); break;
             case "crm": buscar("crm", null, 75_000, this::desenharCrm); break;
+            case "habilidades":   // tela própria; a aba volta para a anterior
+                startActivity(new android.content.Intent(this, HabilidadesActivity.class).putExtra("servidor", serv));
+                aba = "topicos"; desenharAbas(); buscar("topicos", null, 75_000, this::desenharTopicos); break;
             default: buscar("topicos", null, 75_000, this::desenharTopicos);
         }
     }
