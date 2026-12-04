@@ -1267,8 +1267,14 @@ async function editorFluxo() {
     if (aqui) { x = aqui.x; y = aqui.y; }
     else if (base) { x = base.x + 340; y = base.y; }
     else { const W = largLivre(); x = (W / 2 - E.vista.x) / E.vista.z - LARG_NO / 2; y = (palco.clientHeight / 2 - E.vista.y) / E.vista.z - 90; }
-    x = Math.round(x / 10) * 10; y = Math.round(y / 10) * 10;
     const alt = m => ((cartoes.get(m.id) || {}).offsetHeight || 160);
+    if (base && !aqui) {
+      // a fila de nós não pode crescer para a direita além do que cabe na tela (legível): o gatilho sumiria pela
+      // esquerda. Quando passaria da largura, o nó novo vai para baixo do anterior (a fila "quebra a linha").
+      const W = largLivre(), x1 = Math.min(...f.nos.map(m => m.x));
+      if ((x + LARG_NO - x1) * Math.max(Z_LEGIVEL, Math.min(1, E.vista.z)) > W - 80) { x = base.x; y = base.y + alt(base) + 60; }
+    }
+    x = Math.round(x / 10) * 10; y = Math.round(y / 10) * 10;
     for (let i = 0; i < 40; i++) {   // não cair em cima de outro nó: desce até achar lugar livre
       const m = f.nos.find(m => m.x < x + LARG_NO + 30 && x < m.x + LARG_NO + 30 && m.y < y + 170 && y < m.y + alt(m) + 30);
       if (!m) break;
