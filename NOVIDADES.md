@@ -1,5 +1,14 @@
 # Novidades
 
+## Depois da 0.6.0 (cérebro 33 a 37)
+- **Cofre:** senhas, logins, cartões, chaves de API, notas, SSH e códigos 2FA trancados no aparelho, com PIN do cofre,
+  gerador de senha, aviso de senha fraca ou repetida e atividade. As gotas usam um item sem ver o valor, e você aprova
+  cada uso. Também no Android, com a digital.
+- **Cofre central:** escolha se cada servidor tem o seu cofre ou se todos usam o cofre de um servidor só, e compartilhe
+  item por item.
+- **Canais:** fale com uma gota pelo Telegram (Loja › Canais), só nos chats que você vincular com um código.
+- **Habilidades:** instale por link, arquivo .zip ou texto colado, com prévia antes de instalar, e ligue em cada gota.
+
 ## 0.6.0 (04/12/2026)
 - **Gotas espelhadas:** adicione uma gota de outro aparelho ("Adicionar gota de outro aparelho") e ela vem igual,
   com a mesma conversa, o mesmo estado e as aprovações; o que você manda de um aparelho aparece em todos.

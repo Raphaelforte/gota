@@ -967,31 +967,52 @@ const ctx = ctxTelas({ Desenho, api, apiOk, aviso, abrir, bolinha, hora, el, ico
 const SECOES = [
   { grupo: '', itens: [['geral', 'Geral', 'config'], ['aparencia', 'Aparência', 'aparencia'], ['notificacoes', 'Notificações', 'sino'], ['voz', 'Voz', 'mic'], ['teclado', 'Teclado', 'teclado']] },
   { grupo: 'Conta', itens: [['perfil', 'Perfil', 'perfil'], ['contas', 'Contas de IA', 'chave'], ['rede', 'Conta Gota', 'rede']] },
-  { grupo: 'Gotas', itens: [['gotas', 'Gotas', 'gotas'], ['lembretes', 'Lembretes e rotinas', 'relogio']] },
+  { grupo: 'Gotas', itens: [['gotas', 'Suas gotas', 'gotas'], ['lembretes', 'Lembretes e rotinas', 'relogio']] },
   { grupo: 'Este computador', itens: [['dock', 'Dock de gotas', 'dock'], ['uso-pc', 'Uso do computador', 'cursor'], ['servidores', 'Servidores', 'servidor']] },
   { grupo: '', itens: [['novidades', 'Novidades e ajuda', 'ajuda']] },
 ];
 const NOME_SECAO = Object.fromEntries(SECOES.flatMap(g => g.itens.map(([id, n]) => [id, n])));
 const ABAS = { geral: abaGeral, aparencia: abaAparencia, notificacoes: abaNotificacoes, voz: abaVoz, teclado: abaTeclado, perfil: abaPerfil,
   contas: abaContas, rede: abaRede, gotas: abaGotas, lembretes: abaLembretes, dock: abaDock, 'uso-pc': abaUsoPc, servidores: abaServidores, novidades: abaNovidades };
-const BUSCA_CONFIG = { geral: 'modo simples resumo semanal barra lateral telas fixadas sobre versão reiniciar', aparencia: 'tema cor destaque tamanho zoom fonte balões fundo escuro preto animações densidade lista',
-  notificacoes: 'notificações avisos som prévia contador título', voz: 'voz ler em voz alta velocidade ditado idioma microfone falar',
-  teclado: 'teclado atalhos enter enviar ctrl', perfil: 'nome perfil jeito de escrever estilo email', contas: 'claude chatgpt codex conta ia chave api openrouter gemini provedor login reserva renovar',
-  gotas: 'gota nova cor roupa forma pelúcia papel pasta persona modelo', servidores: 'servidor vps parear qr convite reiniciar instalar celular computador remover',
+const BUSCA_CONFIG = { geral: 'modo simples resumo semanal barra lateral telas fixadas sobre versão reiniciar', aparencia: 'aparência tema claro escuro cor destaque tamanho zoom fonte letra balões fundo preto animações densidade lista',
+  notificacoes: 'notificação notificações avisos som prévia contador título', voz: 'voz ler em voz alta velocidade ditado idioma microfone falar',
+  teclado: 'teclado atalhos enter enviar ctrl', perfil: 'nome perfil jeito de escrever estilo email', contas: 'claude chatgpt codex conta ia chave api openrouter gemini provedor login reserva gota reserva limite plano renovar',
+  gotas: 'gota gotas nova cor roupa forma pelúcia papel pasta persona modelo', servidores: 'servidor vps parear qr convite reiniciar instalar celular computador remover aceitar conversas aparelhos',
   rede: 'conta gota entrar sair frase senha rede', lembretes: 'lembrete rotina alarme', dock: 'dock gotinha flutuante borda lado tamanho ocultar esconder',
-  'uso-pc': 'uso do computador terminal aprovação permissão aceitar conversas aparelhos poderes', novidades: 'novidades ajuda changelog versão atalhos' };
+  'uso-pc': 'uso do computador terminal aprovação permissão poderes', novidades: 'novidades ajuda changelog versão atalhos' };
+/** Telas fora das configurações que a busca também acha (abre a tela). */
+const BUSCA_TELAS = { cofre: ['Cofre', 'cadeado', 'cofre senha senhas pin 2fa código autenticador cartão login segredo chave guardar'],
+  email: ['E-mail', 'email', 'email e-mail gmail outlook caixa de entrada conectar'], loja: ['Loja', 'loja', 'loja apps canais telegram habilidades integrações'] };
 /** Seções leves (só linhas): entram na busca por linha. */
 const BUSCA_LINHAS = ['geral', 'aparencia', 'notificacoes', 'voz', 'teclado', 'perfil', 'dock', 'uso-pc'];
 const semAcento = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+/** Busca sem acento e pelo começo das palavras ("tema" não acha "sistema"); "notificacao" acha "notificações". */
+function bateBusca(texto, qq) {
+  if (!qq) return true;
+  const t = ' ' + semAcento(texto).replace(/[^a-z0-9]+/g, ' ');
+  const q = qq.replace(/[^a-z0-9]+/g, ' ').trim();
+  if (!q) return false;
+  return t.includes(' ' + q) || (q.length > 4 && t.includes(' ' + q.replace(/(oes|aes|ao|es|s)$/, '')));
+}
+const secoesQueBatem = qq => Object.keys(BUSCA_CONFIG).filter(id => bateBusca(NOME_SECAO[id] + ' ' + BUSCA_CONFIG[id], qq));
+const telasQueBatem = qq => Object.keys(BUSCA_TELAS).filter(id => bateBusca(BUSCA_TELAS[id][0] + ' ' + BUSCA_TELAS[id][2], qq));
+function abrirTelaDaBusca(id) { $('#busca-config').value = ''; $('#fechar-config').click(); mostrarVista(id); }
 
-function desenharNavConfig(q = '') {
+/** Navegação lateral. Com busca, mostra exatamente as seções (e telas) dos resultados. */
+function desenharNavConfig(q = '', achadas = null) {
   const nav = $('#abas'); nav.replaceChildren();
   const qq = semAcento(q.trim());
+  const ids = qq ? new Set(achadas || secoesQueBatem(qq)) : null;
   for (const g of SECOES) {
-    const itens = g.itens.filter(([id, n]) => !qq || semAcento(n + ' ' + BUSCA_CONFIG[id]).includes(qq));
+    const itens = g.itens.filter(([id]) => !ids || ids.has(id));
     if (!itens.length) continue;
     if (g.grupo) nav.append(el('div', { class: 'cfg-nav-grupo' }, g.grupo));
     for (const [id, n, ic] of itens) nav.append(el('button', { class: 'aba' + (est.aba === id && !qq ? ' ativa' : ''), 'data-aba': id, onclick: () => { $('#busca-config').value = ''; desenharNavConfig(); mostrarAba(id); } }, icone(ic, 16), el('span', {}, n)));
+  }
+  const telas = qq ? telasQueBatem(qq) : [];
+  if (telas.length) {
+    nav.append(el('div', { class: 'cfg-nav-grupo' }, 'Telas'));
+    for (const id of telas) nav.append(el('button', { class: 'aba', onclick: () => abrirTelaDaBusca(id) }, icone(BUSCA_TELAS[id][1], 16), el('span', {}, BUSCA_TELAS[id][0])));
   }
   if (!nav.children.length) nav.append(el('p', { class: 'fraco pequeno', style: 'padding:6px 10px' }, 'Nada encontrado.'));
 }
@@ -999,6 +1020,7 @@ function desenharNavConfig(q = '') {
 function abrirConfig(aba, extra) {
   $('#config').hidden = false; fecharMenu(); est.extraAba = extra;
   if (!ABAS[aba || est.aba]) est.aba = 'geral';
+  $('#busca-config').value = '';
   desenharNavConfig();
   return mostrarAba(aba || est.aba);
 }
@@ -1012,26 +1034,30 @@ async function mostrarAba(aba) {
   catch (e) { if (e instanceof SemAcesso) return semAcesso(); box.replaceChildren(el('p', { class: 'erro-txt' }, e.message)); }
 }
 
-/** Busca: mostra as linhas que batem (das seções leves) e as seções que tratam do assunto. */
+/** Busca: as seções e telas que tratam do assunto e, embaixo, as linhas que batem (das seções leves). */
 let buscaCfgN = 0;
 async function buscarConfig(q) {
-  desenharNavConfig(q);
   const qq = semAcento(q.trim());
+  desenharNavConfig(q);
   if (!qq) return mostrarAba(est.aba);
   const n = ++buscaCfgN, box = $('#conteudo-config');
+  const secoes = secoesQueBatem(qq), telas = telasQueBatem(qq);
   const out = [el('h1', { class: 'cfg-tit' }, 'Resultados')];
+  const abrir = id => el('button', { class: 'secundario', onclick: () => { $('#busca-config').value = ''; desenharNavConfig(); mostrarAba(id); } }, 'Abrir');
+  if (secoes.length || telas.length) out.push(el('h4', { class: 'cfg-sec' }, 'Seções'), el('div', { class: 'cfg-grupo' },
+    ...secoes.map(id => opcao(NOME_SECAO[id], 'Configurações', abrir(id))),
+    ...telas.map(id => opcao(BUSCA_TELAS[id][0], 'Abre a tela ' + BUSCA_TELAS[id][0], el('button', { class: 'secundario', onclick: () => abrirTelaDaBusca(id) }, 'Abrir')))));
+  const comLinhas = [];
   for (const id of BUSCA_LINHAS) {
     let nos = [];
     try { nos = await ABAS[id](); } catch { continue; }
     if (n !== buscaCfgN) return;
     const linhas = [];
-    for (const no of nos) if (no && no.querySelectorAll) for (const l of no.querySelectorAll('.opcao-linha')) if (semAcento(l.textContent).includes(qq)) linhas.push(l);
-    if (linhas.length) out.push(el('h4', { class: 'cfg-sec' }, NOME_SECAO[id]), el('div', { class: 'cfg-grupo' }, ...linhas));
+    for (const no of nos) if (no && no.querySelectorAll) for (const l of no.querySelectorAll('.opcao-linha')) if (bateBusca(l.textContent, qq)) linhas.push(l);
+    if (linhas.length) { comLinhas.push(id); out.push(el('h4', { class: 'cfg-sec' }, NOME_SECAO[id]), el('div', { class: 'cfg-grupo' }, ...linhas)); }
   }
-  const secoes = Object.keys(BUSCA_CONFIG).filter(id => !BUSCA_LINHAS.includes(id) && semAcento(NOME_SECAO[id] + ' ' + BUSCA_CONFIG[id]).includes(qq));
-  if (secoes.length) out.push(el('h4', { class: 'cfg-sec' }, 'Seções'), el('div', { class: 'cfg-grupo' }, ...secoes.map(id =>
-    opcao(NOME_SECAO[id], 'Abrir a seção', el('button', { class: 'secundario', onclick: () => { $('#busca-config').value = ''; desenharNavConfig(); mostrarAba(id); } }, 'Abrir')))));
-  if (out.length === 1) out.push(el('p', { class: 'fraco' }, `Nada sobre “${q}”.`));
+  if (out.length === 1) out.push(el('p', { class: 'fraco' }, `Nada sobre “${q.trim()}”.`));
+  desenharNavConfig(q, [...new Set([...secoes, ...comLinhas])]);   // a lista lateral concorda com os resultados
   box.replaceChildren(...out);
 }
 
@@ -1209,9 +1235,10 @@ async function abaUsoPc() {
     ...grupo('Poderes das gotas', '',
       opcao('Mesmos poderes do Terminal', 'As gotas do Claude e do Codex rodam neste computador como você: leem e criam arquivos, rodam programas e instalam coisas. Ações sem volta (enviar, apagar, pagar) elas confirmam antes.', null),
       opcao('Perguntar pela Gota quando o Claude do Terminal pedir permissão', 'Com a janela aberta (ou outro aparelho olhando), o pedido aparece aqui para Permitir ou Negar. Desligado: só no Terminal.', alternador(s.aprov_terminal !== false, v => salvar({ aprov_terminal: v })))),
-    ...grupo('Outros aparelhos', '',
-      opcao('Aceitar conversas dos meus outros aparelhos', 'O celular e os outros servidores da sua Conta Gota podem conversar com as gotas daqui.', alternador(s.aceita !== false, v => salvar({ aceita: v }))),
-      linhaReserva(s, await contasProntas(), v => salvar({ reserva: v }))),
+    // "Aceitar conversas dos meus outros aparelhos" fica em Servidores, e "Gota reserva" em Contas de IA (um lugar só para cada)
+    ...grupo('Veja também', '',
+      opcao('Conversas de outros aparelhos', 'Em Servidores.', el('button', { class: 'secundario', onclick: () => mostrarAba('servidores') }, 'Abrir')),
+      opcao('Gota reserva', 'Em Contas de IA.', el('button', { class: 'secundario', onclick: () => mostrarAba('contas') }, 'Abrir'))),
   ];
 }
 
@@ -1620,6 +1647,10 @@ async function abaLembretes() {
 async function abaNovidades() {
   const it = (ic, t, d) => { const o = opcao(t, d, null); o.prepend(el('span', { class: 'serv-ic' }, icone(ic, 18))); return o; };
   return [...grupo('Nesta versão', '',
+    it('cadeado', 'Cofre', 'Senhas, logins, cartões, chaves e códigos 2FA trancados no aparelho, com PIN. As gotas usam sem ver o valor, e você aprova cada uso.'),
+    it('servidor', 'Cofre central', 'Escolha se cada servidor tem o seu cofre ou se todos usam o cofre de um servidor só, e compartilhe item por item.'),
+    it('loja', 'Canais', 'Fale com uma gota pelo Telegram (Loja › Canais), só nos chats que você vincular com um código.'),
+    it('biblioteca', 'Habilidades', 'Instale habilidades por link, arquivo ou texto, com prévia antes, e ligue em cada gota.'),
     it('emoji', 'Ações nas mensagens', 'Reagir, responder, encaminhar para outra gota, fixar, refazer a resposta e apagar. No “+” do compositor: habilidade, pergunta à parte e nova conversa.'),
     it('config', 'Configurações novas', 'Navegação lateral com busca, Aparência, Notificações, Voz, Teclado, Perfil, Dock e Uso do computador.'),
     it('servidor', 'Servidores no trilho', 'O avatar embaixo da barra abre os servidores, com estado, reiniciar e remover, e os anéis mostram o uso de cada plano.'),
