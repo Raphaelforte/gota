@@ -605,7 +605,7 @@ async function desenharModelos() {
   const c = convAtual(), sel = $('#sel-modelo'), esf = $('#sel-esforco');
   if (!c) return;
   const k = chave(c.s, c.g), cfg = est.cfgConv[k] || {};
-  esf.value = cfg.esforco || ''; esf.hidden = c.v < 2;
+  esf.value = esforcoDe(c); esf.hidden = c.v < 2;
   sel.hidden = c.v < 2;
   sel.replaceChildren(el('option', { value: '' }, 'Modelo padrão'));
   if (c.v < 2) return;
@@ -629,10 +629,18 @@ function nomeModelo(m) {
   return t.replace(/\bgpt\b/gi, 'GPT').replace(/(^|\s)([a-z])/g, (x, e, l) => e + l.toUpperCase());
 }
 
-function salvarCfgConv() {
+/** Esforço da conversa: o guardado na gota (cérebros novos mandam 'esforco' na lista) ou, nos antigos, o deste computador. */
+function esforcoDe(c) { return ('esforco' in c ? c.esforco : (est.cfgConv[chave(c.s, c.g)] || {}).esforco) || ''; }
+
+function salvarCfgConv(ev) {
   const c = convAtual(); if (!c) return;
-  est.cfgConv[chave(c.s, c.g)] = { modelo: $('#sel-modelo').value, esforco: $('#sel-esforco').value };
+  const esforco = $('#sel-esforco').value;
+  est.cfgConv[chave(c.s, c.g)] = { modelo: $('#sel-modelo').value, esforco };
   guardar('gota-cfg-conversas', est.cfgConv);
+  if (ev && ev.target && ev.target.id === 'sel-esforco' && 'esforco' in c) {   // guarda na gota, no servidor dela (vale em todos os aparelhos)
+    const g = ((est.servidores.find(s => s.id === c.s) || {}).gotas || []).find(x => x.id === c.g); if (g) g.esforco = esforco;
+    apiOk('/servidores/op', { servidor: c.s, op: 'gota_esforco', args: { gota: c.g, esforco } }).catch(e => aviso(e.message));
+  }
 }
 
 // ---------- enviar ----------
@@ -650,7 +658,7 @@ async function enviar(texto, mostrar) {
   if (c.v < 2) return enviarV1(c, texto);
   const cfg = est.cfgConv[k] || {};
   try {
-    await apiOk('/servidores/enviar', { servidor: c.s, gota: c.g, texto, mostrar: mostrar || undefined, anexos, modelo: cfg.modelo || undefined, esforco: cfg.esforco || undefined });
+    await apiOk('/servidores/enviar', { servidor: c.s, gota: c.g, texto, mostrar: mostrar || undefined, anexos, modelo: cfg.modelo || undefined, esforco: esforcoDe(c) || undefined });
     if (!c.local) est.estado[k] = c.online ? 'Pensando…' : 'Guardado: será feito quando o servidor ligar';
   } catch (e) {
     est.ocupada[k] = false; delete est.estado[k];

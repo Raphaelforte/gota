@@ -2941,8 +2941,9 @@ def conversar(d, origem='app'):
         if remoto:
             texto = (f'[{usuario()} está escrevendo de outro aparelho dele ({origem[7:] or "outro aparelho"}), pela Conta Gota; '
                      f'é a mesma pessoa, converse normalmente. Botões de ação de celular só funcionam se este aparelho for um celular.]\n' + texto)
-        if d.get('esforco') in ('rapido', 'profundo'):
-            texto = ('[Responda rápido e direto, sem pesquisar a fundo]\n' if d['esforco'] == 'rapido'
+        esforco = d.get('esforco') if d.get('esforco') is not None else gota(d.get('gota', 'gota')).get('esforco')   # o da conversa ou o guardado na gota
+        if esforco in ('rapido', 'profundo'):
+            texto = ('[Responda rápido e direto, sem pesquisar a fundo]\n' if esforco == 'rapido'
                      else '[Capriche: pense com calma, confira e aprofunde antes de responder]\n') + texto
         texto = f'[Agora: {agora_texto()}]\n' + texto
         t0 = time.time()
@@ -3016,6 +3017,7 @@ def gotas_v2():
         if not g.get('visivel', True):
             continue
         x = {k: g.get(k) for k in ('id', 'nome', 'cor', 'provedor', 'modelo', 'roupa', 'forma', 'papel', 'pasta') if g.get(k)}
+        x['esforco'] = g.get('esforco') or ''   # esforço guardado na gota (Normal = ''), igual em todos os aparelhos
         x.update(pronta=gota_pronta(g), ocupada=trava(g['id']).locked(), **conversa_resumo(g['id']))
         out.append(x)
     return out
@@ -3826,6 +3828,28 @@ def _extra_biblioteca_renomear(a, m):
 
 
 _SERVIR_EXTRA['biblioteca_apagar'] = _extra_biblioteca_apagar
+
+
+def _extra_gota_esforco(a, m):
+    """Esforço da gota (Normal, Rápido ou Profundo), escolhido no topo da conversa: fica guardado na gota."""
+    esf = str(a.get('esforco') or '')
+    if esf not in ('', 'rapido', 'profundo'):
+        raise RuntimeError('Esforço inválido.')
+    with _trava_gotas_esforco:
+        lista = gotas()
+        g = next((x for x in lista if x['id'] == str(a.get('gota') or '')), None)
+        if not g:
+            raise RuntimeError('Gota não encontrada.')
+        if esf:
+            g['esforco'] = esf
+        else:
+            g.pop('esforco', None)
+        gravar_json(GOTAS, lista)
+    return {'ok': True, 'esforco': esf}
+
+
+_trava_gotas_esforco = threading.Lock()
+_SERVIR_EXTRA['gota_esforco'] = _extra_gota_esforco
 _SERVIR_EXTRA['biblioteca_renomear'] = _extra_biblioteca_renomear
 
 
