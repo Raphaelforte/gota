@@ -5,7 +5,7 @@
 import * as C from './cripto.js';
 import { textoRico, configurarRico, el } from './rico.js';
 import { Gota as Desenho, PARADO, PENSANDO, PRECISA, cores, hex as hexCor, icone } from './gota-desenho.js';
-import { TELAS, ctxTelas, telaAtiva, cartaoPedido } from './telas.js';
+import { TELAS, ctxTelas, telaAtiva, cartaoPedido, plural } from './telas.js';
 import { criarAcoesMsg } from './acoes-msg.js';
 
 const API = location.pathname.replace(/\/web(\/.*)?$/, '') || '/conta';   // /conta/web/ → /conta; getgota.com.br/web/ → /conta
@@ -39,7 +39,7 @@ function haQuanto(seg) {
   if (d < 120) return 'agora';
   if (d < 3600) return `visto há ${Math.round(d / 60)} min`;
   if (d < 86400) return `visto há ${Math.round(d / 3600)} h`;
-  return `visto há ${Math.round(d / 86400)} dia(s)`;
+  return 'visto há ' + plural(Math.round(d / 86400), 'dia', 'dias');
 }
 
 function hora(seg) { return new Date(seg * 1000).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); }

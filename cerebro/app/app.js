@@ -4,7 +4,7 @@
 // Sem innerHTML: todo texto entra como texto (a resposta da IA nunca vira HTML).
 import { Gota as Desenho, PARADO, PENSANDO, FELIZ, PRECISA, cores, hex, escurecer, icone, roupaEfetiva, CORES as CORES_G } from './gota-desenho.js';
 import { textoRico, configurarRico, el } from './rico.js';
-import { TELAS, ctxTelas, telaAtiva, cartaoPedido } from './telas.js';
+import { TELAS, ctxTelas, telaAtiva, cartaoPedido, plural } from './telas.js';
 import { criarAcoesMsg } from './acoes-msg.js';
 
 const $ = s => document.querySelector(s);
@@ -907,7 +907,7 @@ async function menuServidorTrilho(ev) {
   const linha = (s, sel, fn) => el('button', { class: 'menu-linha serv-linha', onclick: ev2 => { ev2.stopPropagation(); fecharMenu(); fn(); } },
     s ? el('span', { class: 'serv-ini' }, s.nome.trim()[0].toUpperCase(), el('i', { class: 'ponto' + (s.online !== false ? ' on' : '') })) : el('span', { class: 'serv-ini todos' }, icone('servidor', 15)),
     el('span', { class: 'menu-txt' }, s ? s.nome + (s.id === 'local' ? ' (este)' : '') : 'Todos os servidores',
-      el('small', {}, s ? (s.id === 'local' ? 'Local' : s.online ? 'online' : 'offline') + ((s.servidor || {}).versao ? ' · cérebro ' + s.servidor.versao : '') + ` · ${(s.gotas || []).length} gota(s)` : `${est.servidores.length} servidor(es)`)),
+      el('small', {}, s ? (s.id === 'local' ? 'Local' : s.online ? 'online' : 'offline') + ((s.servidor || {}).versao ? ' · cérebro ' + s.servidor.versao : '') + ' · ' + plural((s.gotas || []).length, 'gota', 'gotas') : plural(est.servidores.length, 'servidor', 'servidores'))),
     sel ? el('span', { class: 'check' }, icone('check', 16)) : null);
   const hoje = el('div', { class: 'uso-hoje fraco pequeno' }, 'Hoje: …');
   const m = $('#menu-flutuante');
@@ -930,7 +930,7 @@ async function menuServidorTrilho(ev) {
   try {
     const u = await apiOk('/servidores/op', { servidor: 'local', op: 'uso', args: { sem_planos: true } });
     const d = (u.dias || [])[u.dias.length - 1] || {};
-    hoje.textContent = `Hoje: ${d.msgs || 0} resposta(s) · ${((d.tokens || 0) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil tokens` + (d.custo ? ` · US$ ${d.custo.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '');
+    hoje.textContent = `Hoje: ${plural(d.msgs, 'resposta', 'respostas')} · ${((d.tokens || 0) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil tokens` + (d.custo ? ` · US$ ${d.custo.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '');
   } catch { hoje.textContent = ''; }
 }
 
@@ -1299,7 +1299,7 @@ const precisaRenovar = k => k.provedor === 'claude' && (k.login !== 'ano' || k.a
 function linhaValidade(k) {
   if (!k.login_texto) return null;
   const cor = k.aviso ? 'erro-txt pequeno' : 'fraco pequeno';
-  const falta = k.aviso && k.dias != null ? (k.dias < 0 ? ' · vencido' : k.dias === 0 ? ' · vence hoje' : ` · faltam ${k.dias} dia(s)`) : '';
+  const falta = k.aviso && k.dias != null ? (k.dias < 0 ? ' · vencido' : k.dias === 0 ? ' · vence hoje' : (k.dias === 1 ? ' · falta 1 dia' : ` · faltam ${k.dias} dias`)) : '';
   return el('div', {}, el('div', { class: cor }, k.login_texto + falta),
     k.provedor === 'claude' && k.login === 'normal' && !k.aviso ? el('div', { class: 'fraco pequeno' }, 'Dica: renove por 1 ano para não precisar entrar de novo tão cedo.') : null);
 }

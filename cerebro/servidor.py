@@ -509,7 +509,7 @@ def validade_login(c):
         t = _data_iso(a.get('last_refresh'))
         dias = int((agora - t) // 86400) if t else None
         return {'login': 'chatgpt', 'renovado': int(t) if t else 0, 'renovado_dias': dias,
-                'login_texto': 'Login do ChatGPT' + (f' · renovado há {dias} dia(s)' if dias is not None else '')
+                'login_texto': 'Login do ChatGPT' + (f' · renovado há {dias} ' + ('dia' if dias == 1 else 'dias') if dias is not None else '')
                 + (' · se renova sozinho' if dias is not None and dias <= RENOVAR_CODEX_DIAS else '')}
     if a.get('OPENAI_API_KEY'):
         return {'login': 'chave', 'login_texto': 'Chave de API (não vence)'}
@@ -820,7 +820,7 @@ def manter_logins(avisar=True):
             if v['dias'] < 0:
                 txt, etapa = f'O login {nome} venceu em {v["vence_txt"]}.', 'vencido'
             else:
-                txt = f'O login {nome} vence em {v["vence_txt"]}' + (' (hoje).' if v['dias'] == 0 else f' (faltam {v["dias"]} dia(s)).')
+                txt = f'O login {nome} vence em {v["vence_txt"]}' + (' (hoje).' if v['dias'] == 0 else ' (falta 1 dia).' if v['dias'] == 1 else f' (faltam {v["dias"]} dias).')
                 etapa = '1' if v['dias'] <= 1 else '7'
             avisos.append({'conta': c['id'], 'provedor': 'claude', 'etapa': etapa, 'dias': v['dias'], 'vence': v.get('vence'),
                            'texto': txt + ' Toque em “Renovar por 1 ano” em Configurações → Contas para não precisar entrar de '

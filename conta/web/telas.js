@@ -6,6 +6,8 @@ let C = null;   // contexto que o app.js entrega (api, el, icone, conversas…)
 const T = { serv: 'local', topico: null, rascunho: '', bib: '', bibBusca: '', bibEsc: '', crmAba: 'clientes', lojaAba: 'apps', email: { conta: '', pasta: 0, aberto: null, etiqueta: '', busca: '' }, editor: null };
 
 export function ctxTelas(o) { C = o; return o; }
+// "1 nó" / "3 nós": plural de verdade, sem "(s)".
+export function plural(n, um, varios) { n = Number(n) || 0; return n.toLocaleString('pt-BR') + ' ' + (n === 1 ? um : varios); }
 
 // ---------- utilidades ----------
 
@@ -2832,7 +2834,7 @@ function ajustesCofre(corpo, e) {
     ...(central ? [] : [h('div', { class: 'cfg-sec' }, 'Compartilhar com os meus aparelhos'),
     h('div', { class: 'cfg-grupo' },
       linha('Compartilhar todos com os meus aparelhos', 'Todos os itens passam a ficar em todos os servidores da conta (cada um com a cópia trancada). Depois dá para mudar item por item.',
-        botao('Compartilhar todos', async () => { if (!confirm('Levar TODOS os itens do cofre para todos os seus aparelhos?')) return; try { const r = await opCofre('compartilhar_todos'); C.aviso(`${r.mudados} item(ns) compartilhado(s).` + (r.erros && r.erros.length ? ' · ' + r.erros.join('; ') : '')); C.recarregar(); } catch (x) { C.aviso(x.message); } })),
+        botao('Compartilhar todos', async () => { if (!confirm('Levar TODOS os itens do cofre para todos os seus aparelhos?')) return; try { const r = await opCofre('compartilhar_todos'); C.aviso((r.mudados === 1 ? '1 item compartilhado.' : `${r.mudados} itens compartilhados.`) + (r.erros && r.erros.length ? ' · ' + r.erros.join('; ') : '')); C.recarregar(); } catch (x) { C.aviso(x.message); } })),
       linha('Atualizar as cópias agora', 'Acontece sozinho ao salvar um item compartilhado e a cada 10 minutos.', botao('Atualizar', async () => { try { const r = await opCofre('sincronizar'); C.aviso((r.feitos.length ? 'Feito: ' + r.feitos.join(', ') : 'Nenhum outro aparelho online.') + (r.erros.length ? ' · ' + r.erros.join('; ') : '')); C.recarregar(); } catch (x) { C.aviso(x.message); } })),
       e.remoto ? null : linha('Aceitar itens compartilhados', 'Deixa os seus outros aparelhos guardarem aqui os itens que você compartilhar com este servidor.', alt(e.receber, v => cfg({ receber: v }))))]));
 }

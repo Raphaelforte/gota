@@ -176,14 +176,18 @@ def vazio():
             'com o acesso a notificações ligado). Só aparecem os e-mails que chegarem depois disso.')
 
 
+def _pl(n, um, varios):
+    return f'{n} {um if n == 1 else varios}'
+
+
 def listar(dias=3, maximo=30):
     l = itens(dias)
     if not _ler()['itens']:
         return vazio()
     if not l:
-        return f'Nenhum e-mail chegou pelas notificações nos últimos {dias} dia(s).\n' + AVISO
+        return f'Nenhum e-mail chegou pelas notificações nos últimos {_pl(dias, "dia", "dias")}.\n' + AVISO
     mostra = l[-maximo:][::-1]
-    cab = (f'{len(l)} e-mail(s) chegaram pelas notificações nos últimos {dias} dia(s)'
+    cab = ((f'1 e-mail chegou' if len(l) == 1 else f'{len(l)} e-mails chegaram') + f' pelas notificações nos últimos {_pl(dias, "dia", "dias")}'
            + (f', mostrando os {len(mostra)} mais recentes' if len(l) > len(mostra) else '') + ':')
     return cab + '\n' + '\n'.join(_linha(i) for i in mostra) + '\n' + AVISO
 
@@ -200,9 +204,9 @@ def buscar(termo, dias=None, maximo=20):
         if all(p in alvo for p in ps):
             achou.append(i)
     if not achou:
-        return f'Nada com "{termo}" nos e-mails que chegaram pelas notificações' + (f' nos últimos {dias} dia(s).' if dias else '.') + '\n' + AVISO
+        return f'Nada com "{termo}" nos e-mails que chegaram pelas notificações' + (f' nos últimos {_pl(dias, "dia", "dias")}.' if dias else '.') + '\n' + AVISO
     mostra = achou[-maximo:][::-1]
-    return (f'{len(achou)} e-mail(s) com "{termo}" nas notificações' + (f', mostrando {len(mostra)}' if len(achou) > len(mostra) else '')
+    return (f'{_pl(len(achou), "e-mail", "e-mails")} com "{termo}" nas notificações' + (f', mostrando {len(mostra)}' if len(achou) > len(mostra) else '')
             + ':\n' + '\n'.join(_linha(i) for i in mostra) + '\n' + AVISO)
 
 
