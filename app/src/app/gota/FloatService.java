@@ -2209,10 +2209,18 @@ public class FloatService extends Service {
             if (etiqueta != null && etiqueta.getParent() != null) { try { wm.removeView(etiqueta); } catch (Exception ignored) {} }
         }
 
+        /** O status vem do que a IA está rodando, às vezes técnico e em inglês ("Rodando: Install skill…"): vira "Trabalhando…". */
+        String statusClaro(String t) {
+            if (t == null) return "";
+            if (t.matches("(?is)^(rodando\\b|(running|reading|searching|fetching|writing|editing|using|install|run|read|search|fetch|write|edit|list|check|create|update|download|open)\\b).*"))
+                return "Trabalhando…";
+            return t;
+        }
+
         void trabalhando(String txt, String origem) {
             if (origem.equals("gota") && !ocupado) return;   // resto de uma conversa que já respondeu
             if (gota.getEstado() != GotaView.PRECISA) estado(GotaView.PENSANDO);
-            if (aprovacoes.isEmpty()) etiqueta((origem.equals("terminal") ? "Terminal: " : "") + txt, 0);
+            if (aprovacoes.isEmpty()) etiqueta(origem.equals("terminal") ? "Terminal: " + txt : statusClaro(txt), 0);
             h.removeCallbacks(fimTrabalho);
             h.postDelayed(fimTrabalho, 120000);
             if (origem.equals("terminal")) widget(txt, false);
