@@ -941,6 +941,7 @@ async function reiniciarServidor(sid) {
 function mostrarVista(v) {
   if (v !== est.vista) $('#aviso').hidden = true;   // o aviso era da tela anterior
   est.vista = v;
+  document.body.classList.remove('lista-aberta');   // no celular, o trilho e a lista fecham ao escolher uma tela
   fecharMenu();
   $('#vista-gotas').hidden = v !== 'gotas';
   $('#vista-outra').hidden = v === 'gotas';
