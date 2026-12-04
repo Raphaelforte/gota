@@ -1,6 +1,14 @@
 # Novidades
 
-## Próxima versão (em teste)
+## 0.6.0 (04/12/2026)
+- **Gotas espelhadas:** adicione uma gota de outro aparelho ("Adicionar gota de outro aparelho") e ela vem igual,
+  com a mesma conversa, o mesmo estado e as aprovações; o que você manda de um aparelho aparece em todos.
+- **Visual novo** (grafite, ícones próprios), mensagens com menu "…", reações, fixar e o "+" no campo de escrever;
+  Configurações com busca e menu lateral; respostas com negrito, listas e links também no Android.
+- **Fluxos com editor visual:** blocos ligados por setas (gatilho, gota, ler página, criar imagem, condição,
+  aprovação, avisar, salvar arquivo), desfazer, copiar e colar e histórico por etapa; abre também no celular.
+- **Pelúcias novas** com pelo de verdade e roupinhas novas (óculos redondos, óculos de coração, cartola, boné,
+  orelhas de gato) que viram para dentro da tela quando a gota está na borda direita.
 - **🖥️ Servidores:** qualquer aparelho com a Gota vira servidor (celular, computador ou VPS) e todos os seus aparelhos
   conversam com as gotas de todos eles, com histórico completo. Adicione um servidor lendo o QR com a câmera do
   celular, colando o código ou com o comando de instalação para VPS. No celular, "Este celular é servidor" mantém a
