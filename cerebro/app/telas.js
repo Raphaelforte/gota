@@ -168,7 +168,7 @@ async function telaUso() {
   const r = await op('uso', { sem_planos: true });
   const nos = [];
   // limites dos planos (janela de 5 horas e semanal): vêm dos provedores, carregam depois
-  const planos = h('div', { class: 'grade' }, h('p', { class: 'fraco pequeno' }, 'Lendo os limites dos planos…'));
+  const planos = h('div', { class: 'grade grade-planos' }, h('p', { class: 'fraco pequeno' }, 'Lendo os limites dos planos…'));
   const secPlanos = h('div', { class: 'secao' }, h('h3', {}, 'Limites das assinaturas'), planos);
   op('uso', { so_planos: true }).then(x => desenharPlanos(planos, x.planos || [])).catch(e => planos.replaceChildren(h('p', { class: 'erro-txt pequeno' }, e.message)));
   return usoDiario(r).concat(nos, [secPlanos]);
@@ -202,11 +202,15 @@ function usoDiario(r) {
   const max = Math.max(1, ...dias.map(d => d.msgs));
   const esquerda = h('div', {},
     h('div', { class: 'uso-total' }, custo ? dolares(custo) : tot.toLocaleString('pt-BR')),
-    h('small', { class: 'fraco' }, custo ? `${tot} respostas · custo informado pelas APIs · 30 dias` : 'respostas nos últimos 30 dias (assinaturas não informam custo)'),
+    h('small', { class: 'fraco' }, custo ? `custo das chaves de API em 30 dias (assinaturas não entram) · ${tot.toLocaleString('pt-BR')} ${tot === 1 ? 'resposta' : 'respostas'}`
+      : 'respostas nos últimos 30 dias (as assinaturas não informam custo)'),
     h('div', { class: 'uso-prov' }, ...provs.map(p => h('div', { class: 'p' }, h('i', { style: 'background:' + cor[p.provedor] }), h('span', {}, p.nome),
       h('b', {}, p.custo ? dolares(p.custo) : String(p.msgs)),
       h('small', {}, `${Math.round(p.msgs / tot * 100)}% das respostas · ${numCurto(p.tin + p.tout)} tokens`)))));
-  const barras = h('div', { class: 'barras-emp' }, ...dias.map(d => h('div', { class: 'col', style: `height:${d.msgs / max * 100}%`, 'data-v': `${d.dia.slice(8)}/${d.dia.slice(5, 7)}: ${d.msgs} resposta(s)` },
+  // valor de cada dia: com o mouse por cima ou com um toque (celular)
+  const tocar = ev => { const c = ev.currentTarget, v = c.classList.contains('ver'); barras.querySelectorAll('.col.ver').forEach(x => x.classList.remove('ver')); if (!v) c.classList.add('ver'); };
+  const barras = h('div', { class: 'barras-emp' }, ...dias.map(d => h('div', { class: 'col', style: `height:${d.msgs / max * 100}%`, onclick: tocar,
+    'data-v': `${d.dia.slice(8)}/${d.dia.slice(5, 7)}: ${d.msgs === 1 ? '1 resposta' : d.msgs + ' respostas'}` + (d.custo ? ' · ' + dolares(d.custo) : '') },
     ...Object.entries(d.por || {}).map(([pv, n]) => h('i', { style: `display:block;height:${n / d.msgs * 100}%;background:${cor[pv] || '#888'}` })))));
   const direita = h('div', {}, h('div', { class: 'linha-entre' }, h('b', {}, 'Respostas por dia'), h('small', { class: 'fraco' }, 'últimos 30 dias')), barras,
     h('div', { class: 'eixo' }, ...dias.map((d, i) => h('span', {}, i % 6 === 0 ? d.dia.slice(8) + '/' + d.dia.slice(5, 7) : ''))));
@@ -215,7 +219,7 @@ function usoDiario(r) {
       h('div', {}, h('small', {}, 'Respostas'), h('b', {}, tot.toLocaleString('pt-BR'))),
       h('div', {}, h('small', {}, 'Tokens de entrada'), h('b', {}, numCurto(tin))),
       h('div', {}, h('small', {}, 'Tokens de saída'), h('b', {}, numCurto(tout))),
-      h('div', {}, h('small', {}, 'Custo informado'), h('b', {}, dolares(custo)))))];
+      h('div', {}, h('small', {}, 'Custo das chaves de API'), h('b', {}, dolares(custo)))))];
   if ((r.gotas || []).length) {
     nos.push(h('div', { class: 'secao' }, h('h3', {}, 'Detalhamento por gota'), h('table', { class: 'tabela' },
       h('tr', {}, h('th', {}, 'Gota'), h('th', {}, 'Respostas'), h('th', {}, 'Participação')),
@@ -333,13 +337,77 @@ function proximaMini() {
   while (miniAtivas < 3 && filaMini.length) { miniAtivas++; filaMini.shift()().finally(() => { miniAtivas--; proximaMini(); }); }
 }
 
+// Na web não existe o servidor "local" (a página fala com os servidores pela conta).
+const naWeb = () => !C.servidores().some(s => s.id === 'local');
+const EXT_TEXTO = /^(txt|md|markdown|csv|tsv|json|log|xml|ya?ml|ini|toml|py|js|ts|sh|css|html?|sql)$/i;
+
+/** Clicar num arquivo: neste computador com tela abre no programa padrão; num servidor sem tela ou pela web, abre a
+ *  janela com prévia (imagem, texto, PDF, áudio e vídeo) e "Baixar". */
 async function abrirArquivo(a) {
   try {
-    if (T.serv === 'local') return C.abrir({ caminho: a.caminho });
-    C.aviso('Baixando do servidor…');
-    const r = await C.apiOk('/servidores/arquivo', { servidor: T.serv, caminho: a.caminho });
-    await C.abrir({ caminho: r.caminho });
+    if (!naWeb()) {
+      let r = null;
+      try {
+        if (T.serv === 'local') r = await C.api('/abrir', { caminho: a.caminho });
+        else {
+          C.aviso('Baixando do servidor…');
+          const x = await C.apiOk('/servidores/arquivo', { servidor: T.serv, caminho: a.caminho });
+          r = await C.api('/abrir', { caminho: x.caminho });
+        }
+      } catch (e) { r = { erro: e.message }; }
+      if (!r || !r.erro) return;
+      if (!/tela/i.test(r.erro)) return C.aviso(r.erro);   // sem tela (servidor numa VPS): segue para a prévia com Baixar
+    }
+    await janelaArquivo(a);
   } catch (e) { C.aviso(e.message); }
+}
+
+const bytesDe64 = b64 => { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
+
+async function janelaArquivo(a) {
+  const previa = h('div', { class: 'arq-previa' }, h('p', { class: 'fraco pequeno', style: 'padding:10px 12px;margin:0' }, 'Carregando a prévia…'));
+  const urls = [];
+  let blob = null;
+  // o conteúdo vem pelo /servidores/op; pela web (rede da conta) só arquivos pequenos, os grandes baixam trancados
+  const pegar = async () => {
+    if (blob) return blob;
+    const r = await op('biblioteca_arquivo', { caminho: a.caminho });
+    if (r.grande) return null;
+    return (blob = new Blob([bytesDe64(r.dados)], { type: r.mime || 'application/octet-stream' }));
+  };
+  const urlDe = b => { const u = URL.createObjectURL(b); urls.push(u); return u; };
+  const baixar = async () => {
+    let b = await pegar();
+    if (!b && naWeb()) return C.apiOk('/servidores/arquivo', { servidor: T.serv, caminho: a.caminho });   // a web baixa o blob trancado
+    if (!b && T.serv !== 'local') {   // janela deste computador, arquivo grande de outro servidor: traz para cá primeiro
+      const x = await C.apiOk('/servidores/arquivo', { servidor: T.serv, caminho: a.caminho });
+      const r = await C.apiOk('/servidores/op', { servidor: 'local', op: 'biblioteca_arquivo', args: { caminho: x.caminho } });
+      if (r.dados) b = new Blob([bytesDe64(r.dados)], { type: r.mime });
+    }
+    if (!b) throw new Error('Esse arquivo é grande demais para baixar por aqui (máximo 40 MB).');
+    const l = h('a', { href: urlDe(b), download: a.nome });
+    document.body.append(l); l.click(); l.remove();
+  };
+  const fechar = dialogo(a.nome, [previa, h('p', { class: 'fraco pequeno' }, [tamanho(a.tamanho), dataCurta(a.t)].join(' · '))],
+    [botao('Baixar', baixar, 'principal')]);
+  const fundo = [...document.querySelectorAll('.fundo-modal')].pop();
+  new MutationObserver((_, ob) => { if (!fundo.isConnected) { ob.disconnect(); setTimeout(() => urls.forEach(u => URL.revokeObjectURL(u)), 60000); } }).observe(document.body, { childList: true });
+  const ext = (a.ext || '').toLowerCase(), cabe = a.tamanho <= (naWeb() ? 120000 : 15000000);
+  const nada = txt => previa.replaceChildren(h('p', { class: 'fraco pequeno', style: 'padding:10px 12px;margin:0' }, txt));
+  const tipoPrevia = a.tipo === 'imagem' ? 'imagem' : ext === 'pdf' ? 'pdf' : EXT_TEXTO.test(ext) ? 'texto' : ['audio', 'video'].includes(a.tipo) ? a.tipo : '';
+  if (!tipoPrevia) return nada('Sem prévia para este tipo de arquivo. Use "Baixar".');
+  if (!cabe) return nada('Arquivo grande demais para a prévia. Use "Baixar".');
+  try {
+    const b = await pegar();
+    if (!b) return nada('Arquivo grande demais para a prévia. Use "Baixar".');
+    if (tipoPrevia === 'texto') {
+      const t = await b.slice(0, 200000).text();
+      previa.replaceChildren(ext === 'md' && C.textoRico ? h('div', { style: 'padding:10px 12px' }, C.textoRico(t)) : h('pre', {}, t));
+    } else if (tipoPrevia === 'imagem') previa.replaceChildren(h('img', { src: urlDe(b), alt: a.nome }));
+    else if (tipoPrevia === 'pdf') previa.replaceChildren(h('iframe', { src: urlDe(new Blob([b], { type: 'application/pdf' })), title: a.nome }));
+    else previa.replaceChildren(h(tipoPrevia, { src: urlDe(b), controls: true, style: 'display:block;width:100%' }));
+  } catch (e) { nada(e.message); }
+  return fechar;
 }
 
 // ---------- Fluxos: editor visual em grafo (nós ligados por setas), modelos com miniatura e histórico por nó ----------

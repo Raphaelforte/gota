@@ -3347,8 +3347,12 @@ def _extra_uso(a, m):
         except Exception as ex:
             log(f'uso planos: {ex}')
     nomes = {g['id']: g['nome'] for g in gotas()}
+    lista_g = [{'id': k, 'nome': nomes[k], 'msgs': v} for k, v in por_gota.items() if k in nomes]
+    apagadas = sum(v for k, v in por_gota.items() if k not in nomes)   # gota que não existe mais: sem o id cru
+    if apagadas:
+        lista_g.append({'id': '', 'nome': 'Gota apagada' if len(por_gota) - len(lista_g) == 1 else 'Gotas apagadas', 'msgs': apagadas, 'apagada': True})
     return {'dias': dias, 'provedores': sorted(totais.values(), key=lambda x: -x['msgs']), 'planos': planos,
-            'gotas': sorted([{'id': k, 'nome': nomes.get(k, k), 'msgs': v} for k, v in por_gota.items()], key=lambda x: -x['msgs'])}
+            'gotas': sorted(lista_g, key=lambda x: -x['msgs'])}
 
 
 # ----- tópicos: "delegue e volte para uma resposta" (tarefas em paralelo, cada uma numa sessão própria) -----
@@ -3689,6 +3693,24 @@ def _extra_miniatura(a, m):
     ext = c.rsplit('.', 1)[-1].lower()
     mime = {'jpg': 'jpeg', 'svg': 'svg+xml'}.get(ext, ext)
     return {'dados': f'data:image/{mime};base64,' + base64.b64encode(open(c, 'rb').read()).decode()}
+
+
+def _extra_biblioteca_arquivo(a, m):
+    """Biblioteca num servidor sem tela ou pela web: o conteúdo do arquivo, para a prévia e o "Baixar" do navegador.
+    Pela rede a mensagem tem limite: arquivo grande volta só com 'grande' (aí a web baixa pelo /servidores/arquivo)."""
+    import mimetypes
+    c = _caminho_permitido(a.get('caminho'))
+    tam = os.path.getsize(c)
+    mime = mimetypes.guess_type(c)[0] or ('text/markdown' if c.lower().endswith('.md') else 'application/octet-stream')
+    r = {'nome': os.path.basename(c), 'tamanho': tam, 'mime': mime}
+    limite = int(a.get('limite') or 0) or (120_000 if m.get('de_aparelho') else 40_000_000)
+    if tam > min(limite, 120_000 if m.get('de_aparelho') else 40_000_000):
+        return dict(r, grande=True)
+    with open(c, 'rb') as f:
+        return dict(r, dados=base64.b64encode(f.read()).decode())
+
+
+_SERVIR_EXTRA['biblioteca_arquivo'] = _extra_biblioteca_arquivo
 
 
 # ----- fluxos: rotinas visuais em grafo (nós ligados por setas), gatilho por horário, intervalo, dia do mês ou manual -----
