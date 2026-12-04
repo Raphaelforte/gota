@@ -2040,15 +2040,46 @@ function subtitulo(it) {
   return c.servico || NOME_TIPO[it.tipo];
 }
 
+const ehCentral = () => !!(T.cofre && T.cofre.central && T.cofre.central.modo === 'central');
+const ONDE_TXT = { local: 'Só neste servidor', todos: 'Em todos os meus aparelhos', escolhidos: 'Em servidores escolhidos' };
+
+/** Onde o item fica, em palavras ("Só no PC", "Em todos os meus aparelhos", "No PC e na VPS", "No cofre central (VPS)"). */
+function ondeResumo(it) {
+  const c = (T.cofre || {}).central || {};
+  if (ehCentral()) return 'No cofre central (' + (c.casa_nome || 'outro servidor') + ')';
+  if (it.onde === 'todos') return 'Em todos os meus aparelhos';
+  const nomes = Object.fromEntries((T.cofreServs || []).map(s => [s.id, s.nome]));
+  if (it.onde === 'escolhidos') return 'Em: ' + (it.servidores || []).map(i => nomes[i] || 'servidor removido').join(', ');
+  return 'Só no ' + (T.cofreEuNome || 'servidor daqui');
+}
+function usoResumo(it) {
+  if (it.uso === 'nenhuma') return 'só eu vejo';
+  if (it.uso === 'todas' || (it.gotas || []).includes('*')) return 'todas as gotas';
+  const n = (it.gotas || []).length;
+  return n ? `${n} gota${n > 1 ? 's' : ''}` : 'nenhuma gota liberada (pede aprovação)';
+}
+function seloOnde(it) {
+  if (ehCentral()) return h('span', { class: 'etiqueta selo-central', title: ondeResumo(it) }, C.icone('servidor', 11), ' Central');
+  if (it.onde && it.onde !== 'local') return h('span', { class: 'etiqueta selo-compart', title: ondeResumo(it) }, C.icone('rede', 11), ' Compartilhado');
+  return h('span', { class: 'etiqueta selo-local', title: ondeResumo(it) }, 'Local');
+}
+
 async function telaCofre() {
   let e;
   try { e = T.cofre = await opCofre('estado'); } catch (x) { acoes(seletorServidor()); return vazio('O cofre não está disponível neste servidor.', x.message); }
-  if (e.trancado) { acoes(seletorServidor()); return destrancarCofre(e); }
+  const central = e.central && e.central.modo === 'central';
+  const seletor = central ? h('span', { class: 'etiqueta selo-central', title: 'Todos os servidores usam o mesmo cofre' }, C.icone('servidor', 12), ' Cofre central: ' + (e.central.sou_casa ? 'este servidor' : e.central.casa_nome)) : seletorServidor();
+  if (e.erro_central) { acoes(seletor); return h('div', { class: 'cofre-tranca' }, h('span', { class: 'cofre-ic grande' }, C.icone('servidor', 30)), h('h2', {}, 'Cofre central fora do ar'), h('p', { class: 'fraco' }, e.erro_central),
+    e.aqui_esperando ? h('p', { class: 'pequeno laranja-txt' }, `${e.aqui_esperando} item(ns) deste servidor esperando para ir ao cofre central.`) : null,
+    h('div', { class: 'linha', style: 'justify-content:center' }, botao('Tentar de novo', () => C.recarregar(), 'principal'), botao('Onde fica o cofre', () => ondeFicaCofre(e)))); }
+  if (e.trancado) { acoes(seletor); return destrancarCofre(e); }
   const busca = h('input', { type: 'search', class: 'busca-tela', placeholder: 'Buscar no cofre', value: T.cofreBusca || '' });
   busca.addEventListener('input', () => { T.cofreBusca = busca.value; desenhar(); });
-  acoes(seletorServidor(), busca, botaoIc('mais', 'Novo', () => editarItem(null), 'principal'));
+  acoes(seletor, busca, botaoIc('mais', 'Novo', () => editarItem(null), 'principal'));
   const r = await opCofre('listar');
   T.cofreGotas = r.gotas || [];
+  T.cofreServs = r.servidores || [];
+  T.cofreEu = r.eu || 'local'; T.cofreEuNome = r.eu_nome || '';
   const itens = r.itens || [];
   const aba = T.cofreAba || '';
   const ir = a => () => { T.cofreAba = a; C.recarregar(); };
@@ -2061,7 +2092,7 @@ async function telaCofre() {
     e.pedidos && e.pedidos.length ? navItem('sino', 'Pedidos das gotas', e.pedidos.length, aba === 'pedidos', ir('pedidos')) : null,
     fracas.length ? navItem('alerta', 'Senhas fracas', fracas.length, aba === 'fracas', ir('fracas'), 'Fracas ou repetidas em mais de um site') : null,
     navItem('relogio', 'Atividade', null, aba === 'atividade', ir('atividade'), 'Quem usou o quê, quando e para quê'),
-    navItem('config', 'Ajustes', null, aba === 'ajustes', ir('ajustes'), 'PIN, trancar sozinho, importar, exportar, sincronizar'));
+    navItem('config', 'Ajustes', null, aba === 'ajustes', ir('ajustes'), 'Onde fica o cofre, PIN, trancar sozinho, importar, exportar, compartilhar'));
   const corpo = h('div', { class: 'lado-corpo cofre' });
   function desenhar() {
     if (aba === 'atividade') return atividadeCofre(corpo);
@@ -2071,7 +2102,9 @@ async function telaCofre() {
     const l = (aba === 'fracas' ? fracas : itens.filter(x => !aba || x.tipo === aba)).filter(x => !q || [x.titulo, x.nome, ...Object.values(x.campos || {}), ...(x.tags || [])].join(' ').toLowerCase().includes(q));
     const tit = h('div', { class: 'loja-tit' }, h('h2', {}, aba === 'fracas' ? 'Senhas fracas ou repetidas' : aba ? TIPOS_COFRE[aba][0] : 'Cofre'),
       h('p', { class: 'fraco' }, aba === 'fracas' ? 'Troque estas senhas no site e atualize aqui (use “Gerar” para criar uma forte).'
-        : 'Suas gotas usam o que está aqui sem ver os valores: elas escrevem {{cofre:nome}} e a Gota troca na hora, escondendo o valor nas respostas.'));
+        : 'Suas gotas usam o que está aqui sem ver os valores: elas escrevem {{cofre:nome}} e a Gota troca na hora, escondendo o valor nas respostas.'),
+      central ? h('p', { class: 'pequeno cofre-onde' }, C.icone('servidor', 13), e.central.sou_casa ? ' Este servidor é o cofre central: as gotas dos outros servidores pedem para cá a cada uso (nada fica guardado lá).'
+        : ` Cofre central no ${e.central.casa_nome}: os itens ficam só lá; este servidor pede cada uso pela rede trancada.`) : null);
     if (!itens.length) return corpo.replaceChildren(tit, vazio('O cofre está vazio.', 'Guarde senhas, chaves de API, tokens e servidores. Ou importe do Chrome, Bitwarden ou 1Password em Ajustes.', 'gota', 'grafite'),
       h('div', { class: 'linha', style: 'justify-content:center' }, botaoIc('mais', 'Guardar o primeiro', () => editarItem(null), 'principal'), botao('Importar', () => { T.cofreAba = 'ajustes'; C.recarregar(); })));
     corpo.replaceChildren(tit, l.length ? h('div', { class: 'cofre-lista' }, ...l.map(linhaCofre)) : h('p', { class: 'fraco' }, 'Nada com essa busca.'));
@@ -2084,9 +2117,10 @@ function linhaCofre(it) {
   const [, ic] = TIPOS_COFRE[it.tipo] || ['', 'cadeado'];
   const nG = (it.gotas || []).includes('*') ? null : (it.gotas || []).length;
   const selos = [
-    it.pendente ? h('span', { class: 'etiqueta laranja', title: 'Veio do chat: guarde ou apague (some em 24 h)' }, 'do chat') : null,
+    it.pendente ? h('span', { class: 'etiqueta laranja', title: 'Veio do chat: guarde ou apague (some em 24 h)' }, 'do chat') : seloOnde(it),
+    it.uso === 'nenhuma' ? h('span', { class: 'etiqueta', title: 'Nenhuma gota pode usar' }, 'só eu') : null,
     it.aprovar ? h('span', { class: 'etiqueta', title: 'Pede a sua aprovação a cada uso' }, C.icone('cadeado', 11), ' aprovação') : null,
-    nG != null ? h('span', { class: 'etiqueta', title: 'Só algumas gotas podem usar' }, nG ? `${nG} gota${nG > 1 ? 's' : ''}` : 'nenhuma gota') : null,
+    nG != null && it.uso !== 'nenhuma' ? h('span', { class: 'etiqueta', title: 'Só algumas gotas podem usar' }, nG ? `${nG} gota${nG > 1 ? 's' : ''}` : 'nenhuma gota') : null,
     it.forca != null && it.forca < 2 ? h('span', { class: 'etiqueta vermelha' }, 'fraca') : null,
     it.repetida ? h('span', { class: 'etiqueta laranja', title: 'A mesma senha está em outro item' }, 'repetida') : null,
   ].filter(Boolean);
@@ -2098,7 +2132,8 @@ function linhaCofre(it) {
   const linha = h('div', { class: 'cofre-linha', tabindex: 0, onclick: () => editarItem(it), onkeydown: ev => { if (ev.key === 'Enter') editarItem(it); } },
     h('span', { class: 'cofre-ic tipo-' + it.tipo }, C.icone(ic, 16)),
     h('span', { class: 'app-txt' }, h('b', {}, it.titulo, h('code', { class: 'cofre-marca', title: 'Marcador que as gotas usam' }, `{{cofre:${it.nome}}}`)),
-      h('small', {}, subtitulo(it) || NOME_TIPO[it.tipo], it.usado ? ' · usado ' + dataCurta(it.usado) : '')),
+      h('small', {}, subtitulo(it) || NOME_TIPO[it.tipo], it.usado ? ' · usado ' + dataCurta(it.usado) : ''),
+      h('small', { class: 'cofre-compart' }, ondeResumo(it) + ' · ' + usoResumo(it))),
     h('span', { class: 'cofre-selos' }, ...selos),
     it.tem.includes('totp') ? h('button', { class: 'mini-bt', title: 'Copiar o código 2FA', onclick: async ev => { ev.stopPropagation(); try { const x = await opCofre('totp', { id: it.id }); copiarSegredo(x.codigo, `Código ${x.codigo} copiado (vale mais ${x.resta} s)`); } catch (e) { C.aviso(e.message); } } }, C.icone('relogio', 14)) : null,
     it.tipo === 'login' && it.campos.usuario ? h('button', { class: 'mini-bt', title: 'Copiar o usuário', onclick: ev => { ev.stopPropagation(); navigator.clipboard.writeText(it.campos.usuario).then(() => C.aviso('Usuário copiado.')); } }, C.icone('pessoa', 14)) : null,
@@ -2151,15 +2186,45 @@ async function editarItem(it) {
   const selTipo = h('select', { disabled: !novo }, ...Object.keys(TIPOS_COFRE).map(t => h('option', { value: t, selected: t === tipo }, NOME_TIPO[t])));
   const campos = h('div', {});
   const entradas = {};
-  const todas = h('input', { type: 'checkbox', class: 'alternador', checked: !it || (it.gotas || []).includes('*') });
   const aprovar = h('input', { type: 'checkbox', class: 'alternador', checked: it ? !!it.aprovar : tipo === 'cartao' });
+  // Quem pode usar: todas / escolhidas (de qualquer servidor da conta) / nenhuma (só eu vejo)
+  const usoAtual = it ? (it.uso || ((it.gotas || []).includes('*') ? 'todas' : 'escolhidas')) : 'todas';
+  const selUso = h('select', { class: 'curto-cfg' }, ...[['todas', 'Todas as gotas'], ['escolhidas', 'Gotas escolhidas'], ['nenhuma', 'Nenhuma (só eu vejo)']].map(([v, n]) => h('option', { value: v, selected: v === usoAtual }, n)));
   const listaG = h('div', { class: 'cofre-gotas' });
-  const desenharGotas = () => {
-    listaG.hidden = todas.checked;
-    listaG.replaceChildren(...(T.cofreGotas || []).map(g => h('label', { class: 'pop-check' }, h('input', { type: 'checkbox', value: g.id, checked: it && (it.gotas || []).includes(g.id) }), g.nome)));
+  const marcadas = new Set(it ? (it.gotas || []).filter(g => g !== '*') : []);
+  const central = ehCentral(), naConta = (T.cofreServs || []).length > 1 || (T.cofreEu && T.cofreEu !== 'local');
+  // Onde fica este item: só aqui / todos os meus aparelhos / servidores escolhidos
+  const selOnde = h('select', { class: 'curto-cfg', disabled: !naConta }, ...Object.entries(ONDE_TXT).map(([v, n]) => h('option', { value: v, selected: v === ((it && it.onde) || 'local') }, n)));
+  const servsMarcados = new Set(it ? (it.servidores || []) : []);
+  const listaS = h('div', { class: 'cofre-gotas' });
+  const aviso = h('p', { class: 'pequeno laranja-txt' });
+  const desenharServs = () => {
+    listaS.hidden = selOnde.value !== 'escolhidos';
+    listaS.replaceChildren(...(T.cofreServs || []).map(sv => h('label', { class: 'pop-check' }, h('input', { type: 'checkbox', value: sv.id, checked: sv.este || servsMarcados.has(sv.id), disabled: sv.este,
+      onchange: ev => { ev.target.checked ? servsMarcados.add(sv.id) : servsMarcados.delete(sv.id); conferir(); } }), sv.nome + (sv.este ? ' (este)' : sv.online ? '' : ' · desligado'))));
   };
-  todas.addEventListener('change', desenharGotas);
-  desenharGotas();
+  /** Gota de outro servidor marcada e o item não está lá: o item passa a ficar lá também (no cofre central não precisa). */
+  const conferir = () => {
+    aviso.textContent = '';
+    if (central || selUso.value !== 'escolhidas') return;
+    const fora = (T.cofreGotas || []).filter(g => marcadas.has(g.id) && !g.este && selOnde.value !== 'todos' && !(selOnde.value === 'escolhidos' && servsMarcados.has(g.servidor)));
+    if (!fora.length) return;
+    if (selOnde.value === 'local') selOnde.value = 'escolhidos';
+    fora.forEach(g => servsMarcados.add(g.servidor));
+    desenharServs();
+    aviso.textContent = 'Para ' + fora.map(g => g.nome).join(', ') + ' usar, o item passa a ficar também em ' + [...new Set(fora.map(g => g.servidor_nome))].join(', ') + '.';
+  };
+  const desenharGotas = () => {
+    listaG.hidden = selUso.value !== 'escolhidas';
+    const porServ = {};
+    for (const g of T.cofreGotas || []) (porServ[g.servidor_nome] = porServ[g.servidor_nome] || []).push(g);
+    listaG.replaceChildren(...Object.entries(porServ).map(([sn, gs]) => h('div', { class: 'cofre-gotas-serv' }, h('small', { class: 'fraco' }, sn),
+      ...gs.map(g => h('label', { class: 'pop-check', title: g.id }, h('input', { type: 'checkbox', value: g.id, checked: marcadas.has(g.id) || (g.este && it && (it.gotas || []).includes(g.id.split('/').pop())),
+        onchange: ev => { ev.target.checked ? marcadas.add(g.id) : marcadas.delete(g.id); conferir(); } }), g.nome + ' · ' + g.servidor_nome)))));
+  };
+  selUso.addEventListener('change', () => { desenharGotas(); conferir(); });
+  selOnde.addEventListener('change', () => { desenharServs(); conferir(); });
+  desenharGotas(); desenharServs();
   const desenharCampos = () => {
     for (const k in entradas) delete entradas[k];
     campos.replaceChildren(...TIPOS_COFRE[tipo][2].map(([k, rot, seg]) => {
@@ -2197,18 +2262,27 @@ async function editarItem(it) {
       if (seg && !inp.value && it && it.tem.includes(k) && !revelado) continue;   // não mexeu: fica como estava
       cs[k] = inp.value;
     }
-    const gs = todas.checked ? ['*'] : [...listaG.querySelectorAll('input:checked')].map(x => x.value);
-    const x = await opCofre('salvar', { item: { id: it && it.id, tipo, titulo: tit.value, nome: nome.value, campos: cs, gotas: gs, aprovar: aprovar.checked, pendente: false } });
+    const uso = selUso.value;
+    const gs = uso === 'todas' ? ['*'] : uso === 'nenhuma' ? [] : [...listaG.querySelectorAll('input:checked')].map(x => x.value);
+    const item = { id: it && it.id, tipo, titulo: tit.value, nome: nome.value, campos: cs, gotas: gs, uso, aprovar: aprovar.checked, pendente: false };
+    if (!central && naConta) { item.onde = selOnde.value; item.servidores = [...listaS.querySelectorAll('input:checked')].map(x => x.value); }
+    const antes = it ? it.onde || 'local' : 'local';
+    if (it && antes !== 'local' && item.onde === 'local' && !confirm('Deixar de compartilhar? As cópias deste item nos outros aparelhos serão apagadas (aqui ele continua).')) return;
+    const x = await opCofre('salvar', { item });
     clearTimeout(relogio); fechar(); C.aviso(novo ? `Guardado: use {{cofre:${x.nome}}} nas gotas.` : 'Salvo.'); C.recarregar();
   };
   const fechar = dialogo(novo ? 'Guardar no cofre' : it.titulo, [
     novo ? campo('Tipo', selTipo) : h('p', { class: 'fraco pequeno' }, NOME_TIPO[tipo] + (it.criado ? ' · criado ' + dataCurta(it.criado) : '') + (it.usos ? ` · usado ${it.usos}×` : '') + (it.origem && it.origem !== 'este aparelho' ? ' · ' + it.origem.replace('gota:', 'por gota ').replace('importado:', 'importado do ') : '')),
     it && it.pendente ? h('p', { class: 'laranja-txt pequeno' }, 'Veio do chat e está guardado só por 24 h. Salve para manter.') : null,
     h('div', { class: 'linha cofre-2col' }, campo('Título', tit), campo('Nome nas gotas', nome)), marcador, campos, totp, mostrar,
+    h('div', { class: 'cfg-sec' }, 'Onde fica este item'),
+    h('div', { class: 'cfg-grupo' }, central
+      ? h('div', { class: 'opcao-linha' }, h('div', { class: 'opcao-txt' }, h('b', {}, ondeResumo(it || {})), h('small', {}, 'Com o cofre central, os itens ficam só lá; os outros servidores pedem cada uso pela rede (Ajustes › Onde fica o cofre).')))
+      : h('div', {}, h('div', { class: 'opcao-linha' }, h('div', { class: 'opcao-txt' }, h('b', {}, 'Guardar em'), h('small', {}, naConta ? 'Cada aparelho guarda a cópia trancada com a chave dele. Deixar de compartilhar apaga as cópias.' : 'Entre na Conta Gota para levar o item aos seus outros aparelhos.')), selOnde), listaS)),
     h('div', { class: 'cfg-sec' }, 'Quem pode usar'),
     h('div', { class: 'cfg-grupo' },
-      h('div', { class: 'opcao-linha' }, h('div', { class: 'opcao-txt' }, h('b', {}, 'Todas as gotas'), h('small', {}, 'Desligue para escolher quais gotas podem usar. As outras precisam da sua aprovação.')), todas),
-      listaG,
+      h('div', { class: 'opcao-linha' }, h('div', { class: 'opcao-txt' }, h('b', {}, 'Gotas'), h('small', {}, 'Escolha gotas de qualquer servidor da conta. As outras precisam da sua aprovação; com "só eu vejo", nenhuma gota usa.')), selUso),
+      listaG, aviso,
       h('div', { class: 'opcao-linha' }, h('div', { class: 'opcao-txt' }, h('b', {}, 'Pedir aprovação a cada uso'), h('small', {}, 'Você vê o comando no cartão e decide (Permitir ou Negar).')), aprovar))].filter(Boolean), [
     !novo ? botao('Apagar', async () => { if (!confirm(`Apagar “${it.titulo}” do cofre? As gotas deixam de conseguir usar.`)) return; await opCofre('apagar', { id: it.id }); clearTimeout(relogio); fechar(); C.aviso('Apagado.'); C.recarregar(); }, 'link perigo-txt') : null,
     !novo ? botao('Atividade', () => { clearTimeout(relogio); fechar(); T.cofreAba = 'atividade'; T.cofreItem = it.nome; C.recarregar(); }, 'link') : null,
@@ -2291,10 +2365,18 @@ function ajustesCofre(corpo, e) {
     if (novo && prompt('Repita o PIN:') !== novo) return C.aviso('Os PINs não batem.');
     try { await opCofre('pin', { atual, novo }); C.aviso(novo ? 'PIN ligado.' : 'PIN removido.'); C.recarregar(); } catch (x) { C.aviso(x.message); }
   };
-  corpo.replaceChildren(h('div', { class: 'loja-tit' }, h('h2', {}, 'Ajustes do cofre'), h('p', { class: 'fraco' }, `${e.itens || 0} itens · trancado no disco deste servidor (nada em texto puro).`)),
+  const c = e.central || {}, central = c.modo === 'central';
+  corpo.replaceChildren(h('div', { class: 'loja-tit' }, h('h2', {}, 'Ajustes do cofre'), h('p', { class: 'fraco' }, `${e.itens || 0} itens · trancado no disco ${central && !c.sou_casa ? 'do ' + c.casa_nome : 'deste servidor'} (nada em texto puro).`)),
+    h('div', { class: 'cfg-sec' }, 'Onde fica o cofre'),
+    h('div', { class: 'cfg-grupo' },
+      linha(central ? (c.sou_casa ? 'Cofre central neste servidor' : 'Cofre central no ' + c.casa_nome) : 'Cada servidor tem o seu',
+        central ? (c.sou_casa ? 'Os outros servidores não guardam cópia: pedem cada uso para cá pela rede trancada.' : (c.casa_online ? 'Ligado agora. ' : 'Desligado agora: as gotas não conseguem usar o cofre até ele voltar. ') + 'Este servidor não guarda cópia.')
+          : 'Cada servidor guarda os próprios itens. Em cada item você escolhe se ele fica só ali, em todos os seus aparelhos ou em alguns.',
+        botao('Mudar', () => ondeFicaCofre(e))),
+      e.aqui_esperando ? linha(`${e.aqui_esperando} item(ns) esperando`, 'Ainda estão neste servidor e vão para o cofre central assim que ele estiver online.', null) : null),
     h('div', { class: 'cfg-sec' }, 'Segurança'),
     h('div', { class: 'cfg-grupo' },
-      linha('PIN do cofre', e.tem_pin ? 'Ligado: depois de reiniciar, o cofre só abre com o PIN.' : 'Sem PIN: o cofre abre com a chave deste aparelho (arquivo protegido). Com PIN, nem quem copiar os arquivos consegue abrir.', botao(e.tem_pin ? 'Mudar' : 'Ligar PIN', pin)),
+      e.remoto ? linha('PIN do cofre', (e.tem_pin ? 'Ligado. ' : 'Sem PIN. ') + 'O PIN só muda no próprio servidor do cofre.', null) : linha('PIN do cofre', e.tem_pin ? 'Ligado: depois de reiniciar, o cofre só abre com o PIN.' : 'Sem PIN: o cofre abre com a chave deste aparelho (arquivo protegido). Com PIN, nem quem copiar os arquivos consegue abrir.', botao(e.tem_pin ? 'Mudar' : 'Ligar PIN', pin)),
       linha('Trancar sozinho', 'Com PIN: tranca depois de um tempo sem uso.', auto),
       e.tem_pin ? linha('Trancar agora', '', botao('Trancar', async () => { await opCofre('trancar'); C.recarregar(); })) : null,
       e.remoto ? null : linha('Ver senhas de outros aparelhos', 'Deixa a janela do PC, a Gota na web e o app de outros aparelhos da conta verem e copiarem valores (pela rede trancada).', alt(e.revelar_remoto, v => cfg({ revelar_remoto: v })))),
@@ -2304,10 +2386,33 @@ function ajustesCofre(corpo, e) {
     h('div', { class: 'cfg-grupo' },
       linha('Importar', 'CSV do Chrome, Edge, Firefox, Bitwarden, 1Password, LastPass ou KeePass, ou uma exportação da Gota (.gotacofre).', h('span', {}, arquivo, botao('Escolher arquivo', () => arquivo.click()))),
       linha('Exportar', 'Arquivo cifrado com uma senha que você escolhe (abre em outra Gota).', botao('Exportar', exportar))),
-    h('div', { class: 'cfg-sec' }, 'Sincronizar'),
+    ...(central ? [] : [h('div', { class: 'cfg-sec' }, 'Compartilhar com os meus aparelhos'),
     h('div', { class: 'cfg-grupo' },
-      e.remoto ? null : linha('Sincronizar entre os meus aparelhos', 'Junta este cofre com o dos outros servidores da Conta Gota que também ligarem isto. Viaja trancado com a sua frase: o servidor da conta não vê nada.', alt(e.sync, v => cfg({ sync: v }))),
-      linha('Sincronizar agora', '', botao('Sincronizar', async () => { const r = await opCofre('sincronizar'); C.aviso((r.feitos.length ? 'Sincronizado com ' + r.feitos.join(', ') : 'Nenhum outro aparelho com a sincronização ligada e online.') + (r.erros.length ? ' · ' + r.erros.join('; ') : '')); C.recarregar(); }))));
+      linha('Compartilhar todos com os meus aparelhos', 'Todos os itens passam a ficar em todos os servidores da conta (cada um com a cópia trancada). Depois dá para mudar item por item.',
+        botao('Compartilhar todos', async () => { if (!confirm('Levar TODOS os itens do cofre para todos os seus aparelhos?')) return; try { const r = await opCofre('compartilhar_todos'); C.aviso(`${r.mudados} item(ns) compartilhado(s).` + (r.erros && r.erros.length ? ' · ' + r.erros.join('; ') : '')); C.recarregar(); } catch (x) { C.aviso(x.message); } })),
+      linha('Atualizar as cópias agora', 'Acontece sozinho ao salvar um item compartilhado e a cada 10 minutos.', botao('Atualizar', async () => { try { const r = await opCofre('sincronizar'); C.aviso((r.feitos.length ? 'Feito: ' + r.feitos.join(', ') : 'Nenhum outro aparelho online.') + (r.erros.length ? ' · ' + r.erros.join('; ') : '')); C.recarregar(); } catch (x) { C.aviso(x.message); } })),
+      e.remoto ? null : linha('Aceitar itens compartilhados', 'Deixa os seus outros aparelhos guardarem aqui os itens que você compartilhar com este servidor.', alt(e.receber, v => cfg({ receber: v }))))]));
+}
+
+/** "Onde fica o cofre": cada servidor tem o seu, ou um cofre central num servidor escolhido (vale para a conta toda). */
+async function ondeFicaCofre(e) {
+  const c = e.central || {};
+  let servs = T.cofreServs || [];
+  if (!servs.length || e.erro_central) { try { servs = (await op('cofre', { acao: 'listar' })).servidores || []; } catch { servs = C.servidores().filter(s => s.v >= 2).map(s => ({ id: s.id, nome: s.nome, online: s.online, este: s.id === 'local' })); } }
+  const modo = h('div', { class: 'cofre-modos' });
+  const opc = (v, tit, txt) => h('label', { class: 'cofre-modo' }, h('input', { type: 'radio', name: 'cofre-modo', value: v, checked: (c.modo || 'cada') === v }), h('span', {}, h('b', {}, tit), h('small', { class: 'fraco' }, txt)));
+  const casa = h('select', {}, ...servs.map(s => h('option', { value: s.este ? (c.eu || 'local') : s.id, selected: c.casa ? c.casa === s.id || (s.este && c.casa === c.eu) : s.este }, s.nome + (s.este ? ' (este)' : '') + (s.online ? '' : ' · desligado'))));
+  modo.append(opc('cada', 'Cada servidor tem o seu', 'Cada servidor guarda os próprios itens. Em cada item você escolhe se ele fica só ali, em todos os seus aparelhos ou em alguns.'),
+    opc('central', 'Cofre central num servidor', 'Um servidor guarda tudo (ex.: o PC ou a VPS). Os outros não guardam cópia: quando uma gota de lá precisa de um segredo, pede ao cofre central a cada uso. Se ele estiver desligado, o uso falha.'));
+  const linhaCasa = h('label', { class: 'cofre-campo' }, 'Servidor do cofre central', casa);
+  const ver = () => { linhaCasa.hidden = modo.querySelector('input:checked').value !== 'central'; };
+  modo.addEventListener('change', ver); ver();
+  const fechar = dialogo('Onde fica o cofre', [modo, linhaCasa,
+    h('p', { class: 'pequeno fraco' }, 'Vale para todos os servidores da sua Conta Gota. Ao escolher um cofre central, os itens dos outros servidores vão para ele e saem de lá. Voltando para "cada servidor tem o seu", tudo fica no servidor central (compartilhe item por item depois).')], [
+    botao('Aplicar', async () => {
+      const m = modo.querySelector('input:checked').value;
+      try { const r = await C.apiOk('/servidores/op', { servidor: 'local', op: 'cofre', args: { acao: 'modo', modo: m, casa: casa.value } }); fechar(); C.aviso('Pronto: ' + (m === 'central' ? 'cofre central no ' + (r.central.casa_nome || '?') : 'cada servidor tem o seu') + (r.erros && r.erros.length ? ' · não avisei: ' + r.erros.join('; ') + ' (avisa sozinho quando ligar)' : '')); T.cofreAba = ''; setTimeout(() => C.recarregar(), 800); } catch (x) { C.aviso(x.message); }
+    }, 'principal')]);
 }
 
 export const TELAS = { topicos: telaTopicos, uso: telaUso, biblioteca: telaBiblioteca, fluxos: telaFluxos, email: telaEmail, crm: telaCrm, loja: telaLoja, cofre: telaCofre };

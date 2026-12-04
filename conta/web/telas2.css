@@ -178,3 +178,17 @@
 .canal-form { display:flex; flex-direction:column; gap:8px; max-width:420px; }
 .canal-form input, .canal-form select { width:100%; }
 .canal-codigo { font:600 34px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing:8px; text-align:center; padding:14px; margin:10px 0; border-radius:var(--raio-l); background:rgba(127,127,127,.12); }
+/* onde fica o cofre (rodada 5) */
+.etiqueta.selo-local { background:rgba(148,163,184,.12); color:#cbd5e1; }
+.etiqueta.selo-compart { background:rgba(56,189,248,.14); color:#7dd3fc; display:inline-flex; align-items:center; gap:3px; }
+.etiqueta.selo-central { background:rgba(167,139,250,.16); color:#c4b5fd; display:inline-flex; align-items:center; gap:4px; }
+.cofre-compart { display:block; opacity:.55; font-size:11px; }
+.cofre-onde { display:flex; align-items:center; gap:6px; color:#c4b5fd; margin-top:4px; }
+.cofre-gotas-serv { display:flex; flex-wrap:wrap; gap:4px 14px; align-items:center; width:100%; }
+.cofre-gotas-serv > small { width:100%; text-transform:uppercase; letter-spacing:.5px; font-size:10px; margin-top:4px; }
+.cofre-modos { display:flex; flex-direction:column; gap:8px; }
+.cofre-modo { display:flex; gap:10px; align-items:flex-start; padding:10px 12px; border:1px solid rgba(255,255,255,.08); border-radius:8px; cursor:pointer; }
+.cofre-modo:has(input:checked) { border-color:rgba(167,139,250,.55); background:rgba(167,139,250,.07); }
+.cofre-modo input { width:auto; flex:0 0 auto; margin:3px 0 0; }
+.cofre-modo span { display:flex; flex-direction:column; gap:2px; flex:1; }
+@container (max-width: 560px) { .cofre-selos .selo-local, .cofre-selos .selo-compart, .cofre-selos .selo-central { display:inline-flex; } .cofre-selos { display:flex; } .cofre-selos .etiqueta:not([class*=selo-]) { display:none; } }
