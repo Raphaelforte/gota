@@ -97,7 +97,7 @@ async function telaTopicos() {
       h('p', {}, 'As gotas trabalham em tópicos em paralelo, separados do chat. Cada resposta espera você aqui.')),
     gs.length ? h('div', { class: 'compositor-central' }, sel, campoT, h('button', { class: 'enviar pronto', title: 'Delegar', onclick: delegar }, C.icone('enviar', 18))) : null];
   if (!l.length) return nos;
-  const grupos = [['precisa', 'erro'], ['trabalhando'], ['espera'], ['pronto'], ['concluido']];
+  const grupos = [['precisa'], ['erro'], ['trabalhando'], ['espera'], ['pronto'], ['concluido']];
   const lista = h('div', { class: 'grupo-top' });
   for (const g of grupos) {
     const itens = l.filter(t => g.includes(t.estado));
@@ -106,9 +106,9 @@ async function telaTopicos() {
     lista.append(h('h5', {}, nome, h('span', {}, String(itens.length))));
     for (const t of itens.slice(0, g[0] === 'concluido' ? 12 : 60)) {
       const estado = t.estado === 'trabalhando' ? (t.ultima || 'Trabalhando…') : t.estado === 'espera' ? 'Na fila' : (EST_TOP[t.estado] || [t.estado])[0];
-      lista.append(h('button', { class: 'linha-top', onclick: () => { T.topico = t.id; C.recarregar(); } },
-        h('span', { class: 'etiqueta ' + cor, style: 'margin:0' }, t.lido ? '·' : '●'),
-        h('span', { class: 't' }, t.titulo), h('span', { class: 'e corta', style: 'max-width:220px' }, estado),
+      lista.append(h('button', { class: 'linha-top' + (t.lido ? '' : ' nao-lido'), onclick: () => { T.topico = t.id; C.recarregar(); } },
+        h('span', { class: 'top-ponto ' + cor, title: t.lido ? null : 'Resposta nova', 'aria-label': t.lido ? null : 'Resposta nova' }),
+        h('span', { class: 't' }, t.titulo), h('span', { class: 'e corta' + (t.estado === 'erro' ? ' erro' : ''), style: 'max-width:220px' }, estado),
         C.bolinha(t.cor, 22, 'auto', t.forma)));
     }
   }
@@ -144,20 +144,21 @@ async function detalheTopico(id) {
   if (t.estado === 'trabalhando' || t.estado === 'espera') msgs.append(h('div', { class: 'digitando' }, h('i'), h('i'), h('i'), h('span', {}, t.estado === 'espera' ? 'Na fila: começa quando outro tópico terminar' : 'Trabalhando…')));
   const resp = h('textarea', { rows: 2, placeholder: 'Responder ou pedir um ajuste…', oninput: ev => { T.rascunho = ev.target.value; } }, T.rascunho);
   const ocupado = t.estado === 'trabalhando' || t.estado === 'espera';
+  // "Levar para o chat" leva a última resposta de verdade da gota (nunca uma mensagem de erro)
+  const resultado = [...(t.mensagens || [])].reverse().find(m => m.de === 'ela' && !m.erro && String(m.texto || '').trim());
   return [
     h('div', { class: 'linha', style: 'margin-top:0' }, h('button', { class: 'link', onclick: () => { T.topico = null; T.rascunho = ''; C.recarregar(); } }, '← Todos os tópicos'),
       h('span', { class: 'etiqueta ' + cor }, nome)),
     h('h3', { class: 'topico-tit' }, C.bolinha(g.cor, 26, g.roupa, g.forma), ' ', t.titulo),
-    h('p', { class: 'fraco pequeno' }, `${g.nome} · começou ${dataCurta(t.criado)}` + (t.de ? ` · pedido de ${t.de}` : '')),
+    h('p', { class: 'fraco pequeno' }, `${g.nome} · começou ${dataCurta(t.criado)}` + (!t.de ? '' : t.de === 'este aparelho' ? ' · pedido deste aparelho' : ` · pedido de ${t.de}`)),
     msgs,
     h('div', { class: 'responder-topico' }, resp, h('div', { class: 'linha' },
       botao('Enviar', async () => { if (!resp.value.trim()) return; await op('topico_responder', { id, texto: resp.value }); T.rascunho = ''; C.recarregar(); }, 'principal'),
       ocupado ? botao('Parar', async () => { await op('topico_parar', { id }); C.recarregar(); }, 'perigo') : null,
       !ocupado && t.estado !== 'concluido' ? botao('✓ Concluir', async () => { await op('topico_concluir', { id }); T.topico = null; C.recarregar(); }) : null,
-      botao('Levar para o chat', async () => {
-        const ult = [...(t.mensagens || [])].reverse().find(m => m.de === 'ela');
-        await C.enviarPara(T.serv, t.gota, `Sobre o tópico "${t.titulo}", que você fez separado, o resultado foi:\n\n${(ult || {}).texto || ''}\n\nGuarde isso no contexto desta conversa.`);
-      }, 'link'),
+      resultado ? botao('Levar para o chat', async () => {
+        await C.enviarPara(T.serv, t.gota, `Sobre o tópico "${t.titulo}", que você fez separado, o resultado foi:\n\n${resultado.texto}\n\nGuarde isso no contexto desta conversa.`);
+      }, 'link') : null,
       botao('Apagar', async () => { if (!confirm('Apagar este tópico?')) return; await op('topico_apagar', { id }); T.topico = null; C.recarregar(); }, 'link perigo-txt')))];
 }
 

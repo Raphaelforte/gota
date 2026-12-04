@@ -242,3 +242,14 @@
   .uso-total { font-size:34px; }
   .grade-planos { grid-template-columns:minmax(0, 1fr); }
 }
+
+/* ---------- Tópicos: lista (bolinha de não lido, erro em vermelho) e área de resposta ---------- */
+.linha-top .top-ponto { width:8px; height:8px; border-radius:50%; flex-shrink:0; margin:0 2px; background:transparent; }
+.linha-top.nao-lido .top-ponto { background:#a5b4fc; }
+.linha-top.nao-lido .top-ponto.laranja { background:var(--laranja, #fdba74); }
+.linha-top.nao-lido .top-ponto.vermelha { background:#f87171; }
+.linha-top.nao-lido .top-ponto.verde { background:var(--verde, #86efac); }
+.linha-top.nao-lido .t { font-weight:600; }
+.linha-top .e.erro { color:#fca5a5; }
+/* a área de resposta some no fundo da tela (antes era uma caixa mais escura que terminava de repente) */
+.responder-topico { background:linear-gradient(180deg, transparent, var(--f1, var(--fundo, #1e1e21)) 16px); padding:16px 0 8px; }
