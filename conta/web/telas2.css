@@ -225,6 +225,9 @@
 .arq-previa pre { margin:0; padding:10px 12px; white-space:pre-wrap; word-break:break-word; font-size:12.5px; }
 .arq-previa iframe { display:block; width:100%; height:60vh; border:0; background:#fff; }
 .modal:has(.arq-previa) { width:min(860px, 94vw); }
+.arq-renomear { gap:8px; margin-top:8px; flex-wrap:wrap; }
+.arq-renomear input { flex:1 1 220px; min-width:0; }
+.modal:has(.arq-previa) .modal-pe { flex-wrap:wrap; }
 /* Uso: no celular o gráfico cabe inteiro (uma coluna só) e os valores aparecem com um toque */
 .uso-topo > * { min-width:0; }
 .barras-emp .col { cursor:pointer; }

@@ -391,8 +391,26 @@ async function janelaArquivo(a) {
     const l = h('a', { href: urlDe(b), download: a.nome });
     document.body.append(l); l.click(); l.remove();
   };
-  const fechar = dialogo(a.nome, [previa, h('p', { class: 'fraco pequeno' }, [tamanho(a.tamanho), dataCurta(a.t)].join(' · '))],
-    [botao('Baixar', baixar, 'principal')]);
+  // Renomear e Apagar (o servidor só aceita arquivos das pastas da Biblioteca: pasta Gota e Recebidos)
+  const editar = h('div', { class: 'linha arq-renomear', style: 'display:none' });
+  const renomear = () => {
+    const ent = h('input', { value: a.nome, maxlength: 120, 'aria-label': 'Novo nome do arquivo' });
+    const salvar = async () => {
+      const r = await op('biblioteca_renomear', { caminho: a.caminho, nome: ent.value });
+      fechar(); C.aviso(`Pronto: agora se chama "${r.nome}".`); C.recarregar();
+    };
+    ent.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); salvar().catch(e => C.aviso(e.message)); } });
+    editar.replaceChildren(ent, botao('Salvar nome', salvar, 'principal'), botao('Cancelar', () => { editar.style.display = 'none'; }));
+    editar.style.display = ''; ent.focus();
+    const ponto = a.nome.lastIndexOf('.'); ent.setSelectionRange(0, ponto > 0 ? ponto : a.nome.length);   // seleciona o nome sem a extensão
+  };
+  const apagar = async () => {
+    if (!confirm(`Apagar "${a.nome}" do servidor? Não dá para desfazer.`)) return;
+    await op('biblioteca_apagar', { caminho: a.caminho });
+    fechar(); C.aviso('Arquivo apagado.'); C.recarregar();
+  };
+  const fechar = dialogo(a.nome, [previa, h('p', { class: 'fraco pequeno' }, [tamanho(a.tamanho), dataCurta(a.t)].join(' · ')), editar],
+    [botao('Baixar', baixar, 'principal'), botao('Renomear', renomear), botao('Apagar', apagar, 'link perigo-txt')]);
   const fundo = [...document.querySelectorAll('.fundo-modal')].pop();
   new MutationObserver((_, ob) => { if (!fundo.isConnected) { ob.disconnect(); setTimeout(() => urls.forEach(u => URL.revokeObjectURL(u)), 60000); } }).observe(document.body, { childList: true });
   const ext = (a.ext || '').toLowerCase(), cabe = a.tamanho <= (naWeb() ? 120000 : 15000000);

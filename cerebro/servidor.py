@@ -3781,6 +3781,54 @@ def _extra_biblioteca_arquivo(a, m):
 _SERVIR_EXTRA['biblioteca_arquivo'] = _extra_biblioteca_arquivo
 
 
+def _arquivo_da_biblioteca(c):
+    """Apagar e renomear pela Biblioteca: só arquivos das pastas da Biblioteca (pasta Gota e Recebidos), nunca o
+    'token' nem arquivos ocultos, e nada fora delas (um arquivo citado numa conversa em outra pasta só abre/baixa)."""
+    c = _caminho_permitido(c)
+    raizes = [os.path.realpath(x) + os.sep for x in (PASTA_GOTA_SD, RECEBIDOS)]
+    nome = os.path.basename(c)
+    if not any(c.startswith(r) for r in raizes):
+        raise RuntimeError('Só dá para mudar arquivos da pasta Gota ou dos Recebidos. Este fica em outra pasta do servidor.')
+    if nome == 'token' or nome.startswith('.') or os.path.islink(c):
+        raise RuntimeError('Esse arquivo não pode ser mudado pela Biblioteca.')
+    return c
+
+
+def _extra_biblioteca_apagar(a, m):
+    c = _arquivo_da_biblioteca(a.get('caminho'))
+    os.remove(c)
+    log(f'biblioteca: apagado {c} (por {m.get("de_nome") or "este aparelho"})')
+    return {'ok': True}
+
+
+def _extra_biblioteca_renomear(a, m):
+    c = _arquivo_da_biblioteca(a.get('caminho'))
+    novo = ' '.join(str(a.get('nome') or '').split())
+    if not novo or novo in ('.', '..') or '/' in novo or '\\' in novo or novo.startswith('.') or len(novo) > 120 or '\x00' in novo:
+        raise RuntimeError('Escolha um nome sem barras e que não comece com ponto.')
+    if novo == 'token':
+        raise RuntimeError('Esse nome não pode ser usado.')
+    if '.' not in novo and '.' in os.path.basename(c):   # sem extensão: mantém a do arquivo
+        novo += '.' + os.path.basename(c).rsplit('.', 1)[1]
+    dest = os.path.join(os.path.dirname(c), novo)
+    if os.path.exists(dest):
+        raise RuntimeError('Já existe um arquivo com esse nome nessa pasta.')
+    os.rename(c, dest)
+    try:   # o arquivo continua marcado com o fluxo de onde saiu
+        with _trava_arq_fluxos:
+            d = ler_json(ARQ_FLUXOS, {})
+            if c in d:
+                d[dest] = d.pop(c)
+                gravar_json(ARQ_FLUXOS, d)
+    except Exception as ex:
+        log(f'biblioteca: renomear no índice dos fluxos: {ex}')
+    return {'ok': True, 'caminho': dest, 'nome': novo}
+
+
+_SERVIR_EXTRA['biblioteca_apagar'] = _extra_biblioteca_apagar
+_SERVIR_EXTRA['biblioteca_renomear'] = _extra_biblioteca_renomear
+
+
 # ----- fluxos: rotinas visuais em grafo (nós ligados por setas), gatilho por horário, intervalo, dia do mês ou manual -----
 # Um fluxo tem 'nos' [{id, tipo, x, y, ...campos}] e 'arestas' [{de, para}]; o nó 'gatilho' é a entrada (a configuração
 # do horário fica em f['gatilho']). 'etapas' continua gravado (os nós em ordem) para os aparelhos antigos.
