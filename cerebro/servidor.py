@@ -48,7 +48,7 @@ DIR_CONTAS = f'{PASTA}/contas'
 os.makedirs(EST, exist_ok=True)
 os.makedirs(DIR_CONTAS, mode=0o700, exist_ok=True)
 _travas, _trava_global = {}, threading.Lock()
-ROUPAS = ['auto', 'nenhuma', 'chapeu', 'oculos', 'laco', 'gorro', 'coroa', 'fones', 'flor']
+ROUPAS = ['auto', 'nenhuma', 'chapeu', 'oculos', 'oculos_grau', 'oculos_coracao', 'cartola', 'bone', 'orelhas', 'laco', 'gorro', 'coroa', 'fones', 'flor']
 CORES = ['azul', 'roxo', 'rosa', 'laranja', 'verde', 'amarelo', 'vermelho', 'grafite']
 
 CATALOGO = {

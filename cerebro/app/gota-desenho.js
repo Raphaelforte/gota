@@ -539,6 +539,8 @@ export class Gota {
     if (!roupa || roupa === 'nenhuma' || roupa === 'auto') return;
     const topo = ey - R * 0.62;
     c.save();
+    // os enfeites pendem para +x; encostada na borda direita, espelha para cair para dentro da tela
+    if (this.encaixe > 0.5 && this.lado > 0) { c.translate(ex, 0); c.scale(-1, 1); c.translate(-ex, 0); }
     switch (roupa) {
       case 'chapeu': {
         const b = R * 0.40, hgt = R * 0.95, ax = ex + R * 0.1;
@@ -582,7 +584,7 @@ export class Gota {
         break;
       }
       case 'flor': {
-        const x = ex - R * 0.45, y = topo, k = R * 0.13;
+        const x = ex + R * 0.45, y = topo, k = R * 0.13;
         c.fillStyle = '#fff';
         for (let i = 0; i < 5; i++) { const a = t * 0.4 + i * Math.PI * 2 / 5; c.beginPath(); c.arc(x + Math.cos(a) * k * 1.3, y + Math.sin(a) * k * 1.3, k, 0, 2 * Math.PI); c.fill(); }
         c.fillStyle = '#FACC15'; c.beginPath(); c.arc(x, y, k * 0.9, 0, 2 * Math.PI); c.fill();
@@ -604,6 +606,68 @@ export class Gota {
         c.beginPath(); c.ellipse(ex, ey - rr * 0.05, rr, rr, 0, 200 * Math.PI / 180, 340 * Math.PI / 180); c.stroke();
         c.fillStyle = '#374151';
         for (const s of [-1, 1]) { const ox = ex + s * rr * 0.92; c.beginPath(); c.roundRect(ox - R * 0.13, ey - R * 0.38, R * 0.26, R * 0.4, R * 0.1); c.fill(); }
+        break;
+      }
+      case 'oculos_grau': {
+        const rr = R * 0.2;
+        c.lineCap = 'round';
+        for (const s of [-1, 1]) {
+          const ox = ex + s * esp / 2;
+          c.fillStyle = 'rgba(255,255,255,.15)'; c.beginPath(); c.arc(ox, ey, rr, 0, 2 * Math.PI); c.fill();
+          c.strokeStyle = '#4A3426'; c.lineWidth = R * 0.055; c.stroke();
+          c.beginPath(); c.moveTo(ox + s * rr, ey - rr * 0.2); c.lineTo(ox + s * (rr + R * 0.22), ey - rr * 0.45); c.stroke();
+        }
+        c.beginPath(); c.ellipse(ex, ey - rr * 0.2, esp / 2 - rr * 0.9, rr * 0.35, 0, 200 * Math.PI / 180, 340 * Math.PI / 180); c.stroke();
+        c.strokeStyle = 'rgba(255,255,255,.67)'; c.lineWidth = R * 0.03;
+        for (const s of [-1, 1]) { const ox = ex + s * esp / 2; c.beginPath(); c.arc(ox, ey, rr * 0.7, 200 * Math.PI / 180, 250 * Math.PI / 180); c.stroke(); }
+        break;
+      }
+      case 'oculos_coracao': {
+        const k = R * 0.2;
+        c.lineCap = 'round';
+        for (const s of [-1, 1]) {
+          const ox = ex + s * esp / 2, oy = ey + k * 0.05;
+          c.beginPath(); c.moveTo(ox, oy + k * 0.95);
+          c.bezierCurveTo(ox - k * 1.7, oy - k * 0.1, ox - k * 0.8, oy - k * 1.35, ox, oy - k * 0.45);
+          c.bezierCurveTo(ox + k * 0.8, oy - k * 1.35, ox + k * 1.7, oy - k * 0.1, ox, oy + k * 0.95);
+          c.fillStyle = 'rgba(225,29,72,.95)'; c.fill();
+          c.strokeStyle = '#9F1239'; c.lineWidth = R * 0.035; c.stroke();
+          c.strokeStyle = 'rgba(255,255,255,.67)';
+          c.beginPath(); c.moveTo(ox - k * 0.65, oy - k * 0.35); c.lineTo(ox - k * 0.35, oy - k * 0.62); c.stroke();
+        }
+        c.strokeStyle = '#9F1239'; c.lineWidth = R * 0.05;
+        c.beginPath(); c.moveTo(ex - esp / 2 + k * 0.7, ey - k * 0.35); c.lineTo(ex + esp / 2 - k * 0.7, ey - k * 0.35); c.stroke();
+        break;
+      }
+      case 'cartola': {
+        c.translate(ex, topo); c.rotate(10 * Math.PI / 180); c.translate(-ex, -topo);
+        const b = R * 0.56, cw = R * 0.36, hgt = R * 0.72;
+        const g = c.createLinearGradient(ex - cw, 0, ex + cw, 0); g.addColorStop(0, '#374151'); g.addColorStop(1, '#111827');
+        c.fillStyle = g; c.beginPath(); c.roundRect(ex - cw, topo - hgt, cw * 2, hgt, R * 0.05); c.fill();
+        c.fillStyle = '#DC2626'; c.fillRect(ex - cw, topo - R * 0.2, cw * 2, R * 0.12);
+        c.fillStyle = '#1F2937'; c.beginPath(); c.roundRect(ex - b, topo - R * 0.07, b * 2, R * 0.14, R * 0.07); c.fill();
+        c.fillStyle = 'rgba(255,255,255,.24)'; c.fillRect(ex - cw * 0.8, topo - hgt + R * 0.04, cw * 0.25, hgt - R * 0.28);
+        break;
+      }
+      case 'bone': {
+        const b = R * 0.5;
+        c.fillStyle = '#1D4ED8';
+        c.beginPath(); c.ellipse(ex + b * 0.875, topo + R * 0.01, b * 0.675, R * 0.09, 0, 0, 2 * Math.PI); c.fill();
+        const g = c.createLinearGradient(0, topo - R * 0.55, 0, topo); g.addColorStop(0, '#3B82F6'); g.addColorStop(1, '#2563EB');
+        c.fillStyle = g; c.beginPath(); c.ellipse(ex, topo - R * 0.05, b, R * 0.5, 0, Math.PI, 2 * Math.PI); c.closePath(); c.fill();
+        c.strokeStyle = 'rgba(255,255,255,.43)'; c.lineWidth = R * 0.03;
+        c.beginPath(); c.moveTo(ex, topo - R * 0.54); c.lineTo(ex, topo - R * 0.06); c.stroke();
+        c.fillStyle = '#1E40AF'; c.beginPath(); c.arc(ex, topo - R * 0.55, R * 0.06, 0, 2 * Math.PI); c.fill();
+        break;
+      }
+      case 'orelhas': {
+        c.strokeStyle = '#1F2937'; c.lineWidth = R * 0.07; c.lineCap = 'round';
+        c.beginPath(); c.ellipse(ex, topo + R * 0.35, R * 0.62, R * 0.55, 0, 200 * Math.PI / 180, 340 * Math.PI / 180); c.stroke();
+        for (const s of [-1, 1]) {
+          const x = ex + s * R * 0.4, y = topo + R * 0.02;
+          c.fillStyle = '#1F2937'; c.beginPath(); c.moveTo(x - R * 0.25, y + R * 0.04); c.lineTo(x + s * R * 0.07, y - R * 0.55); c.lineTo(x + R * 0.25, y + R * 0.04); c.closePath(); c.fill();
+          c.fillStyle = '#F9A8D4'; c.beginPath(); c.moveTo(x - R * 0.1, y - R * 0.04); c.lineTo(x + s * R * 0.045, y - R * 0.32); c.lineTo(x + R * 0.1, y - R * 0.04); c.closePath(); c.fill();
+        }
         break;
       }
     }

@@ -73,8 +73,8 @@ final class Gota {
         return m.isEmpty() ? p : p + " · " + m;
     }
 
-    static final String[] ROUPAS = {"auto", "nenhuma", "chapeu", "gorro", "coroa", "laco", "flor", "oculos", "fones"};
-    static final String[] NOMES_ROUPAS = {"Automática", "Nenhuma", "Chapéu de festa", "Gorro de Natal", "Coroa", "Laço", "Flor", "Óculos escuros", "Fones"};
+    static final String[] ROUPAS = {"auto", "nenhuma", "chapeu", "gorro", "coroa", "laco", "flor", "oculos", "oculos_grau", "oculos_coracao", "cartola", "bone", "orelhas", "fones"};
+    static final String[] NOMES_ROUPAS = {"Automática", "Nenhuma", "Chapéu de festa", "Gorro de Natal", "Coroa", "Laço", "Flor", "Óculos escuros", "Óculos redondos", "Óculos de coração", "Cartola", "Boné", "Orelhas de gato", "Fones"};
 
     /** "Automática" muda com a época: gorro em dezembro, chapéu de festa no Ano-Novo, flor em junho, nada no resto. */
     String roupaEfetiva() {

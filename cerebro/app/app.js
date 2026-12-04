@@ -1258,7 +1258,7 @@ async function abaGotas() {
 }
 
 const NOMES_FORMA = { gota: 'Gota', nuvem: 'Nuvem', seixo: 'Seixo', fantasma: 'Fantasminha', 'agua-viva': 'Água-viva', polvo: 'Polvinho', circulo: 'Bolinha', estrela: 'Estrelinha' };
-const NOMES_ROUPA = { auto: 'Da época', nenhuma: 'Nenhuma', chapeu: 'Chapéu', oculos: 'Óculos', laco: 'Laço', gorro: 'Gorro', coroa: 'Coroa', fones: 'Fones', flor: 'Flor' };
+const NOMES_ROUPA = { auto: 'Da época', nenhuma: 'Nenhuma', chapeu: 'Chapéu', oculos: 'Óculos escuros', oculos_grau: 'Óculos redondos', oculos_coracao: 'Óculos de coração', cartola: 'Cartola', bone: 'Boné', orelhas: 'Orelhas de gato', laco: 'Laço', gorro: 'Gorro', coroa: 'Coroa', fones: 'Fones', flor: 'Flor' };
 
 async function editarGota(g, servidor = 'local') {
   if (!est.provedores.length) est.provedores = (await api('/provedores', {})).provedores || [];

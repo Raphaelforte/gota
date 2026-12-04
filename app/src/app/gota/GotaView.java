@@ -526,6 +526,10 @@ public class GotaView extends View {
         float topo = ey - R * 0.62f;   // "testa" da gota
         Path q = new Path();
         p.setShader(null);
+        Paint.Cap capAntes = p.getStrokeCap();
+        c.save();
+        // os enfeites pendem para +x; encostada na borda direita, espelha para cair para dentro da tela
+        if (encaixe > 0.5f && lado > 0) c.scale(-1, 1, ex, ey);
         switch (roupa) {
             case "chapeu": {   // chapéu de festa
                 float b = R * 0.40f, hgt = R * 0.95f, ax = ex + R * 0.1f;
@@ -579,7 +583,7 @@ public class GotaView extends View {
                 break;
             }
             case "flor": {
-                float x = ex - R * 0.45f, y = topo, k = R * 0.13f;
+                float x = ex + R * 0.45f, y = topo, k = R * 0.13f;
                 p.setStyle(Paint.Style.FILL); p.setColor(Color.WHITE);
                 for (int i = 0; i < 5; i++) {
                     double a = t * 0.4 + i * Math.PI * 2 / 5;
@@ -618,8 +622,87 @@ public class GotaView extends View {
                 }
                 break;
             }
+            case "oculos_grau": {   // óculos redondos de armação fina
+                float rr = R * 0.2f;
+                for (int s = -1; s <= 1; s += 2) {
+                    float ox = ex + s * esp / 2;
+                    p.setStyle(Paint.Style.FILL); p.setColor(Color.argb(38, 255, 255, 255));
+                    c.drawCircle(ox, ey, rr, p);
+                    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(R * 0.055f); p.setColor(0xFF4A3426);
+                    c.drawCircle(ox, ey, rr, p);
+                    c.drawLine(ox + s * rr, ey - rr * 0.2f, ox + s * (rr + R * 0.22f), ey - rr * 0.45f, p);
+                }
+                r.set(ex - esp / 2 + rr * 0.9f, ey - rr * 0.55f, ex + esp / 2 - rr * 0.9f, ey + rr * 0.15f);
+                c.drawArc(r, 200, 140, false, p);
+                p.setColor(Color.argb(170, 255, 255, 255)); p.setStrokeWidth(R * 0.03f);
+                for (int s = -1; s <= 1; s += 2) {
+                    float ox = ex + s * esp / 2;
+                    r.set(ox - rr * 0.7f, ey - rr * 0.7f, ox + rr * 0.7f, ey + rr * 0.7f);
+                    c.drawArc(r, 200, 50, false, p);
+                }
+                break;
+            }
+            case "oculos_coracao": {   // óculos de coração
+                float k = R * 0.2f;
+                for (int s = -1; s <= 1; s += 2) {
+                    float ox = ex + s * esp / 2, oy = ey + k * 0.05f;
+                    Path h = new Path();
+                    h.moveTo(ox, oy + k * 0.95f);
+                    h.cubicTo(ox - k * 1.7f, oy - k * 0.1f, ox - k * 0.8f, oy - k * 1.35f, ox, oy - k * 0.45f);
+                    h.cubicTo(ox + k * 0.8f, oy - k * 1.35f, ox + k * 1.7f, oy - k * 0.1f, ox, oy + k * 0.95f);
+                    p.setStyle(Paint.Style.FILL); p.setColor(0xF2E11D48); c.drawPath(h, p);
+                    p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(R * 0.035f); p.setColor(0xFF9F1239); c.drawPath(h, p);
+                    p.setColor(Color.argb(170, 255, 255, 255)); p.setStrokeWidth(R * 0.035f); p.setStrokeCap(Paint.Cap.ROUND);
+                    c.drawLine(ox - k * 0.65f, oy - k * 0.35f, ox - k * 0.35f, oy - k * 0.62f, p);
+                }
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(R * 0.05f); p.setColor(0xFF9F1239);
+                c.drawLine(ex - esp / 2 + k * 0.7f, ey - k * 0.35f, ex + esp / 2 - k * 0.7f, ey - k * 0.35f, p);
+                break;
+            }
+            case "cartola": {   // cartola levemente inclinada
+                c.save(); c.rotate(10, ex, topo);
+                float b = R * 0.56f, cw = R * 0.36f, hgt = R * 0.72f;
+                p.setStyle(Paint.Style.FILL);
+                p.setShader(new LinearGradient(ex - cw, 0, ex + cw, 0, 0xFF374151, 0xFF111827, Shader.TileMode.CLAMP));
+                r.set(ex - cw, topo - hgt, ex + cw, topo); c.drawRoundRect(r, R * 0.05f, R * 0.05f, p);
+                p.setShader(null);
+                p.setColor(0xFFDC2626); r.set(ex - cw, topo - R * 0.2f, ex + cw, topo - R * 0.08f); c.drawRect(r, p);
+                p.setColor(0xFF1F2937); r.set(ex - b, topo - R * 0.07f, ex + b, topo + R * 0.07f); c.drawRoundRect(r, R * 0.07f, R * 0.07f, p);
+                p.setColor(Color.argb(60, 255, 255, 255)); r.set(ex - cw * 0.8f, topo - hgt + R * 0.04f, ex - cw * 0.55f, topo - R * 0.24f); c.drawRect(r, p);
+                c.restore();
+                break;
+            }
+            case "bone": {   // boné com aba para o lado
+                float b = R * 0.5f;
+                p.setStyle(Paint.Style.FILL); p.setColor(0xFF1D4ED8);
+                r.set(ex + b * 0.2f, topo - R * 0.08f, ex + b * 1.55f, topo + R * 0.1f); c.drawOval(r, p);
+                p.setShader(new LinearGradient(ex, topo - R * 0.55f, ex, topo, 0xFF3B82F6, 0xFF2563EB, Shader.TileMode.CLAMP));
+                r.set(ex - b, topo - R * 0.55f, ex + b, topo + R * 0.45f); c.drawArc(r, 180, 180, true, p);
+                p.setShader(null);
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(R * 0.03f); p.setColor(Color.argb(110, 255, 255, 255));
+                c.drawLine(ex, topo - R * 0.54f, ex, topo - R * 0.02f, p);
+                p.setStyle(Paint.Style.FILL); p.setColor(0xFF1E40AF); c.drawCircle(ex, topo - R * 0.55f, R * 0.06f, p);
+                break;
+            }
+            case "orelhas": {   // tiara de orelhinhas de gato
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(R * 0.07f); p.setStrokeCap(Paint.Cap.ROUND); p.setColor(0xFF1F2937);
+                r.set(ex - R * 0.62f, topo - R * 0.2f, ex + R * 0.62f, topo + R * 0.9f); c.drawArc(r, 200, 140, false, p);
+                p.setStyle(Paint.Style.FILL);
+                for (int s = -1; s <= 1; s += 2) {
+                    float x = ex + s * R * 0.4f, y = topo + R * 0.02f;
+                    Path o = new Path();
+                    o.moveTo(x - R * 0.25f, y + R * 0.04f); o.lineTo(x + s * R * 0.07f, y - R * 0.55f); o.lineTo(x + R * 0.25f, y + R * 0.04f); o.close();
+                    p.setColor(0xFF1F2937); c.drawPath(o, p);
+                    o = new Path();
+                    o.moveTo(x - R * 0.1f, y - R * 0.04f); o.lineTo(x + s * R * 0.045f, y - R * 0.32f); o.lineTo(x + R * 0.1f, y - R * 0.04f); o.close();
+                    p.setColor(0xFFF9A8D4); c.drawPath(o, p);
+                }
+                break;
+            }
         }
+        c.restore();
         p.setShader(null);
+        p.setStrokeCap(capAntes);
     }
 
     private static final int ESCURO = 0xFF1A1426;
