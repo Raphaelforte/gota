@@ -332,8 +332,13 @@ function abrirConversa(s, g) {
   if (!est.abas.some(a => a.s === s && a.g === g)) {
     est.abas.push({ s, g });
     const fixas = est.abas.filter(a => a.fixa), soltas = est.abas.filter(a => !a.fixa);
+    const fora = soltas.slice(0, -Math.max(1, 8 - fixas.length));
     est.abas = [...fixas, ...soltas.slice(-Math.max(1, 8 - fixas.length))];
     guardar('gota-abas', est.abas);
+    if (fora.length) {   // no máximo 8 abas: avisa qual fechou (a conversa continua na lista)
+      const n = fora.map(a => (convDe(a.s, a.g) || {}).nome).filter(Boolean);
+      aviso((n.length === 1 ? `Fechei a aba ${n[0]}` : `Fechei ${fora.length} abas`) + ': cabem 8 abertas. Fixe as que quiser manter.');
+    }
   }
   document.body.classList.remove('lista-aberta');
   mostrarVista('gotas');
@@ -373,6 +378,8 @@ function desenharAbas() {
       a.fixa ? null : el('button', { class: 'x', title: 'Fechar', onclick: ev => fecharAba(i, ev) }, '✕')));
   });
   box.hidden = !est.abas.length;
+  const ativa = box.querySelector('.aba-conv.ativa');   // com muitas abas, a ativa não fica cortada
+  if (ativa) ativa.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 // ---------- conversa aberta ----------
@@ -823,18 +830,21 @@ const fecharMenu = () => AM.fecharMenu();
 function menuServidores(ev) {
   const m = $('#menu-flutuante');
   const sv = est.servidores.find(s => s.id === est.filtroServ);
-  const item = (txt, fn, cls = '') => el('button', { class: 'menu-linha ' + cls, onclick: () => { fecharMenu(); fn(); } }, txt);
+  const alvo = sv || est.servidores.find(s => s.id === 'local');
+  const filtro = (id, txt, ic) => itemMenu(est.filtroServ === id ? 'check' : ic, txt, () => { est.filtroServ = id; desenharLista(); desenharServidorTrilho(); });
   m.replaceChildren(el('div', { class: 'menu-tit' }, 'Servidores'),
-    item((est.filtroServ === 'todos' ? '✓ ' : '') + 'Todos os servidores', () => { est.filtroServ = 'todos'; desenharLista(); }),
-    ...est.servidores.map(s => item((est.filtroServ === s.id ? '✓ ' : '') + (PLAT[(s.servidor || {}).plataforma] || '🌐') + ' ' + s.nome + (s.id === 'local' ? ' (Local)' : s.online ? '' : ' · offline'),
-      () => { est.filtroServ = s.id; desenharLista(); })),
+    filtro('todos', 'Todos os servidores', 'servidor'),
+    ...est.servidores.map(s => filtro(s.id, s.nome + (s.id === 'local' ? ' (este)' : s.online ? '' : ' · offline'), ICONE_PLAT[(s.servidor || {}).plataforma] || 'rede')),
     el('div', { class: 'menu-sep' }),
-    item('＋ Adicionar gota de outro aparelho', adicionarEspelho),
-    item('＋ Adicionar servidor', () => abrirConfig('servidores')),
-    item('↻ Reiniciar ' + (sv ? sv.nome : 'este computador'), () => reiniciarServidor(sv ? sv.id : 'local')),
-    item('⚙️ Configurações do servidor', () => abrirConfig('servidores', sv ? sv.id : 'local')));
+    itemMenu('mais', 'Adicionar gota de outro aparelho', adicionarEspelho),
+    itemMenu('mais', 'Adicionar servidor', () => abrirConfig('servidores')),
+    itemMenu('reiniciar', nomeReiniciar(alvo), () => reiniciarServidor(alvo ? alvo.id : 'local'), { desligado: alvo && alvo.id !== 'local' && !alvo.online }),
+    itemMenu('config', 'Configurações do servidor', () => abrirConfig('servidores', alvo ? alvo.id : 'local')));
   abrirMenu(ev.currentTarget);
 }
+
+/** Reiniciar só reinicia a Gota (o cérebro), não o computador: o texto diz isso. */
+const nomeReiniciar = alvo => alvo && alvo.id !== 'local' ? 'Reiniciar a Gota do ' + alvo.nome : 'Reiniciar a Gota deste computador';
 
 // ---------- trilho: anéis de uso dos planos e o avatar do servidor (menu de servidores) ----------
 
@@ -909,7 +919,7 @@ async function menuServidorTrilho(ev) {
     itemMenu('mais', 'Adicionar servidor', () => abrirConfig('servidores')),
     el('div', { class: 'menu-sep' }),
     itemMenu('config', 'Configurações do servidor', () => abrirConfig('servidores', alvo ? alvo.id : 'local'), { dica: alvo ? alvo.nome : '' }),
-    itemMenu('reiniciar', 'Reiniciar ' + (alvo && alvo.id !== 'local' ? alvo.nome : 'este computador'), () => reiniciarServidor(alvo ? alvo.id : 'local'), { desligado: alvo && alvo.id !== 'local' && !alvo.online }),
+    itemMenu('reiniciar', nomeReiniciar(alvo), () => reiniciarServidor(alvo ? alvo.id : 'local'), { desligado: alvo && alvo.id !== 'local' && !alvo.online }),
     alvo && alvo.id !== 'local' ? itemMenu('lixo', 'Remover ' + alvo.nome, () => removerServidor(alvo), { perigo: true }) : null].filter(Boolean));
   abrirMenu(ancora);
   const r0 = ancora.getBoundingClientRect();

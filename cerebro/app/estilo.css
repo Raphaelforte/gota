@@ -785,3 +785,14 @@ input[aria-invalid="true"] { border-color:rgba(252,165,165,.6); }
   .cfg-nav-grupo { display:none; }
   .editor-gota { flex-wrap:wrap; }
 }
+
+/* lista a 800 px: o nome tem prioridade; o selo do papel encolhe e ganha reticências */
+.c-linha b { flex:0 1 auto; min-width:2.5em; }
+.c-linha .papel { flex:0 4 auto; min-width:0; max-width:45%; overflow:hidden; text-overflow:ellipsis; }
+.c-linha .selo-serv { flex-shrink:4; min-width:0; }
+.c-linha .c-hora { flex-shrink:0; margin-left:auto; }
+/* menu aberto: a dica do botão (ex.: "Servidores") não cobre os itens */
+body:has(#menu-flutuante:not([hidden])) [data-dica]:hover::after { display:none; }
+/* abas: no toque (sem mouse) o ✕ e o alfinete ficam sempre visíveis; na aba ativa também */
+.aba-conv.ativa .x, .aba-conv.ativa .fixar { opacity:.75; }
+@media (hover: none) { .aba-conv .x, .aba-conv .fixar { opacity:.75; padding:4px; } }
