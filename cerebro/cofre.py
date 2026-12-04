@@ -20,6 +20,15 @@ Limite honesto: a gota roda como o mesmo usuário do cérebro. O cofre a impede 
 histórico) e registra/pede aprovação a cada uso, mas uma gota mal-intencionada que roda comandos poderia transformar o
 valor antes de imprimir. Para itens sensíveis, ligue "pedir aprovação a cada uso" (você vê o comando antes).
 
+Onde fica cada item (rodada 5):
+  onde = 'local'       só no servidor onde está (padrão; itens antigos sem o campo também)
+         'todos'       em todos os aparelhos da conta (cada um guarda uma cópia trancada com a chave dele)
+         'escolhidos'  só nos servidores da lista `servidores` (ids de aparelho da Conta Gota)
+  Quem pode usar: gotas = ['*'] (todas) | ['servidor/gota', 'gota-local', …] (escolhidas) | [] + so_eu (nenhuma: só a pessoa)
+  Id sem "servidor/" = gota deste servidor. Ao mandar uma cópia, os ids locais viram "este-servidor/gota".
+  ja_em (só local, nunca viaja): aparelhos que já receberam a cópia; quem deixou de estar no destino recebe a versão nova e
+  apaga a cópia dele (sem lápide: o item continua existindo onde ainda deve estar).
+
 Uso: python3 cofre.py teste
 """
 import base64, csv, hashlib, hmac, io, json, os, re, secrets, shlex, string, struct, threading, time, unicodedata, urllib.parse
@@ -33,6 +42,10 @@ MAX_AUDITORIA = 3000
 PENDENTE_S = 24 * 3600          # sugestão "guardar no cofre?" esquecida some sozinha
 TENTATIVAS_LIVRES = 5
 NOME_RE = re.compile(r'[a-z0-9][a-z0-9_-]{0,47}')
+ONDE = ('local', 'todos', 'escolhidos')
+USO = ('todas', 'escolhidas', 'nenhuma')
+CAMPOS_VIAJAM = ('id', 'nome', 'tipo', 'titulo', 'campos', 'gotas', 'aprovar', 'tags', 'criado', 'mudado', 'usado', 'usos', 'origem',
+                 'onde', 'servidores', 'so_eu')
 MARCADOR = re.compile(r'\{\{\s*cofre:([A-Za-z0-9_-]{1,48})(?:\.([a-z_]{1,20}))?\s*\}\}')
 
 # tipo -> (nome, [(campo, rótulo, segredo)], campo principal)
@@ -193,6 +206,25 @@ def forca(senha):
     return 1 if bits < 40 else 2 if bits < 60 else 3 if bits < 80 else 4
 
 
+def qualificar(gotas, eu):
+    """Ids de gota sem servidor ('gota') viram 'eu/gota' (para a cópia em outro aparelho continuar falando da mesma gota)."""
+    if not eu:
+        return list(gotas or [])
+    return [g if g == '*' or '/' in g else f'{eu}/{g}' for g in (gotas or [])]
+
+
+def destino(x, aparelho):
+    """Este item deve ter cópia no aparelho?"""
+    onde = x.get('onde') or 'local'
+    return onde == 'todos' or (onde == 'escolhidos' and aparelho in (x.get('servidores') or []))
+
+
+def uso_de(x):
+    if x.get('so_eu'):
+        return 'nenhuma'
+    return 'todas' if '*' in (x.get('gotas') or []) else 'escolhidas'
+
+
 def luhn(num):
     d = [int(c) for c in num if c.isdigit()]
     if not 13 <= len(d) <= 19:
@@ -351,6 +383,7 @@ class Cofre:
         self._dados = None           # {'itens': [...], 'apagados': {id: t}}
         self._mascaras = []          # [(variação do valor, nome)], da maior para a menor
         self._ultimo_uso = time.time()
+        self.fixos = set()           # nomes que nunca saem deste aparelho (ex.: o token do canal do Telegram)
 
     # ----- arquivos -----
 
@@ -547,9 +580,10 @@ class Cofre:
                 'campos': pub, 'tem': [k for k, _, seg in tipo[1] if seg and c.get(k)], 'gotas': x.get('gotas') or [],
                 'aprovar': bool(x.get('aprovar')), 'tags': x.get('tags') or [], 'criado': x.get('criado'), 'mudado': x.get('mudado'),
                 'usado': x.get('usado'), 'usos': x.get('usos') or 0, 'forca': forca(c.get('senha')) if x['tipo'] == 'login' and c.get('senha') else None,
-                'pendente': bool(x.get('pendente')), 'origem': x.get('origem') or ''}
+                'pendente': bool(x.get('pendente')), 'origem': x.get('origem') or '', 'onde': x.get('onde') or 'local',
+                'servidores': x.get('servidores') or [], 'uso': uso_de(x), 'ja_em': x.get('ja_em') or []}
 
-    def listar(self, q='', tipo=''):
+    def listar(self, q='', tipo='', eu=''):
         d = self._exigir()
         qn = normalizar(q)
         l = []
@@ -557,6 +591,8 @@ class Cofre:
             if tipo and x['tipo'] != tipo:
                 continue
             r = self._resumo(x)
+            if eu:
+                r['gotas'] = qualificar(r['gotas'], eu)
             if qn and qn not in normalizar(' '.join([r['nome'], r['titulo'], *map(str, r['campos'].values()), *r['tags']])):
                 continue
             l.append(r)
@@ -625,19 +661,36 @@ class Cofre:
             nome = (nome_pedido if nome_pedido and not any(x['nome'] == nome_pedido and x is not atual for x in d['itens'])
                     else self._nome_livre(nome_pedido or titulo, (atual or {}).get('id'))) if (nome_pedido or not atual) else atual['nome']
             gotas = item.get('gotas', (atual or {}).get('gotas', ['*']))
-            gotas = ['*'] if not isinstance(gotas, list) or '*' in gotas else [str(g)[:40] for g in gotas][:100]
+            gotas = ['*'] if not isinstance(gotas, list) or '*' in gotas else [str(g)[:120] for g in gotas][:100]
+            so_eu = bool((atual or {}).get('so_eu'))
+            uso = item.get('uso')
+            if uso is not None:
+                if uso not in USO:
+                    raise Erro('"quem pode usar" inválido')
+                so_eu = uso == 'nenhuma'
+                gotas = ['*'] if uso == 'todas' else [] if uso == 'nenhuma' else [g for g in gotas if g != '*']
+            elif 'gotas' in item:
+                so_eu = False
+            onde = str(item.get('onde') or (atual or {}).get('onde') or 'local')
+            if onde not in ONDE:
+                raise Erro('"onde fica" inválido')
+            servs = item.get('servidores', (atual or {}).get('servidores') or [])
+            servs = [str(v)[:80] for v in servs if v][:50] if isinstance(servs, list) and onde == 'escolhidos' else []
             agora = round(time.time(), 3)
-            novo = dict(atual or {}, tipo=tipo, titulo=titulo, nome=nome, campos=campos, gotas=gotas,
+            novo = dict(atual or {}, tipo=tipo, titulo=titulo, nome=nome, campos=campos, gotas=gotas, so_eu=so_eu, onde=onde, servidores=servs,
                         aprovar=bool(item.get('aprovar', (atual or {}).get('aprovar', tipo == 'cartao'))),
                         tags=[str(t)[:30] for t in (item.get('tags') if isinstance(item.get('tags'), list) else (atual or {}).get('tags') or [])][:10],
                         mudado=agora)
             if 'pendente' in item and not item['pendente']:
                 novo.pop('pendente', None)
                 novo.pop('expira', None)
+            if not so_eu:
+                novo.pop('so_eu', None)
             if atual:
                 d['itens'][d['itens'].index(atual)] = novo
             else:
                 novo.update(id=secrets.token_hex(8), criado=agora, origem=origem or 'manual')
+                novo.pop('ja_em', None)
                 if item.get('pendente'):
                     novo.update(pendente=True, expira=agora + PENDENTE_S)
                 d['itens'].append(novo)
@@ -666,11 +719,24 @@ class Cofre:
     # ----- uso pelas gotas -----
 
     @staticmethod
-    def permissao(resumo_ou_item, gota):
-        """'sim', 'aprovar' (pedir à pessoa) — nunca 'nao' direto: a pessoa decide no cartão."""
+    def liberado(x, gota, eu=''):
+        """A gota está na lista de quem pode usar? gota = 'id' (deste servidor) ou 'servidor/id' (de outro)."""
+        if x.get('so_eu') or x.get('uso') == 'nenhuma':
+            return False
+        ids = x.get('gotas') or []
+        if '*' in ids or gota in ids:
+            return True
+        if eu and '/' in gota and gota.split('/', 1)[0] == eu:
+            return gota.split('/', 1)[1] in ids        # 'eu/gota' pedindo, item com o id antigo 'gota'
+        return bool(eu) and '/' not in gota and f'{eu}/{gota}' in ids
+
+    @staticmethod
+    def permissao(resumo_ou_item, gota, eu=''):
+        """'sim'; 'aprovar' (pedir à pessoa: não liberado ou aprovação a cada uso); 'nao' (item "só eu vejo")."""
         x = resumo_ou_item
-        livre = '*' in (x.get('gotas') or []) or gota in (x.get('gotas') or [])
-        return 'sim' if livre and not x.get('aprovar') else 'aprovar'
+        if x.get('so_eu') or x.get('uso') == 'nenhuma':
+            return 'nao'
+        return 'sim' if Cofre.liberado(x, gota, eu) and not x.get('aprovar') else 'aprovar'
 
     def referencias(self, texto):
         """Marcadores no texto: [(trecho, nome, campo)]. Erro se algum item não existe."""
@@ -771,7 +837,7 @@ class Cofre:
         d = self._exigir()
         sal = secrets.token_bytes(16)
         k = hashlib.pbkdf2_hmac('sha256', str(senha).encode(), sal, ITERACOES_EXPORT)
-        corpo = {'itens': [{k2: v for k2, v in x.items() if k2 not in ('pendente', 'expira')} for x in d['itens'] if not x.get('pendente')]}
+        corpo = {'itens': [{k2: v for k2, v in x.items() if k2 not in ('pendente', 'expira', 'ja_em')} for x in d['itens'] if not x.get('pendente')]}
         return json.dumps({'formato': 'gota-cofre', 'versao': 1, 'sal': _b64(sal), 'it': ITERACOES_EXPORT,
                            'itens': len(corpo['itens']), 'blob': cifrar(chaves_de(k), corpo, b'exportacao')})
 
@@ -788,16 +854,73 @@ class Cofre:
             raise Erro('senha de exportação errada')
         return self.mesclar(corpo)
 
-    def pacote(self):
-        """Tudo (com segredos) para sincronizar com outro aparelho da conta, pelo canal trancado da rede."""
+    def pacote(self, para=None, eu=''):
+        """Itens (com segredos) para outro aparelho da conta, pelo canal trancado da rede. para=None: tudo (mudança para
+        o cofre central). Com para: só o que deve ficar lá, mais o que já estava lá e saiu do destino (lá ele é apagado)."""
         d = self._exigir()
-        return {'itens': [x for x in d['itens'] if not x.get('pendente')], 'apagados': d['apagados']}
+        l = []
+        for x in d['itens']:
+            if x.get('pendente') or x.get('nome') in self.fixos:
+                continue
+            if para is not None and not (destino(x, para) or para in (x.get('ja_em') or [])):
+                continue
+            y = {k: x[k] for k in CAMPOS_VIAJAM if k in x}
+            y['gotas'] = qualificar(y.get('gotas'), eu)
+            l.append(y)
+        return {'itens': l, 'apagados': d['apagados'] if para is not None else {}}
 
-    def mesclar(self, p):
-        """Junta itens de outro aparelho ou de uma exportação: vale o mais novo (mudado); apagados também viajam."""
+    def tem_compartilhados(self):
+        d = self._exigir()
+        return any((x.get('onde') or 'local') != 'local' or x.get('ja_em') for x in d['itens'])
+
+    def marcar_enviado(self, para, ids):
+        """Depois de mandar o pacote: lembra quem tem cópia (para avisar quando sair do destino)."""
+        with self._trava:
+            d = self._exigir()
+            mudou = False
+            for x in d['itens']:
+                if x['id'] not in ids:
+                    continue
+                ja = set(x.get('ja_em') or [])
+                novo = (ja | {para}) if destino(x, para) else (ja - {para})
+                if novo != ja:
+                    x['ja_em'], mudou = sorted(novo), True
+                    if not x['ja_em']:
+                        x.pop('ja_em')
+            if mudou:
+                self._salvar()
+
+    def retirar(self, ids=None):
+        """Tira itens deste aparelho SEM lápide (o item continua nos outros). ids=None: todos (menos os fixos)."""
+        with self._trava:
+            d = self._exigir()
+            antes = len(d['itens'])
+            d['itens'] = [x for x in d['itens'] if x.get('nome') in self.fixos or (ids is not None and x['id'] not in ids)]
+            if len(d['itens']) != antes:
+                self._salvar()
+            return antes - len(d['itens'])
+
+    def compartilhar_todos(self):
+        """O antigo "sincronizar tudo": todos os itens passam a ficar em todos os aparelhos."""
+        with self._trava:
+            d = self._exigir()
+            n, agora = 0, round(time.time(), 3)
+            for x in d['itens']:
+                if not x.get('pendente') and x.get('nome') not in self.fixos and (x.get('onde') or 'local') != 'todos':
+                    x.update(onde='todos', servidores=[], mudado=agora)
+                    n += 1
+            if n:
+                self._salvar()
+            return n
+
+    def mesclar(self, p, eu=None, de=None):
+        """Junta itens de outro aparelho ou de uma exportação: vale o mais novo (mudado); apagados também viajam.
+        eu (sincronização por item): depois de juntar, o que veio e não deve ficar aqui sai (sem lápide).
+        de: quem mandou (passa a constar em ja_em: as mudanças daqui voltam para lá)."""
         with self._trava:
             d = self._exigir()
             novos = mudados = 0
+            vindos = set()
             apag = p.get('apagados') if isinstance(p.get('apagados'), dict) else {}
             por_id = {x['id']: x for x in d['itens']}
             for iid, t in apag.items():
@@ -812,20 +935,36 @@ class Cofre:
                 if float(d['apagados'].get(x['id']) or 0) >= float(x.get('mudado') or 0):
                     continue
                 atual = next((y for y in d['itens'] if y['id'] == x['id']), None)
-                limpo = {k: x[k] for k in ('id', 'nome', 'tipo', 'titulo', 'campos', 'gotas', 'aprovar', 'tags', 'criado', 'mudado', 'usado', 'usos', 'origem') if k in x}
-                if not isinstance(limpo.get('campos'), dict):
+                limpo = {k: x[k] for k in CAMPOS_VIAJAM if k in x}
+                if not isinstance(limpo.get('campos'), dict) or not isinstance(limpo.get('gotas', []), list):
+                    continue
+                if limpo.get('onde') not in (None,) + ONDE or not isinstance(limpo.get('servidores', []), list):
                     continue
                 if atual:
                     if float(x.get('mudado') or 0) > float(atual.get('mudado') or 0):
+                        if atual.get('ja_em'):
+                            limpo['ja_em'] = atual['ja_em']
                         d['itens'][d['itens'].index(atual)] = limpo
                         mudados += 1
+                        vindos.add(x['id'])
+                    elif de:   # a versão daqui é mais nova: quem mandou tem uma cópia velha (a próxima ida leva a nova)
+                        atual['ja_em'] = sorted(set(atual.get('ja_em') or []) | {de})
                     continue
+                vindos.add(x['id'])
                 if any(y['nome'] == limpo['nome'] for y in d['itens']):
                     limpo['nome'] = self._nome_livre(limpo['nome'])
                 d['itens'].append(limpo)
                 novos += 1
+            saiu = 0
+            if eu is not None:   # só o que veio de lá e ganhou: o que é daqui e mais novo fica
+                for x in [y for y in d['itens'] if y['id'] in vindos]:
+                    if not destino(x, eu):
+                        d['itens'].remove(x)       # deixou de ser compartilhado com este aparelho: a cópia sai
+                        saiu += 1
+                    elif de:
+                        x['ja_em'] = sorted(set(x.get('ja_em') or []) | {de})
             self._salvar()
-            return {'novos': novos, 'mudados': mudados}
+            return {'novos': novos, 'mudados': mudados, 'saiu': saiu}
 
     def estado(self):
         m = self._meta()
@@ -965,15 +1104,15 @@ def _testes():
             with self.assertRaises(Erro):
                 c2.importar_exportacao(arq, 'errada!!')
             self.assertEqual(c2.importar_exportacao(arq, 'senha-boa-123')['novos'], 1)
-            # sync: apagar num lado apaga no outro; o mais novo vence
+            # sync (item compartilhado com todos): apagar num lado apaga no outro; o mais novo vence
             x = c2.listar()[0]
             time.sleep(0.01)
-            c2.salvar({'id': x['id'], 'campos': {'chave': 'k-bbbbbbbb'}})
-            self.c.mesclar(c2.pacote())
+            c2.salvar({'id': x['id'], 'onde': 'todos', 'campos': {'chave': 'k-bbbbbbbb'}})
+            self.c.mesclar(c2.pacote('um', 'dois'), eu='um', de='dois')
             self.assertEqual(self.c.valor('a', 'chave'), 'k-bbbbbbbb')
             time.sleep(0.01)
             self.c.apagar('a')
-            c2.mesclar(self.c.pacote())
+            c2.mesclar(self.c.pacote('dois', 'um'), eu='dois', de='um')
             self.assertEqual(c2.listar(), [])
 
         def test_senha(self):
@@ -995,6 +1134,103 @@ def _testes():
             self.c.auditar(gota='g1', itens=['a'], acao='usar', motivo='curl')
             self.assertEqual(self.c.auditoria()[0]['gota'], 'g1')
             self.assertNotIn(b'curl', open(os.path.join(self.d, 'cofre', 'auditoria.dat'), 'rb').read())
+
+        def test_permissao_por_servidor(self):
+            x = self.c.salvar({'tipo': 'api', 'titulo': 'K', 'gotas': ['A/g1', 'g2'], 'campos': {'chave': 'kkkkkkkk'}})
+            P = Cofre.permissao
+            self.assertEqual(P(x, 'A/g1', 'B'), 'sim')          # gota de outro servidor liberada
+            self.assertEqual(P(x, 'B/g1', 'B'), 'aprovar')      # mesmo id de gota, outro servidor: não
+            self.assertEqual(P(x, 'g1', 'B'), 'aprovar')
+            self.assertEqual(P(x, 'g2', 'B'), 'sim')            # id antigo (sem servidor) = gota daqui
+            self.assertEqual(P(x, 'B/g2', 'B'), 'sim')
+            self.assertEqual(P(x, 'A/g2', 'B'), 'aprovar')
+            y = self.c.salvar({'id': x['id'], 'uso': 'nenhuma'})
+            self.assertEqual((y['uso'], P(y, 'A/g1', 'B')), ('nenhuma', 'nao'))
+            y = self.c.salvar({'id': x['id'], 'uso': 'todas'})
+            self.assertEqual((y['uso'], P(y, 'Z/qualquer', 'B')), ('todas', 'sim'))
+            y = self.c.salvar({'id': x['id'], 'uso': 'escolhidas', 'gotas': ['C/g9']})
+            self.assertEqual((y['uso'], y['gotas'], P(y, 'C/g9', 'B')), ('escolhidas', ['C/g9'], 'sim'))
+            self.assertEqual(self.c.salvar({'id': x['id'], 'aprovar': True})['gotas'], ['C/g9'])
+            self.assertEqual(P(self.c.pegar(x['id']), 'C/g9', 'B'), 'aprovar')
+
+        def test_itens_antigos(self):
+            # cofre da rodada 4 (sem onde/uso): continua só aqui e com as mesmas gotas
+            self.c._dados['itens'].append({'id': 'velho1', 'nome': 'velho', 'tipo': 'token', 'titulo': 'Velho', 'gotas': ['gota'],
+                                           'campos': {'token': 'tttttttt'}, 'mudado': 1})
+            self.c._salvar()
+            c2 = Cofre(self.d); c2.abrir()
+            r = c2.pegar('velho')
+            self.assertEqual((r['onde'], r['uso'], r['gotas']), ('local', 'escolhidas', ['gota']))
+            self.assertEqual(c2.listar(eu='PC')[0]['gotas'], ['PC/gota'])
+            self.assertEqual(Cofre.permissao(r, 'gota', 'PC'), 'sim')
+            self.assertEqual(c2.pacote('VPS', 'PC')['itens'], [])          # só neste servidor: não viaja
+            self.assertEqual(c2.compartilhar_todos(), 1)                    # o antigo "sincronizar tudo"
+            p = c2.pacote('VPS', 'PC')
+            self.assertEqual((len(p['itens']), p['itens'][0]['gotas'], p['itens'][0]['onde']), (1, ['PC/gota'], 'todos'))
+
+        def test_compartilhar_e_descompartilhar(self):
+            A, B = self.c, Cofre(tempfile.mkdtemp())
+            B.abrir()
+            A.salvar({'tipo': 'api', 'titulo': 'So aqui', 'campos': {'chave': 'aaaa1111'}})
+            esc = A.salvar({'tipo': 'api', 'titulo': 'Escolhido', 'onde': 'escolhidos', 'servidores': ['A', 'B'], 'gotas': ['g'],
+                            'campos': {'chave': 'bbbb2222'}})
+            A.salvar({'tipo': 'api', 'titulo': 'Todos', 'onde': 'todos', 'campos': {'chave': 'cccc3333'}})
+            A.salvar({'tipo': 'api', 'titulo': 'Outro', 'onde': 'escolhidos', 'servidores': ['A', 'C'], 'campos': {'chave': 'dddd4444'}})
+            p = A.pacote('B', 'A')
+            self.assertEqual(sorted(x['titulo'] for x in p['itens']), ['Escolhido', 'Todos'])
+            self.assertEqual(B.mesclar(p, eu='B', de='A')['novos'], 2)
+            A.marcar_enviado('B', [x['id'] for x in p['itens']])
+            self.assertEqual(A.pegar(esc['id'])['ja_em'], ['B'])
+            self.assertEqual(B.pegar(esc['id'])['gotas'], ['A/g'])               # a gota continua sendo a do A
+            self.assertEqual(Cofre.permissao(B.pegar(esc['id']), 'g', 'B'), 'aprovar')
+            self.assertEqual(Cofre.permissao(B.pegar(esc['id']), 'A/g', 'B'), 'sim')
+            # B muda o item compartilhado: volta para A (o mais novo vence)
+            time.sleep(0.01)
+            B.salvar({'id': esc['id'], 'campos': {'chave': 'bbbb9999'}})
+            A.mesclar(B.pacote('A', 'B'), eu='A', de='B')
+            self.assertEqual(A.valor('escolhido', 'chave'), 'bbbb9999')
+            # A deixa de compartilhar com B: a cópia de B sai, sem apagar no A
+            time.sleep(0.01)
+            A.salvar({'id': esc['id'], 'onde': 'local'})
+            p = A.pacote('B', 'A')
+            self.assertIn(esc['id'], [x['id'] for x in p['itens']])               # vai a versão nova (para B apagar)
+            self.assertEqual(B.mesclar(p, eu='B', de='A')['saiu'], 1)
+            A.marcar_enviado('B', [x['id'] for x in p['itens']])
+            self.assertEqual(sorted(x['titulo'] for x in B.listar()), ['Todos'])
+            self.assertNotIn(esc['id'], B._dados['apagados'])                      # sem lápide
+            A.mesclar(B.pacote('A', 'B'), eu='A', de='B')                          # e B sincronizando não apaga no A
+            self.assertEqual(A.valor('escolhido', 'chave'), 'bbbb9999')
+            self.assertEqual(A.pegar(esc['id'])['ja_em'], [])
+            self.assertEqual(A.pacote('B', 'A')['itens'][0]['titulo'], 'Todos')
+            # uma cópia velha (ainda "todos") chegando de outro lado não apaga o item que ficou só aqui
+            velho = next(x for x in A.pacote(None, 'A')['itens'] if x['id'] == esc['id'])
+            C = Cofre(tempfile.mkdtemp()); C.abrir()
+            C.mesclar({'itens': [dict(velho, onde='todos', servidores=[], mudado=1.0)], 'apagados': {}})
+            A.mesclar(C.pacote('A', 'C'), eu='A', de='C')
+            self.assertEqual(A.valor('escolhido', 'chave'), 'bbbb9999')
+            self.assertEqual(A.pegar(esc['id'])['onde'], 'local')
+            # apagar um item compartilhado apaga as cópias
+            time.sleep(0.01)
+            A.apagar('todos')
+            B.mesclar(A.pacote('B', 'A'), eu='B', de='A')
+            self.assertEqual(B.listar(), [])
+            for n in os.listdir(B.dir):
+                self.assertNotIn(b'bbbb', open(os.path.join(B.dir, n), 'rb').read())
+
+        def test_mudar_para_central(self):
+            casa = Cofre(tempfile.mkdtemp()); casa.abrir()
+            self.c.fixos = {'telegram-bot'}
+            self.c.salvar({'tipo': 'token', 'titulo': 'Bot', 'nome': 'telegram-bot', 'gotas': [], 'campos': {'token': 'tg-token-1'}})
+            self.c.salvar({'tipo': 'login', 'titulo': 'Banco', 'gotas': ['g'], 'campos': {'senha': 'banco-123'}})
+            self.c.salvar({'tipo': 'api', 'titulo': 'tmp', 'pendente': True, 'campos': {'chave': 'zzzzzzzz'}})
+            p = self.c.pacote(None, 'B')
+            self.assertEqual([x['titulo'] for x in p['itens']], ['Banco'])        # nem o fixo nem o pendente
+            self.assertEqual(casa.mesclar(p)['novos'], 1)
+            self.assertEqual(self.c.retirar(), 2)
+            self.assertEqual([x['nome'] for x in self.c.listar()], ['telegram-bot'])
+            self.assertEqual(Cofre.permissao(casa.pegar('banco'), 'B/g', 'CASA'), 'sim')
+            for n in os.listdir(self.c.dir):
+                self.assertNotIn(b'banco-123', open(os.path.join(self.c.dir, n), 'rb').read())
 
     s = unittest.defaultTestLoader.loadTestsFromTestCase(T)
     return unittest.TextTestRunner(verbosity=1).run(s).wasSuccessful()
