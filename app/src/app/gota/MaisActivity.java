@@ -921,8 +921,14 @@ public class MaisActivity extends Activity {
         int max = 1;
         for (int i = 0; dias != null && i < dias.length(); i++) {
             JSONObject d = dias.optJSONObject(i);
-            msgs += d.optLong("msgs"); tokens += d.optLong("tokens"); custo += d.optDouble("custo", 0);
+            msgs += d.optLong("msgs"); tokens += d.optLong("tokens");
             max = Math.max(max, d.optInt("msgs"));
+        }
+        // custo = só o das APIs pagas por uso; as assinaturas (Claude e ChatGPT do seu plano) não cobram por resposta
+        JSONArray ps = r.optJSONArray("provedores");
+        for (int i = 0; ps != null && i < ps.length(); i++) {
+            JSONObject p = ps.optJSONObject(i);
+            if (p != null && !assinatura(p.optString("provedor"))) custo += p.optDouble("custo", 0);
         }
         blocoDias.addView(titulo("Últimos 30 dias"));
         LinearLayout bl = Ui.bloco(this);
@@ -930,7 +936,7 @@ public class MaisActivity extends Activity {
         // números em destaque, lado a lado (como o topo da tela Uso do PC)
         LinearLayout nums = new LinearLayout(this);
         nums.setPadding(dp(14), dp(12), dp(14), dp(10));
-        nums.addView(numero(custo > 0 ? "US$ " + String.format(Locale.ROOT, "%.2f", custo) : "—", "custo"), new LinearLayout.LayoutParams(0, -2, 1));
+        nums.addView(numero(custo > 0 ? dolar(custo) : "—", "custo das APIs"), new LinearLayout.LayoutParams(0, -2, 1));
         nums.addView(numero(String.valueOf(msgs), msgs == 1 ? "mensagem" : "mensagens"), new LinearLayout.LayoutParams(0, -2, 1));
         nums.addView(numero(compacto(tokens), "tokens"), new LinearLayout.LayoutParams(0, -2, 1));
         Ui.por(bl, nums);
@@ -958,7 +964,6 @@ public class MaisActivity extends Activity {
         }
         Ui.por(bl, graf);
 
-        JSONArray ps = r.optJSONArray("provedores");
         if (ps != null && ps.length() > 0) {
             blocoDias.addView(titulo("Por provedor"));
             LinearLayout t = Ui.bloco(this);
@@ -967,8 +972,9 @@ public class MaisActivity extends Activity {
             for (int i = 0; i < ps.length(); i++) {
                 JSONObject p = ps.optJSONObject(i);
                 double cu = p.optDouble("custo", 0);
+                String vc = assinatura(p.optString("provedor")) ? "no plano" : cu > 0 ? dolar(cu) : "—";
                 Ui.por(t, linhaTabela(p.optString("nome", p.optString("provedor")), Ui.TEXTO, String.valueOf(p.optInt("msgs")),
-                        compacto(p.optLong("tin") + p.optLong("tout")), cu > 0 ? "US$ " + String.format(Locale.ROOT, "%.2f", cu) : "—"));
+                        compacto(p.optLong("tin") + p.optLong("tout")), vc));
             }
         }
         JSONArray gs = r.optJSONArray("gotas");
@@ -983,6 +989,12 @@ public class MaisActivity extends Activity {
         }
         if (msgs == 0) blocoDias.addView(texto("Ainda sem uso registrado nesse servidor (a contagem começou nesta versão).", 13, false, TEXTO_2));
     }
+
+    /** Valor em dólar no formato daqui: "US$ 1.234,56". */
+    static String dolar(double v) { return "US$ " + String.format(new Locale("pt", "BR"), "%,.2f", v); }
+
+    /** Claude e ChatGPT pelo seu plano: assinatura mensal, sem custo por resposta. */
+    private static boolean assinatura(String provedor) { return "claude".equals(provedor) || "codex".equals(provedor); }
 
     private LinearLayout numero(String valor, String rotulo) {
         LinearLayout l = new LinearLayout(this);
