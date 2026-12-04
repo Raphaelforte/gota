@@ -29,9 +29,18 @@ function seletorServidor() {
   if (f !== 'todos' && l.some(s => s.id === f) && !T.servEscolhido) T.serv = f;
   if (!l.some(s => s.id === T.serv)) T.serv = (l.find(s => s.id === 'local') || l[0] || { id: 'local' }).id;   // na web não há "local"
   if (l.length < 2) return null;
-  const sel = h('select', { class: 'sel-serv', title: 'Servidor', onchange: ev => { T.serv = ev.target.value; T.servEscolhido = true; T.topico = null; C.recarregar(); } },
-    ...l.map(s => h('option', { value: s.id, selected: s.id === T.serv }, s.nome + (s.id === 'local' ? ' (este)' : ''))));
-  return sel;
+  // botão + menu (como Colunas/Exportar), não o <select> nativo
+  const nomeServ = s => s.nome + (s.id === 'local' ? ' (este)' : '');
+  const icServ = s => C.icone((C.PLAT || {})[(s.servidor || {}).plataforma] || 'servidor', 15);
+  const atual = l.find(s => s.id === T.serv) || l[0];
+  const bt = h('button', { class: 'secundario com-icone sel-serv-bt', title: 'Servidor', 'aria-haspopup': 'menu', onclick: () => {
+    if (document.querySelector('.pop-tela.pop-serv')) return document.querySelector('.pop-tela.pop-serv')._fechar();
+    const p = popover(bt, h('div', { class: 'pop-tit' }, 'Servidor'), ...l.map(s => h('button', { class: 'menu-linha' + (s.id === T.serv ? ' sel' : ''), role: 'menuitemradio', 'aria-checked': String(s.id === T.serv),
+      onclick: () => { p._fechar(); if (s.id === T.serv) return; T.serv = s.id; T.servEscolhido = true; T.topico = null; C.recarregar(); } },
+      icServ(s), h('span', { class: 'corta' }, nomeServ(s)), s.id === T.serv ? C.icone('check', 14) : null)));
+    p.classList.add('pop-serv');
+  } }, icServ(atual), h('span', { class: 'corta' }, nomeServ(atual)), C.icone('seta_baixo', 13));
+  return bt;
 }
 
 function acoes(...nos) {
