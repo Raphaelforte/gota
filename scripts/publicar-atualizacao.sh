@@ -6,7 +6,7 @@ set -e
 A=$(cd "$(dirname "$0")/.." && pwd); D=$A/dist; mkdir -p $D
 K=${GOTA_CHAVE:?defina GOTA_CHAVE}; U=${URL_BASE:?defina URL_BASE}
 V=$(cat $A/cerebro/VERSAO)
-tar czf $D/cerebro-$V.tar.gz -C $A/cerebro servidor.py integracoes.py email_contas.py email_recebidos.py mcp-filtro.py rede.py qr.py gota_servidor.py VERSAO \
+tar czf $D/cerebro-$V.tar.gz -C $A/cerebro servidor.py integracoes.py email_contas.py email_recebidos.py mcp-filtro.py rede.py cofre.py qr.py gota_servidor.py VERSAO \
   -C $A/cerebro/app fluxos.html fluxos-pagina.js fluxos-pagina.css estilo.css fluxos.css telas.js gota-desenho.js rico.js gota.svg
 # Gota para computador (Linux) e servidor (VPS): instalar.sh/servidor.sh baixam gota-linux.tar.gz da última release
 P=$(mktemp -d); mkdir -p $P/gota/cerebro $P/gota/linux

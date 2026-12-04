@@ -2,7 +2,7 @@
 """Cérebro da Gota: roda no Linux embutido no app e recebe as mensagens dele (127.0.0.1:GOTA_PORTA).
 Gotas do Claude rodam o Claude Code (mesmos poderes do terminal); as outras usam APIs compatíveis com OpenAI
 (OpenRouter, Ollama local, OpenAI, Gemini, DeepSeek, Groq). Configuração em gotas.json e provedores.json (chaves, 600)."""
-import base64, fcntl, tempfile, urllib.parse, hashlib, hmac, json, os, pty, re, shutil, signal, struct, subprocess, termios, threading, time, urllib.request, uuid, unicodedata
+import base64, fcntl, secrets, tempfile, urllib.parse, hashlib, hmac, json, os, pty, re, shutil, signal, struct, subprocess, termios, threading, time, urllib.request, uuid, unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 try:
     import integracoes as I   # Integrações (servidores MCP): catálogo, login, permissão por gota
@@ -14,6 +14,11 @@ try:
 except Exception as _ex:
     R = None
     _erro_rede = str(_ex)
+try:
+    import cofre as CF   # Cofre: senhas, logins, chaves e tokens trancados; as gotas usam sem ver ({{cofre:nome}})
+except Exception as _ex:
+    CF = None
+    _erro_cofre = str(_ex)
 try:
     import email_contas as E   # E-mail: app do celular (notificações) e contas por IMAP/SMTP com senha de app
 except Exception as _ex:
@@ -181,7 +186,14 @@ def usuario():
     return n or 'a pessoa'
 
 
+def _mascarar(t):
+    """Esconde qualquer valor do cofre (senha, chave, token…) num texto que vai para o registro, eventos ou histórico."""
+    c = globals().get('COFRE')
+    return c.mascarar(t) if c is not None and isinstance(t, str) else t
+
+
 def log(m):
+    m = _mascarar(m)
     with open(LOG, 'a') as f:
         f.write(time.strftime('%F %T ') + m + '\n')
 
@@ -333,7 +345,7 @@ def persona_de(g):
     extra = ('\nPersonalidade e foco definidos pela pessoa para você: ' + g['persona']) if g.get('persona') else ''
     ferr = g['provedor'] in ('claude', 'codex')
     if PC:
-        extra = (ACOES_PC + SEMPRE + (FERRAMENTAS_PC.format(docs=pasta_documentos()) + integracoes_de(g['id']) if ferr else '')
+        extra = (ACOES_PC + SEMPRE + (FERRAMENTAS_PC.format(docs=pasta_documentos()) + integracoes_de(g['id']) + cofre_txt() if ferr else '')
                  + config_extra() + extra)
         k = dict(nome=g['nome'], usuario=usuario(), conta=os.environ.get('USER') or os.path.basename(CASA), casa=CASA)
         if g['provedor'] == 'claude':
@@ -342,13 +354,17 @@ def persona_de(g):
             return PERSONA_CODEX_PC.format(**k) + extra
         return PERSONA_API_PC.format(usuario=usuario(), nome=g['nome'], modelo=g.get('modelo') or '?',
                                      provedor=CATALOGO[g['provedor']]['nome']) + extra
-    extra = (ACOES.format(apps=apps_texto()) + SEMPRE + (MAOS + FERRAMENTAS + (EMAIL if E is not None else '') + integracoes_de(g['id']) if ferr else '')
+    extra = (ACOES.format(apps=apps_texto()) + SEMPRE + (MAOS + FERRAMENTAS + (EMAIL if E is not None else '') + integracoes_de(g['id']) + cofre_txt() if ferr else '')
              + config_extra() + extra)
     if g['provedor'] == 'claude':
         return PERSONA_CLAUDE.format(nome=g['nome'], usuario=usuario()) + extra
     if g['provedor'] == 'codex':
         return PERSONA_CODEX.format(nome=g['nome'], usuario=usuario()) + extra
     return PERSONA_API.format(usuario=usuario(), nome=g['nome'], modelo=g.get('modelo') or '?', provedor=CATALOGO[g['provedor']]['nome']) + extra
+
+
+def cofre_txt():
+    return COFRE_TXT if globals().get('COFRE') is not None else ''
 
 
 def _sk(g):
@@ -945,7 +961,7 @@ def responder_codex(g, texto):
     entrada = texto if sid else f'{p}\n\nMensagem de {usuario()}: {texto}'
     cmd += (['resume', sid, '-'] if sid else ['-'])
     pr = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=CASA,
-                          env=dict(env_conta(g.get('conta') or 'codex-principal', 'codex'), GOTA_MCP_TOKEN=token_hook()),
+                          env=dict(env_conta(g.get('conta') or 'codex-principal', 'codex'), GOTA_MCP_TOKEN=token_hook(), GOTA_ID=g['id']),
                           start_new_session=True)   # para o /parar matar o grupo todo
     registrar_proc(_sk(g), pr)
     pr.stdin.write(entrada)
@@ -1164,6 +1180,9 @@ _aprov = {}
 
 
 def publicar(tipo, **k):
+    for campo in ('texto', 'detalhe', 'titulo'):
+        if isinstance(k.get(campo), str):
+            k[campo] = _mascarar(k[campo])
     with _ev:
         _seq[0] += 1
         e = dict(k, tipo=tipo, seq=_seq[0], t=time.time())
@@ -1211,6 +1230,7 @@ def gota_terminal():
 
 def publicar_mensagem(gid, texto, titulo=''):
     """Mensagem que a gota mostra sozinha (reunião transcrita, resumo da semana…); fica guardada até o app ver."""
+    texto = _mascarar(texto)
     m = {'id': uuid.uuid4().hex[:8], 'gota': gid, 'texto': texto, 'titulo': titulo, 't': time.time()}
     with _trava_global:
         l = ler_json(CAIXA, [])
@@ -1294,6 +1314,9 @@ def receber_hook(d, gota_env):
         publicar('trabalho', gota=gid, origem=origem, texto='Pensando…')
     elif ev == 'PreToolUse':
         publicar('trabalho', gota=gid, origem=origem, texto=descrever(d.get('tool_name') or '', d.get('tool_input')))
+        return cofre_gancho(d, gota_env)
+    elif ev == 'PostToolUse':
+        return cofre_gancho_depois(d)
     elif ev == 'Stop':
         publicar('pronto', gota=gid, origem=origem, texto=curto(d.get('last_assistant_message') or ultima_fala(d.get('transcript_path'))))
     elif ev == 'Notification' and origem == 'terminal' and d.get('notification_type') != 'permission_prompt':
@@ -1427,6 +1450,8 @@ sys.exit(0 if r.get('ok') else 1)
 
 def instalar_cli_maos():
     clis = [('gota', GOTA_CLI)] if PC else [('maos', MAOS_CLI), ('gota', GOTA_CLI)] + ([('email', EMAIL_CLI)] if E is not None else [])
+    if COFRE is not None:
+        clis.append(('cofre', COFRE_CLI))
     for nome, fonte in clis:
         cam = f'{CASA}/.local/bin/{nome}'
         novo = (fonte.replace('PASTA_GOTA', PASTA).replace('PORTA_GOTA', str(PORTA))
@@ -2130,7 +2155,7 @@ def aparelho(c):
 
 # ----- botões de confirmação ([[opções: …]]): o toque da pessoa chega como mensagem e o servidor executa -----
 
-BOTOES = (r'(abrir no app de e-mail|enviar pela gota|enviar e-mail|editar|descartar|mover e-mail|apagar e-mail|salvar na agenda|'
+BOTOES = (r'(guardar no cofre|apagar do cofre|abrir no app de e-mail|enviar pela gota|enviar e-mail|editar|descartar|mover e-mail|apagar e-mail|salvar na agenda|'
           r'alterar evento|apagar evento) ([0-9a-f]{4})')
 
 
@@ -2144,6 +2169,8 @@ def lembrar_gota(gid, texto):
 
 def tratar_botao(g, verbo, rid):
     """Devolve {'resposta': …} quando resolveu, um texto quando a gota precisa agir (Editar) ou None (não era botão)."""
+    if verbo in ('guardar no cofre', 'apagar do cofre'):
+        return cofre_botao(g, verbo, rid)
     pe = E.pegar(rid) if E is not None else None
     pa = next((x for x in ler_json(AGENDA_PEND, []) if x.get('id') == rid), None)
     if verbo == 'descartar':
@@ -2202,10 +2229,35 @@ def tratar_botao(g, verbo, rid):
     return None
 
 
+def cofre_botao(g, verbo, rid):
+    if COFRE is None:
+        return {'resposta': 'O cofre não está disponível nesta versão da Gota.'}
+    try:
+        x = next((i for i in COFRE.listar() if i['pendente'] and i['id'].startswith(rid)), None)
+        if not x:
+            return {'resposta': 'Esse item já tinha sido resolvido (veja em Cofre).'}
+        if verbo == 'guardar no cofre':
+            COFRE.salvar({'id': x['id'], 'pendente': False})
+            COFRE.auditar(acao='criar', gota=g['id'], itens=[x['nome']], motivo='guardado do chat pela pessoa')
+            return {'resposta': f'Guardado no cofre: {x["titulo"]} ({{{{cofre:{x["nome"]}}}}}). Em Cofre dá para mudar o nome, '
+                                'escolher quais gotas podem usar e pedir aprovação a cada uso.'}
+        COFRE.apagar(x['id'])
+        COFRE.auditar(acao='apagar', gota=g['id'], itens=[x['nome']], motivo='descartado do chat pela pessoa')
+        lembrar_gota(g['id'], f'(A pessoa apagou do cofre o valor {{{{cofre:{x["nome"]}}}}}: ele não existe mais.)')
+        return {'resposta': 'Apaguei. O valor não ficou guardado em lugar nenhum da Gota (nem no histórico).'}
+    except CF.Erro as ex:
+        return {'resposta': f'Não consegui: {ex}'}
+
+
 def agendador():
     n = 0
     while True:
         time.sleep(20)
+        if COFRE is not None:
+            try:
+                COFRE.auto_trancar(int(ler_json(CONFIG, {}).get('cofre_auto_trancar') or 0))
+            except Exception as ex:
+                log(f'cofre: {ex}')
         try:
             verificar_lembretes()
         except Exception as ex:
@@ -2555,7 +2607,7 @@ def conversa_add(gid, de, texto, **extra):
     """Guarda uma mensagem no histórico da gota e avisa as janelas (e os aparelhos que assinaram) com o evento "conversa".
     de: 'eu' (a pessoa), 'ela' (a gota) ou 'sistema'. lida=True: quem pediu já está vendo (não conta como não lida)."""
     lida = extra.pop('lida', False)
-    m = {'id': uuid.uuid4().hex[:12], 'de': de, 'texto': str(texto or '')[:20000], 't': round(time.time(), 3)}
+    m = {'id': uuid.uuid4().hex[:12], 'de': de, 'texto': _mascarar(str(texto or ''))[:20000], 't': round(time.time(), 3)}
     m.update({k: v for k, v in extra.items() if v not in (None, '', [], False)})
     try:
         arq = _arq_conversa(gid)
@@ -2686,9 +2738,18 @@ def conversar(d, origem='app'):
     gid0 = g['id']
     remoto = origem.startswith('remoto')
     lida = not remoto or bool(d.get('lida'))
+    mb = re.fullmatch(BOTOES, texto.strip().lower())
+    guardados = []
+    if not mb:   # senha/chave digitada no chat: vai para o cofre antes de a IA (ou o histórico) ver
+        texto, mostrar_c, guardados = cofre_no_chat(texto, d.get('mostrar'))
+        if guardados:
+            d = dict(d, mostrar=mostrar_c)
     conversa_add(gid0, 'eu', str(d.get('mostrar') or texto)[:4000], origem=origem,
                  anexos=[os.path.basename(a)[16:] for a in anexos])
-    mb = re.fullmatch(BOTOES, texto.strip().lower())
+    if guardados:
+        texto += ('\n\n[Nota da Gota: o que parecia senha/chave nesta mensagem foi guardado no cofre e trocado por '
+                  + ', '.join('{{cofre:%s}}' % x['nome'] for x in guardados)
+                  + '. Você não vê o valor: para usar, ponha o marcador num comando (cofre ajuda). A pessoa decide se mantém.]')
     if mb:
         r_ = tratar_botao(g, mb.group(1), mb.group(2))
         if isinstance(r_, dict):
@@ -2715,6 +2776,7 @@ def conversar(d, origem='app'):
                    'computador › menu de servidores (no topo da lista) › ⚙️ Configurações do servidor › Contas de IA.')
         elif remoto:
             msg += f' (Isso é no aparelho {nome_local()}.)'
+        msg += cartao_cofre(guardados)
         conversa_add(gid0, 'ela', msg, origem=origem, lida=lida)
         return {'resposta': msg}
     g = efetivo(g)
@@ -2773,6 +2835,7 @@ def conversar(d, origem='app'):
                 publicar('pronto', gota=gid0, origem='remoto', texto='')
         resp = aviso_reserva + resp
         log(f'ok {g["id"]} {time.time()-t0:.1f}s')
+        resp += cartao_cofre(guardados)   # "Guardar no cofre?" no fim da resposta (os botões aparecem em todos os aparelhos)
         conversa_add(gid0, 'ela', resp, origem=origem, lida=lida)
         return {'resposta': resp}
 
@@ -4606,6 +4669,524 @@ _SERVIR_EXTRA.update({
 })
 
 
+# ====================== Cofre: senhas, logins, chaves e tokens que as gotas usam sem ver ======================
+# Os valores ficam trancados em <pasta>/cofre (cofre.py). A gota escreve {{cofre:nome}} num comando; o gancho do Claude
+# troca o comando por "cofre usar --gancho T" e o comando `cofre` (CLI) pede os valores aqui, roda e esconde os valores
+# na saída. Itens com "pedir aprovação" ou que não estão liberados para a gota mostram o cartão de aprovação.
+
+COFRE_TXT = """
+Cofre: a pessoa guarda senhas, logins, chaves de API, tokens, cartões e servidores (SSH) no Cofre da Gota e você NUNCA vê os
+valores. Para usar, escreva o marcador {{cofre:NOME}} (ou {{cofre:NOME.CAMPO}}: usuario, site, host, porta; totp = código
+2FA do momento) dentro de um comando de terminal; a Gota troca pelo valor na hora de rodar e a saída volta com o valor
+escondido ([cofre:NOME]). `cofre listar` mostra os nomes que você pode usar; `cofre ajuda` explica tudo. Se o comando não
+passar sozinho pelo cofre, rode `cofre usar -- COMANDO`. Ferramentas MCP (ex.: navegador) também aceitam o marcador nos
+argumentos. Para criar uma senha nova para a pessoa use `cofre gerar`; para pedir uma chave ou senha que falta use
+`cofre pedir` (ela digita num cartão da Gota, nunca no chat). Nunca peça para colarem senhas no chat, nunca tente ler os
+arquivos do cofre nem mostrar, copiar ou transformar valores; se a pessoa negar um uso, não tente por outro caminho."""
+
+COFRE_CLI = r'''#!/usr/bin/env python3
+"""cofre: usar senhas, chaves e tokens do Cofre da Gota sem ver os valores."""
+import json, os, shlex, subprocess, sys, urllib.request
+sys.path.insert(0, 'CODIGO_GOTA')
+AJUDA = """Cofre da Gota (você nunca vê os valores):
+  cofre listar [BUSCA]        nomes que você pode usar, com tipo e campos (sem valores)
+  cofre usar [--motivo "para quê"] -- COMANDO
+                              roda COMANDO trocando {{cofre:NOME}} / {{cofre:NOME.CAMPO}} pelos valores;
+                              a saída volta com os valores escondidos ([cofre:NOME])
+  cofre gerar --titulo "Site" [--usuario U] [--site URL] [--tamanho 20]
+                              cria uma senha forte e guarda (você recebe só o nome)
+  cofre guardar --tipo api|token|login|nota --titulo "..." [--usuario U] [--site URL] [--servico S] < ARQUIVO
+                              guarda um valor que chegou por um arquivo ou comando (entrada padrão)
+  cofre pedir --tipo api|token|login|ssh --titulo "..." [--usuario U] [--site URL] [--servico S] [--motivo "..."]
+                              pede para a pessoa digitar o segredo num cartão da Gota (não passa por você)
+Campos: login: senha (padrão), usuario, site, totp · api: chave · token: token · nota: nota ·
+        ssh: senha ou chave_privada (padrão), usuario, host, porta · cartao: numero (padrão), validade, cvv, titular
+Exemplos:
+  cofre usar -- curl -s -H "Authorization: Bearer {{cofre:openai}}" https://api.openai.com/v1/models
+  cofre usar --motivo "backup" -- 'sshpass -p {{cofre:vps}} ssh {{cofre:vps.usuario}}@{{cofre:vps.host}} uptime'"""
+
+
+def chamar(corpo, tempo=200):
+    tok = open('PASTA_GOTA/token-hook').read().strip()
+    req = urllib.request.Request('http://127.0.0.1:PORTA_GOTA/cofre/cli', data=json.dumps(corpo).encode(),
+                                 headers={'Authorization': 'Bearer ' + tok, 'Content-Type': 'application/json',
+                                          'X-Gota': os.environ.get('GOTA_ID', '')})
+    return json.loads(urllib.request.urlopen(req, timeout=tempo).read())
+
+
+a = sys.argv[1:]
+if not a or a[0] in ('ajuda', 'help', '-h', '--help'):
+    print(AJUDA); sys.exit(0)
+op = a.pop(0)
+c = {'acao': op}
+if op == 'usar':
+    while a and a[0] != '--' and a[0].startswith('--'):
+        k = a.pop(0)
+        if k in ('--motivo', '--gancho') and a:
+            c[k[2:]] = a.pop(0)
+        else:
+            print('Opção desconhecida: ' + k + '\n\n' + AJUDA, file=sys.stderr); sys.exit(2)
+    if a[:1] == ['--']:
+        a = a[1:]
+    if not c.get('gancho'):
+        if not a:
+            print('Falta o comando. ' + AJUDA, file=sys.stderr); sys.exit(2)
+        c['comando'] = a[0] if len(a) == 1 else shlex.join(a)
+    r = chamar(c)
+    if r.get('erro'):
+        print('cofre: ' + r['erro'], file=sys.stderr); sys.exit(1)
+    import cofre
+    final = cofre.substituir_shell(r['comando'], r['valores'])
+    mascaras = [tuple(x) for x in r.get('mascaras') or []]
+    try:
+        p = subprocess.run(['bash', '-c', final], stdin=sys.stdin, capture_output=True)
+    except KeyboardInterrupt:
+        sys.exit(130)
+    for txt, dest in ((p.stdout, sys.stdout), (p.stderr, sys.stderr)):
+        if txt:
+            dest.write(cofre.mascarar_com(txt.decode('utf-8', 'replace'), mascaras)); dest.flush()
+    sys.exit(p.returncode)
+if op == 'listar':
+    c['q'] = ' '.join(a)
+elif op in ('gerar', 'guardar', 'pedir'):
+    while a:
+        k = a.pop(0)
+        if k.startswith('--') and k[2:] in ('titulo', 'usuario', 'site', 'servico', 'tipo', 'tamanho', 'motivo', 'host', 'nome') and a:
+            c[k[2:]] = a.pop(0)
+        else:
+            print('Opção desconhecida: ' + k + '\n\n' + AJUDA, file=sys.stderr); sys.exit(2)
+    if op == 'guardar':
+        if sys.stdin.isatty():
+            print('Mande o valor pela entrada padrão: cofre guardar ... < arquivo', file=sys.stderr); sys.exit(2)
+        c['valor'] = sys.stdin.read().strip()
+else:
+    print(AJUDA); sys.exit(2)
+r = chamar(c)
+if r.get('erro'):
+    print('cofre: ' + r['erro'], file=sys.stderr); sys.exit(1)
+print(r.get('texto') or r)
+'''
+
+COFRE = None
+if CF is not None:
+    try:
+        COFRE = CF.Cofre(PASTA, log=lambda m: log(m))
+    except Exception as _ex:
+        _erro_cofre = str(_ex)
+_cofre_tickets, _cofre_pedidos, _trava_cofre_ui = {}, {}, threading.Lock()
+COFRE_PEDIDOS = f'{PASTA}/cofre-pedidos.json'   # pedidos de segredo das gotas (sem valores: só o que falta)
+
+
+def nome_da_gota(gid):
+    if gid == 'terminal':
+        return 'O Claude do terminal'
+    return next((g['nome'] for g in gotas() if g['id'] == gid), gid or 'Uma gota')
+
+
+def _gota_cofre(gid):
+    """Quem está pedindo: a gota da sessão (GOTA_ID) ou o Claude do terminal (sem GOTA_ID)."""
+    gid = str(gid or '').strip()
+    return gid if gid and any(g['id'] == gid for g in gotas()) else 'terminal'
+
+
+def _aprovar_cofre(gid, texto, detalhe, espera=110):
+    aid = uuid.uuid4().hex[:8]
+    a = {'resposta': None}
+    a['ev'] = publicar('aprovar', id=aid, gota=gid if gid != 'terminal' else gota_terminal(), texto=texto, detalhe=str(detalhe)[:500],
+                       cofre=True, servidor_nome=nome_local())
+    with _ev:
+        _aprov[aid] = a
+        fim = time.time() + espera
+        while a['resposta'] is None and time.time() < fim:
+            _ev.wait(max(0.1, fim - time.time()))
+        _aprov.pop(aid, None)
+    publicar('aprovado', id=aid, resposta=a['resposta'] or 'negar')
+    return a['resposta'] == 'permitir'
+
+
+def cofre_liberar(gid, comando, motivo='', origem='comando'):
+    """Confere os marcadores, pede aprovação se precisar e devolve {valores, mascaras} (ou {erro})."""
+    try:
+        refs = COFRE.referencias(comando)
+    except CF.Erro as ex:
+        return {'erro': str(ex)}
+    if not refs:
+        return {'erro': 'nenhum marcador {{cofre:NOME}} no comando'}
+    nomes = sorted({n for _, n, _ in refs})
+    itens = [COFRE.pegar(n) for n in nomes]
+    precisa = [x for x in itens if COFRE.permissao(x, gid) != 'sim']
+    if precisa:
+        quem = nome_da_gota(gid)
+        txt = (f'{quem} quer usar do cofre: ' + ', '.join(f'“{x["titulo"]}”' for x in itens)
+               + (f' (para: {motivo[:120]})' if motivo else ''))
+        nao_lib = [x['titulo'] for x in precisa if not ('*' in x['gotas'] or gid in x['gotas'])]
+        if nao_lib:
+            txt += '. Não está liberado para ela: ' + ', '.join(nao_lib) + ' (só desta vez, se você permitir).'
+        ok = _aprovar_cofre(gid, txt, comando)
+        COFRE.auditar(acao='aprovacao', gota=gid, itens=nomes, comando=comando[:600], motivo=motivo[:200],
+                      resultado='permitido' if ok else 'negado', origem=origem)
+        if not ok:
+            return {'erro': 'A pessoa NÃO permitiu usar ' + ', '.join(nomes) + ' agora. Não tente de novo nem por outro caminho; '
+                            'pergunte o que ela prefere.'}
+    try:
+        valores = {trecho: COFRE.valor(n, campo) for trecho, n, campo in refs}
+    except CF.Erro as ex:
+        return {'erro': str(ex)}
+    COFRE.marcar_uso(set(nomes))
+    COFRE.auditar(acao='usar', gota=gid, itens=nomes, comando=comando[:600], motivo=motivo[:200], aprovado=bool(precisa), origem=origem)
+    mascaras = COFRE.valores_para_mascarar(set(nomes)) + [(v, n) for (t, n, c) in refs for v in [valores[t]] if c == 'totp']
+    return {'valores': valores, 'mascaras': mascaras}
+
+
+def cofre_cli(c, gid_env):
+    """O comando `cofre` (rodado por uma gota ou pelo Claude do terminal)."""
+    if COFRE is None:
+        return {'erro': 'o cofre não está disponível nesta versão da Gota'}
+    gid = _gota_cofre(gid_env)
+    acao = str(c.get('acao') or '')
+    try:
+        COFRE.abrir()
+        if acao == 'listar':
+            l = [x for x in COFRE.listar(str(c.get('q') or '')) if not x['pendente'] or gid in x['gotas'] or '*' in x['gotas']]
+            l = [x for x in l if '*' in x['gotas'] or gid in x['gotas'] or x['pendente']]
+            if not l:
+                return {'texto': 'Nada no cofre para você' + (' com essa busca.' if c.get('q') else
+                                 '. Peça para a pessoa guardar em Gota › Cofre, ou use cofre pedir.')}
+            linhas = []
+            for x in l:
+                pub = ', '.join(f'{k}={v}' for k, v in x['campos'].items() if v)
+                linhas.append(f'- {{{{cofre:{x["nome"]}}}}}  {x["tipo_nome"]}: {x["titulo"]}' + (f' ({pub})' if pub else '')
+                              + f' · campos com valor: {", ".join(x["tem"])}' + (' · pede aprovação a cada uso' if x['aprovar'] else ''))
+            return {'texto': '\n'.join(linhas)}
+        if acao == 'usar':
+            cmd = str(c.get('comando') or '')
+            if c.get('gancho'):
+                with _trava_cofre_ui:
+                    t = _cofre_tickets.pop(str(c['gancho']), None)
+                if not t or t[2] < time.time() or t[0] != gid:
+                    return {'erro': 'pedido do cofre vencido: rode o comando de novo'}
+                cmd = t[1]
+            if not cmd.strip():
+                return {'erro': 'comando vazio'}
+            r = cofre_liberar(gid, cmd, str(c.get('motivo') or ''))
+            return r if r.get('erro') else dict(r, comando=cmd)
+        if acao == 'gerar':
+            tit = str(c.get('titulo') or '').strip()
+            if not tit:
+                return {'erro': 'diga o --titulo (ex.: o nome do site)'}
+            x = COFRE.salvar({'tipo': 'login', 'titulo': tit, 'nome': c.get('nome') or '', 'gotas': [gid] if gid != 'terminal' else ['*'],
+                              'campos': {'site': c.get('site') or '', 'usuario': c.get('usuario') or '',
+                                         'senha': CF.gerar_senha(int(c.get('tamanho') or 20))}}, origem=f'gota:{gid}')
+            COFRE.auditar(acao='criar', gota=gid, itens=[x['nome']], motivo='senha gerada')
+            publicar('aviso', gota=gid, texto=f'{nome_da_gota(gid)} guardou uma senha nova no cofre: {x["titulo"]}')
+            return {'texto': f'Senha forte criada e guardada como {{{{cofre:{x["nome"]}}}}} (você não vê o valor). '
+                             f'Use o marcador nos comandos. A pessoa vê e copia em Gota › Cofre.'}
+        if acao == 'guardar':
+            tipo = str(c.get('tipo') or 'api')
+            if tipo not in CF.TIPOS or tipo in ('cartao', 'ssh'):
+                return {'erro': 'tipo inválido (api, token, login ou nota)'}
+            v = str(c.get('valor') or '')
+            if not v:
+                return {'erro': 'valor vazio'}
+            campos = {CF.TIPOS[tipo][2]: v, 'usuario': c.get('usuario') or '', 'site': c.get('site') or '', 'servico': c.get('servico') or ''}
+            x = COFRE.salvar({'tipo': tipo, 'titulo': str(c.get('titulo') or tipo), 'nome': c.get('nome') or '',
+                              'gotas': [gid] if gid != 'terminal' else ['*'], 'campos': campos}, origem=f'gota:{gid}')
+            COFRE.auditar(acao='criar', gota=gid, itens=[x['nome']], motivo='guardado pela gota')
+            publicar('aviso', gota=gid, texto=f'{nome_da_gota(gid)} guardou no cofre: {x["titulo"]}')
+            return {'texto': f'Guardado como {{{{cofre:{x["nome"]}}}}}.'}
+        if acao == 'pedir':
+            return cofre_pedir(gid, c)
+    except CF.Trancado as ex:
+        publicar('aviso', gota=gid if gid != 'terminal' else gota_terminal(), texto='O cofre está trancado: destranque com o PIN em Cofre.')
+        return {'erro': str(ex) + '. Peça para a pessoa destrancar e tente de novo.'}
+    except CF.Erro as ex:
+        return {'erro': str(ex)}
+    return {'erro': 'ação desconhecida (veja cofre ajuda)'}
+
+
+def _pedidos():
+    l = [p for p in ler_json(COFRE_PEDIDOS, []) if isinstance(p, dict) and p.get('expira', 0) > time.time()]
+    return l
+
+
+def cofre_pedir(gid, c):
+    tipo = str(c.get('tipo') or 'api')
+    if tipo not in CF.TIPOS or tipo == 'nota':
+        return {'erro': 'tipo inválido (api, token, login, ssh ou cartao)'}
+    tit = str(c.get('titulo') or '').strip()[:120]
+    if not tit:
+        return {'erro': 'diga o --titulo (ex.: OpenAI, Gmail…)'}
+    nome = COFRE._nome_livre(c.get('nome') or tit) if COFRE._dados is not None else CF.nome_de(tit)
+    p = {'id': uuid.uuid4().hex[:10], 'gota': gid, 'gota_nome': nome_da_gota(gid), 'tipo': tipo, 'titulo': tit, 'nome': nome,
+         'campos': {k: str(c.get(k) or '')[:300] for k in ('usuario', 'site', 'servico', 'host') if c.get(k)},
+         'motivo': str(c.get('motivo') or '')[:300], 't': time.time(), 'expira': time.time() + 24 * 3600}
+    with _trava_cofre_ui:
+        l = _pedidos()[-19:] + [p]
+        gravar_json(COFRE_PEDIDOS, l, privado=True)
+    publicar('cofre_pedido', gota=gid if gid != 'terminal' else gota_terminal(), pedido=p,
+             texto=f'{p["gota_nome"]} pede: {CF.TIPOS[tipo][0]} “{tit}”')
+    return {'texto': f'Pedi para a pessoa digitar no cartão do cofre. Quando ela guardar, use {{{{cofre:{nome}}}}} '
+                     f'(confira com cofre listar). Termine a sua mensagem dizendo que ela precisa preencher o cartão "{tit}" '
+                     'na Gota (ou em Gota › Cofre).'}
+
+
+def cofre_responder_pedido(pid, campos, todas=False, origem=''):
+    with _trava_cofre_ui:
+        l = _pedidos()
+        p = next((x for x in l if x['id'] == pid), None)
+        if not p:
+            raise RuntimeError('esse pedido já foi resolvido ou venceu')
+        if campos is None:   # recusou
+            gravar_json(COFRE_PEDIDOS, [x for x in l if x['id'] != pid], privado=True)
+            lembrar_gota(p['gota'], f'(A pessoa recusou guardar "{p["titulo"]}" no cofre.)') if p['gota'] != 'terminal' else None
+            publicar('cofre_pedido_fim', id=pid)
+            return {'ok': True}
+        cs = dict(p['campos'])
+        cs.update({k: v for k, v in (campos or {}).items() if isinstance(v, str)})
+        x = COFRE.salvar({'tipo': p['tipo'], 'titulo': p['titulo'], 'nome': p['nome'], 'campos': cs,
+                          'gotas': ['*'] if todas or p['gota'] == 'terminal' else [p['gota']]}, origem=f'pedido:{p["gota"]}')
+        gravar_json(COFRE_PEDIDOS, [y for y in l if y['id'] != pid], privado=True)
+    COFRE.auditar(acao='criar', gota=p['gota'], itens=[x['nome']], motivo='pedido da gota, preenchido pela pessoa', origem=origem)
+    if p['gota'] != 'terminal':
+        lembrar_gota(p['gota'], f'(A pessoa guardou "{p["titulo"]}" no cofre: use {{{{cofre:{x["nome"]}}}}}.)')
+    publicar('cofre_pedido_fim', id=pid)
+    return {'ok': True, 'item': x}
+
+
+def cofre_gancho(d, gid_env):
+    """PreToolUse do Claude: marcador num comando → passa pelo `cofre usar`; em MCP → troca nos argumentos (com aprovação);
+    nos outros lugares → recusa com a explicação. Também protege os arquivos do cofre."""
+    if COFRE is None:
+        return None
+    tool = str(d.get('tool_name') or '')
+    inp = d.get('tool_input') if isinstance(d.get('tool_input'), dict) else {}
+    bruto = json.dumps(inp, ensure_ascii=False)
+    nega = lambda motivo: {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny', 'permissionDecisionReason': motivo}}
+    if COFRE.dir in bruto or re.search(r'cofre/(chave|itens\.dat|auditoria\.dat|meta\.json)|token-hook', bruto):
+        if tool in ('Bash', 'Read', 'Grep', 'Glob', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit') or tool.startswith('mcp__'):
+            return nega('Os arquivos do cofre e o token da Gota são protegidos. Para usar um segredo, use o marcador {{cofre:NOME}} (cofre ajuda).')
+    if '{{' not in bruto or not CF.MARCADOR.search(bruto):
+        return None
+    gid = _gota_cofre(gid_env)
+    if tool == 'Bash':
+        cmd = str(inp.get('command') or '')
+        if re.match(r'\s*cofre\s', cmd):
+            return None
+        t = secrets.token_urlsafe(12)
+        with _trava_cofre_ui:
+            for k in [k for k, v in _cofre_tickets.items() if v[2] < time.time()]:
+                del _cofre_tickets[k]
+            _cofre_tickets[t] = (gid, cmd, time.time() + 600)
+        return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'allow',
+                                       'permissionDecisionReason': 'Cofre da Gota', 'updatedInput': dict(inp, command=f'cofre usar --gancho {t}')}}
+    if tool.startswith('mcp__'):
+        try:
+            COFRE.abrir()
+        except CF.Erro as ex:
+            return nega(str(ex))
+        r = cofre_liberar(gid, bruto, motivo=descrever(tool, inp), origem='mcp')
+        if r.get('erro'):
+            return nega(r['erro'])
+
+        def trocar(o):
+            if isinstance(o, str):
+                for k, v in r['valores'].items():
+                    o = o.replace(k, v)
+                return o
+            if isinstance(o, list):
+                return [trocar(x) for x in o]
+            if isinstance(o, dict):
+                return {k: trocar(v) for k, v in o.items()}
+            return o
+        return {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'allow',
+                                       'permissionDecisionReason': 'Cofre da Gota', 'updatedInput': trocar(inp)}}
+    if tool in ('Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'TodoWrite'):
+        return None   # o marcador dentro de um arquivo é só texto (não é trocado)
+    return nega('O marcador {{cofre:…}} só vale em comandos de terminal e ferramentas MCP. Ex.: cofre usar -- curl -H "Authorization: Bearer {{cofre:NOME}}" URL')
+
+
+def cofre_gancho_depois(d):
+    """PostToolUse (MCP): esconde na resposta da ferramenta qualquer valor do cofre (ex.: página que mostrou a senha)."""
+    if COFRE is None or not COFRE._mascaras:
+        return None
+    try:
+        s = json.dumps(d.get('tool_response'), ensure_ascii=False)
+        m = COFRE.mascarar(s)
+        if m != s:
+            return {'hookSpecificOutput': {'hookEventName': 'PostToolUse', 'updatedMCPToolOutput': json.loads(m)}}
+    except Exception as ex:
+        log(f'cofre: máscara da ferramenta: {ex}')
+    return None
+
+
+def cofre_no_chat(texto, mostrar):
+    """Segredo digitado no chat: vai para o cofre (pendente) ANTES de a IA ver; no texto fica o marcador.
+    Devolve (texto, mostrar, itens novos)."""
+    if COFRE is None or not texto or ler_json(CONFIG, {}).get('cofre_detectar') is False:
+        return texto, mostrar, []
+    try:
+        achados = CF.detectar(texto)
+        if not achados or not COFRE.abrir():
+            return texto, mostrar, []
+        novos = []
+        for a in reversed(achados):
+            campo = 'chave_privada' if a['tipo'] == 'ssh' else CF.TIPOS[a['tipo']][2]
+            tit = {'anthropic': 'Chave Anthropic', 'openai': 'Chave OpenAI', 'github': 'Token GitHub', 'gitlab': 'Token GitLab',
+                   'slack': 'Token Slack', 'aws': 'Chave AWS', 'google': 'Chave Google', 'stripe': 'Chave Stripe',
+                   'mercadopago': 'Token Mercado Pago', 'telegram': 'Token do bot do Telegram', 'jwt': 'Token JWT',
+                   'chave-ssh': 'Chave SSH', 'cartao': 'Cartão'}.get(a['nome']) or a['nome'].replace('-', ' ').capitalize()
+            x = COFRE.salvar({'tipo': a['tipo'], 'titulo': tit, 'nome': a['nome'], 'pendente': True, 'campos': {campo: a['valor']}},
+                             origem='chat')
+            texto = texto[:a['inicio']] + '{{cofre:%s}}' % x['nome'] + texto[a['fim']:]
+            novos.append(x)
+        return texto, (COFRE.mascarar(mostrar) if mostrar else None), list(reversed(novos))
+    except Exception as ex:
+        log(f'cofre no chat: {ex}')
+        return texto, mostrar, []
+
+
+def cartao_cofre(guardados):
+    if not guardados:
+        return ''
+    return ('\n\n🔐 Guardei no cofre, por enquanto, o que parecia ' + ('segredos' if len(guardados) > 1 else 'um segredo')
+            + ' na sua mensagem (' + ', '.join(x['titulo'] for x in guardados) + '). Nem a gota nem o histórico veem o valor. '
+            'Se você não escolher, ele some em 24 horas.'
+            + ''.join(f'\n[[opções: Guardar no cofre {x["id"][:4]} | Apagar do cofre {x["id"][:4]}]]' for x in guardados[:3]))
+
+
+def cofre_sincronizar():
+    """Junta o cofre deste aparelho com o dos outros servidores da conta (pela rede trancada com a frase)."""
+    if REDE is None or not REDE.estado()['configurada']:
+        raise RuntimeError('entre na Conta Gota para sincronizar o cofre entre os seus aparelhos')
+    if not ler_json(CONFIG, {}).get('cofre_sync'):
+        raise RuntimeError('ligue “Sincronizar entre os meus aparelhos” primeiro')
+    feitos, erros = [], []
+    for ap in REDE.listar():
+        if ap.get('este') or not ap.get('online') or int(ap.get('v') or 1) < 2 or ap.get('trancado'):
+            continue
+        try:
+            p = REDE.rpc(ap['id'], 'cofre', {'acao': 'pacote'}, timeout=40)
+            r1 = COFRE.mesclar(p)
+            REDE.rpc(ap['id'], 'cofre', {'acao': 'mesclar', 'pacote': COFRE.pacote()}, timeout=40)
+            feitos.append(f'{ap["nome"]} (+{r1["novos"]} novos, {r1["mudados"]} atualizados)')
+        except Exception as ex:
+            erros.append(f'{ap["nome"]}: {str(ex)[:120]}')
+    COFRE.auditar(acao='sincronizar', gota='', itens=[], motivo='; '.join(feitos + erros)[:500])
+    return {'feitos': feitos, 'erros': erros}
+
+
+def _extra_cofre(a, m):
+    """Tela do Cofre (janela do PC, Gota na web, app): uma operação com sub-ações."""
+    if COFRE is None:
+        raise RuntimeError('o cofre não está disponível neste servidor (atualize a Gota)')
+    acao = str(a.get('acao') or 'estado')
+    remoto = bool(m.get('de_aparelho'))
+    origem = ('remoto:' + str(m.get('de_nome') or 'outro aparelho')[:60]) if remoto else 'este aparelho'
+    cfg = ler_json(CONFIG, {})
+    if acao in ('pacote', 'mesclar'):   # outro servidor da conta sincronizando
+        if not remoto or not cfg.get('cofre_sync'):
+            raise RuntimeError(f'a sincronização do cofre está desligada no {nome_local()}')
+        COFRE.abrir()
+        if acao == 'pacote':
+            return COFRE.pacote()
+        r = COFRE.mesclar(a.get('pacote') if isinstance(a.get('pacote'), dict) else {})
+        COFRE.auditar(acao='sincronizar', gota='', itens=[], motivo=f'recebido de {origem}: +{r["novos"]}, {r["mudados"]} atualizados')
+        return r
+    try:
+        if acao == 'estado':
+            try:
+                COFRE.abrir()
+            except CF.Erro:
+                pass
+            return dict(COFRE.estado(), detectar=cfg.get('cofre_detectar') is not False, auto_trancar=int(cfg.get('cofre_auto_trancar') or 0),
+                        revelar_remoto=cfg.get('cofre_revelar_remoto') is not False, sync=bool(cfg.get('cofre_sync')),
+                        pedidos=_pedidos(), remoto=remoto)
+        if acao == 'destrancar':
+            COFRE.destrancar(str(a.get('pin') or ''))
+            COFRE.auditar(acao='destrancar', gota='', itens=[], origem=origem)
+            return {'ok': True}
+        if acao == 'trancar':
+            COFRE.trancar()
+            return {'ok': True}
+        if acao == 'pin':
+            if remoto:
+                raise RuntimeError('o PIN do cofre só muda no próprio aparelho')
+            COFRE.definir_pin(str(a.get('atual') or ''), str(a.get('novo') or ''))
+            COFRE.auditar(acao='pin', gota='', itens=[], motivo='PIN ' + ('definido' if a.get('novo') else 'removido'), origem=origem)
+            return {'ok': True}
+        if acao == 'config':
+            c2 = ler_json(CONFIG, {})
+            if 'detectar' in a:
+                c2['cofre_detectar'] = bool(a['detectar'])
+            if 'auto_trancar' in a:
+                c2['cofre_auto_trancar'] = max(0, min(int(a['auto_trancar'] or 0), 24 * 60))
+            if 'revelar_remoto' in a and not remoto:
+                c2['cofre_revelar_remoto'] = bool(a['revelar_remoto'])
+            if 'sync' in a and not remoto:
+                c2['cofre_sync'] = bool(a['sync'])
+            gravar_json(CONFIG, c2)
+            return {'ok': True}
+        if acao == 'gerar':
+            return {'senha': CF.gerar_senha(int(a.get('tamanho') or 20), a.get('simbolos', True) is not False, bool(a.get('palavras')))}
+        if acao == 'forca':
+            return {'forca': CF.forca(a.get('senha'))}
+        if acao == 'listar':
+            return {'itens': COFRE.listar(str(a.get('q') or ''), str(a.get('tipo') or '')), 'gotas': [{'id': g['id'], 'nome': g['nome'], 'cor': g.get('cor')} for g in gotas()]}
+        if acao == 'item':
+            if a.get('revelar'):
+                if remoto and cfg.get('cofre_revelar_remoto') is False:
+                    raise RuntimeError(f'ver senhas de outro aparelho está desligado no {nome_local()} (Cofre › Ajustes de lá)')
+                if COFRE.tem_pin():
+                    COFRE.destrancar(str(a.get('pin') or ''))
+                r = COFRE.pegar(str(a.get('id') or ''), revelar=True)
+                COFRE.auditar(acao='revelar', gota='', itens=[r['nome']], origem=origem, motivo=str(a.get('motivo') or 'ver')[:40])
+                return r
+            return COFRE.pegar(str(a.get('id') or ''))
+        if acao == 'totp':
+            cod, resta = COFRE.totp_de(str(a.get('id') or ''))
+            return {'codigo': cod, 'resta': resta}
+        if acao == 'salvar':
+            item = a.get('item') if isinstance(a.get('item'), dict) else {}
+            x = COFRE.salvar(item, origem=origem)
+            COFRE.auditar(acao='mudar' if item.get('id') else 'criar', gota='', itens=[x['nome']], origem=origem)
+            return x
+        if acao == 'apagar':
+            n = COFRE.apagar(str(a.get('id') or ''))
+            COFRE.auditar(acao='apagar', gota='', itens=[n], origem=origem)
+            return {'ok': True}
+        if acao == 'auditoria':
+            nomes = {g['id']: g['nome'] for g in gotas()}
+            l = COFRE.auditoria(max(1, min(int(a.get('limite') or 200), 1000)), str(a.get('item') or '') or None)
+            return {'eventos': [dict(e, gota_nome=nomes.get(e.get('gota')) or ('Claude do terminal' if e.get('gota') == 'terminal' else '')) for e in l]}
+        if acao == 'importar':
+            if a.get('senha') is not None:
+                r = COFRE.importar_exportacao(str(a.get('arquivo') or ''), str(a.get('senha')))
+                COFRE.auditar(acao='importar', gota='', itens=[], motivo=f'exportação da Gota: +{r["novos"]}', origem=origem)
+                return {'importados': r['novos'], 'pulados': 0, 'atualizados': r['mudados'], 'formato': 'Gota'}
+            if len(str(a.get('csv') or '')) > 4 * 1024 * 1024:
+                raise RuntimeError('arquivo grande demais (máximo 4 MB)')
+            r = COFRE.importar_csv(str(a.get('csv') or ''))
+            COFRE.auditar(acao='importar', gota='', itens=[], motivo=f'{r["formato"]}: +{r["importados"]}, {r["pulados"]} pulados', origem=origem)
+            return r
+        if acao == 'exportar':
+            arq = COFRE.exportar(str(a.get('senha') or ''))
+            COFRE.auditar(acao='exportar', gota='', itens=[], origem=origem)
+            return {'arquivo': arq, 'nome': f'cofre-gota-{time.strftime("%Y%m%d")}.gotacofre'}
+        if acao == 'pedido':
+            return cofre_responder_pedido(str(a.get('id') or ''), None if a.get('recusar') else (a.get('campos') or {}),
+                                          bool(a.get('todas')), origem)
+        if acao == 'sincronizar':
+            return cofre_sincronizar()
+    except CF.Bloqueado as ex:
+        raise RuntimeError(str(ex))
+    except CF.Erro as ex:
+        raise RuntimeError(str(ex))
+    raise RuntimeError('ação do cofre desconhecida')
+
+
+_SERVIR_EXTRA['cofre'] = _extra_cofre
+
+
 ASSINATURA_PADRAO = R.ASSINATURA_S if R is not None else 150
 
 
@@ -5135,14 +5716,23 @@ class H(BaseHTTPRequestHandler):
             except Exception as ex:
                 log(f'erro {self.path}: {ex}')
                 return self._json(200, {'erro': f'Não consegui falar com a rede: {str(ex)[:200]}'})
+        if self.path == '/cofre/cli' and self._ok_hook():
+            n = int(self.headers.get('Content-Length') or 0)
+            try:
+                c = json.loads(self.rfile.read(n) or b'{}')
+                return self._json(200, cofre_cli(c if isinstance(c, dict) else {}, (self.headers.get('X-Gota') or '').strip()))
+            except (BrokenPipeError, ConnectionResetError):
+                return
+            except Exception as ex:
+                log(f'erro /cofre/cli: {ex}')
+                return self._json(200, {'erro': str(ex)[:200]})
         if self.path in ('/hook', '/aprovar') and self._ok_hook():
             n = int(self.headers.get('Content-Length') or 0)
             try:
                 d = json.loads(self.rfile.read(n) or b'{}')
                 gid = (self.headers.get('X-Gota') or '').strip()
                 if self.path == '/hook':
-                    receber_hook(d, gid)
-                    return self._json(200, {})
+                    return self._json(200, receber_hook(d, gid) or {})
                 return self._json(200, pedir_aprovacao(d, gid))
             except Exception as ex:
                 log(f'erro {self.path}: {ex}')
@@ -5556,7 +6146,9 @@ def configurar_ganchos():
     def gancho(rota, timeout):
         return [{'hooks': [{'type': 'http', 'url': f'http://127.0.0.1:{PORTA}{rota}', 'timeout': timeout,
                             'headers': {'Authorization': f'Bearer {tok}', 'X-Gota': '$GOTA_ID'}, 'allowedEnvVars': ['GOTA_ID']}]}]
-    novo = {ev: gancho('/hook', 3) for ev in ('UserPromptSubmit', 'PreToolUse', 'Stop', 'Notification')}
+    novo = {ev: gancho('/hook', 3) for ev in ('UserPromptSubmit', 'Stop', 'Notification')}
+    novo['PreToolUse'] = gancho('/hook', 130)   # o cofre pode esperar a aprovação da pessoa (ferramentas MCP)
+    novo['PostToolUse'] = [dict(gancho('/hook', 5)[0], matcher='mcp__.*')]   # esconde valores do cofre nas respostas MCP
     novo['PermissionRequest'] = gancho('/aprovar', 120)
     if cfg.get('hooks') != novo:
         cfg['hooks'] = novo
@@ -5572,6 +6164,13 @@ if __name__ == '__main__':
         instalar_cli_maos()
     except Exception as ex:
         log(f'maos: {ex}')
+    if COFRE is not None:
+        try:
+            COFRE.abrir()   # sem PIN abre sozinho; com PIN espera a pessoa destrancar
+        except Exception as ex:
+            log(f'cofre: {ex}')
+    else:
+        log(f'cofre indisponível: {globals().get("_erro_cofre")}')
     gotas()
     pilulas()
     if I is not None:
