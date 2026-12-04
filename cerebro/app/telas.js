@@ -2221,14 +2221,15 @@ async function telaCofre() {
   let e;
   try { e = T.cofre = await opCofre('estado'); } catch (x) { acoes(seletorServidor()); return vazio('O cofre não está disponível neste servidor.', x.message); }
   const central = e.central && e.central.modo === 'central';
-  const seletor = central ? h('span', { class: 'etiqueta selo-central', title: 'Todos os servidores usam o mesmo cofre' }, C.icone('servidor', 12), ' Cofre central: ' + (e.central.sou_casa ? 'este servidor' : e.central.casa_nome)) : seletorServidor();
+  const seletor = central ? h('span', { class: 'etiqueta selo-central cofre-chip', title: 'Cofre central: ' + (e.central.sou_casa ? 'este servidor' : e.central.casa_nome) + '. Todos os servidores usam o mesmo cofre.' },
+    C.icone('servidor', 12), h('span', { class: 'cofre-chip-txt' }, h('span', { class: 'cofre-chip-pre' }, 'Cofre central: '), e.central.sou_casa ? 'este servidor' : e.central.casa_nome)) : seletorServidor();
   if (e.erro_central) { acoes(seletor); return h('div', { class: 'cofre-tranca' }, h('span', { class: 'cofre-ic grande' }, C.icone('servidor', 30)), h('h2', {}, 'Cofre central fora do ar'), h('p', { class: 'fraco' }, e.erro_central),
     e.aqui_esperando ? h('p', { class: 'pequeno laranja-txt' }, `${qtdC(e.aqui_esperando, 'item deste servidor esperando', 'itens deste servidor esperando')} para ir ao cofre central.`) : null,
     h('div', { class: 'linha', style: 'justify-content:center' }, botao('Tentar de novo', () => C.recarregar(), 'principal'), botao('Onde fica o cofre', () => ondeFicaCofre(e)))); }
   if (e.trancado) { acoes(seletor); return destrancarCofre(e); }
-  const busca = h('input', { type: 'search', class: 'busca-tela', placeholder: 'Buscar no cofre', value: T.cofreBusca || '' });
+  const busca = h('input', { type: 'search', class: 'busca-tela busca-cofre', placeholder: 'Buscar no cofre', value: T.cofreBusca || '' });
   busca.addEventListener('input', () => { T.cofreBusca = busca.value; desenhar(); });
-  acoes(seletor, busca, botaoIc('mais', 'Novo', () => editarItem(null), 'principal'));
+  acoes(seletor, busca, botaoIc('mais', 'Novo', () => editarItem(null), 'principal cofre-novo'));
   const r = await opCofre('listar');
   T.cofreGotas = r.gotas || [];
   T.cofreServs = r.servidores || [];
@@ -2264,7 +2265,7 @@ async function telaCofre() {
     corpo.replaceChildren(tit, l.length ? h('div', { class: 'cofre-lista' }, ...l.map(linhaCofre)) : h('p', { class: 'fraco' }, 'Nada com essa busca.'));
   }
   desenhar();
-  return h('div', { class: 'tela-lado' }, h('div', { class: 'tela-lado-in' }, lado, corpo));
+  return h('div', { class: 'tela-lado cofre-tela' }, h('div', { class: 'tela-lado-in' }, lado, corpo));
 }
 
 function linhaCofre(it) {
@@ -2317,7 +2318,8 @@ function gerador(aoUsar) {
   let atual = '';
   const gerar = async () => {
     T.genTam = +tam.value; T.genSim = sim.checked; T.genPal = pal.checked;
-    rot.textContent = pal.checked ? '5 palavras' : tam.value + ' caracteres';
+    tam.disabled = pal.checked;   // frase de palavras: sempre 5 palavras e um número (o tamanho não vale)
+    rot.textContent = pal.checked ? '5 palavras e um número (o tamanho não muda)' : tam.value + ' caracteres';
     try { atual = (await opCofre('gerar', { tamanho: +tam.value, simbolos: sim.checked, palavras: pal.checked })).senha; saida.textContent = atual; } catch (e) { saida.textContent = e.message; }
   };
   [tam, sim, pal].forEach(x => x.addEventListener('input', gerar));
@@ -2328,6 +2330,19 @@ function gerador(aoUsar) {
     h('div', { class: 'opcao-linha' }, h('div', { class: 'opcao-txt' }, h('b', {}, 'Palavras'), h('small', {}, 'fácil de digitar (ex.: chuva-farol-mel-…)')), pal)], [
     botaoIc('refazer', 'Outra', gerar), botaoIc('copiar', 'Copiar', () => copiarSegredo(atual)),
     aoUsar ? botao('Usar esta', () => { aoUsar(atual); fechar(); }, 'principal') : null].filter(Boolean));
+}
+
+const DICAS_COFRE = { 'cartao.numero': ['0000 0000 0000 0000', 23], 'cartao.validade': ['MM/AA', 7], 'cartao.cvv': ['3 ou 4 números', 4], 'ssh.porta': ['22', 5] };
+/** A mesma conferência do cofre (cofre.py validar_campos), antes de mandar. Só o que mudou: item antigo continua editável. */
+function conferirCampos(tipo, cs, it) {
+  const v = Object.fromEntries(Object.entries(cs).filter(([k, x]) => x && !(it && it.campos && it.campos[k] === x)).map(([k, x]) => [k, x.trim()]));
+  if (tipo === 'cartao') {
+    if (v.numero && (!/^[\d\s.-]+$/.test(v.numero) || !(v.numero.replace(/\D/g, '').length >= 12 && v.numero.replace(/\D/g, '').length <= 19))) return 'O número do cartão precisa ter de 12 a 19 dígitos.';
+    if (v.validade) { const m = /^(\d{1,2})\s*\/\s*(\d{2}|\d{4})$/.exec(v.validade); if (!m || +m[1] < 1 || +m[1] > 12) return 'Validade do cartão inválida: use MM/AA (ex.: 08/29).'; }
+    if (v.cvv && !/^\d{3,4}$/.test(v.cvv)) return 'O CVV precisa ter 3 ou 4 números.';
+  }
+  if (tipo === 'ssh' && v.porta && !(/^\d+$/.test(v.porta) && +v.porta >= 1 && +v.porta <= 65535)) return 'A porta precisa ser um número de 1 a 65535 (a do SSH costuma ser 22).';
+  return '';
 }
 
 /** Criar ou editar um item. Segredos só aparecem se a pessoa pedir ("Mostrar"); vazio = sem mudança. */
@@ -2393,6 +2408,8 @@ async function editarItem(it) {
       const inp = seg === 2 ? h('textarea', { rows: k === 'chave_privada' ? 5 : 3, placeholder: tem && !revelado ? '•••••• (guardado; deixe vazio para não mudar)' : '', spellcheck: false }, atual)
         : h('input', { type: seg ? 'password' : 'text', value: atual, autocomplete: 'off', spellcheck: false, placeholder: tem && !revelado ? '•••••• (guardado; deixe vazio para não mudar)' : '' });
       if (seg === 2 && !revelado && tem) inp.classList.add('cofre-oculto');
+      const dica = DICAS_COFRE[tipo + '.' + k];
+      if (dica) { if (!inp.placeholder) inp.placeholder = dica[0]; inp.maxLength = dica[1]; inp.inputMode = 'numeric'; }
       entradas[k] = inp;
       const extra = [];
       if (seg === 1) extra.push(h('button', { type: 'button', class: 'mini-bt', title: 'Mostrar/ocultar', onclick: () => { inp.type = inp.type === 'password' ? 'text' : 'password'; } }, C.icone('olho', 14)));
@@ -2430,6 +2447,8 @@ async function editarItem(it) {
       if (seg && !inp.value && it && it.tem.includes(k) && !revelado) continue;   // não mexeu: fica como estava
       cs[k] = inp.value;
     }
+    const errado = conferirCampos(tipo, cs, it);
+    if (errado) return C.aviso(errado);
     const uso = selUso.value;
     const gs = uso === 'todas' ? ['*'] : uso === 'nenhuma' ? [] : [...listaG.querySelectorAll('input:checked')].map(x => x.value);
     const item = { id: it && it.id, tipo, titulo: tit.value, nome: nome.value, campos: cs, gotas: gs, uso, aprovar: aprovar.checked, pendente: false };

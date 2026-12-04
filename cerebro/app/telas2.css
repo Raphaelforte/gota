@@ -192,3 +192,13 @@
 .cofre-modo input { width:auto; flex:0 0 auto; margin:3px 0 0; }
 .cofre-modo span { display:flex; flex-direction:column; gap:2px; flex:1; }
 @container (max-width: 560px) { .cofre-selos .selo-local, .cofre-selos .selo-compart, .cofre-selos .selo-central { display:inline-flex; } .cofre-selos { display:flex; } .cofre-selos .etiqueta:not([class*=selo-]) { display:none; } }
+/* cofre estreito (QA #15): chip do cofre central, busca e "Novo" numa linha só; as abas de tipo quebram linha em vez de sumir */
+.vista-cab:has(.busca-cofre) h2 { flex:1 0 auto; }
+#vista-acoes:has(.busca-cofre) { flex-wrap:nowrap; min-width:0; align-items:center; }
+#vista-acoes .busca-cofre { width:auto; flex:0 1 210px; min-width:72px; }
+#vista-acoes .cofre-chip { flex:0 1 auto; min-width:0; max-width:200px; white-space:nowrap; overflow:hidden; }
+#vista-acoes .cofre-chip svg { flex-shrink:0; }
+.cofre-chip-txt { overflow:hidden; text-overflow:ellipsis; }
+#vista-acoes .cofre-novo { flex-shrink:0; white-space:nowrap; }
+@media (max-width: 560px) { .cofre-chip-pre { display:none; } #vista-acoes .cofre-chip { max-width:96px; } #vista-acoes .cofre-novo .rot { display:none; } }
+@container (max-width: 600px) { .cofre-tela .lado-nav { flex-wrap:wrap; overflow-x:visible; } }

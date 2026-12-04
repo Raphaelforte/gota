@@ -225,6 +225,22 @@ def uso_de(x):
     return 'todas' if '*' in (x.get('gotas') or []) else 'escolhidas'
 
 
+def validar_campos(tipo, campos, mudados):
+    """Confere só os campos que a pessoa mudou agora (itens antigos com dado torto continuam editáveis)."""
+    v = {k: campos.get(k, '') for k in mudados if campos.get(k)}
+    if tipo == 'cartao':
+        if 'numero' in v and not 12 <= len(re.sub(r'[\s.-]', '', v['numero'])) <= 19 or 'numero' in v and not re.fullmatch(r'[\d\s.-]+', v['numero']):
+            raise Erro('O número do cartão precisa ter de 12 a 19 dígitos.')
+        if 'validade' in v:
+            m = re.fullmatch(r'(\d{1,2})\s*/\s*(\d{2}|\d{4})', v['validade'])
+            if not m or not 1 <= int(m.group(1)) <= 12:
+                raise Erro('Validade do cartão inválida: use MM/AA (ex.: 08/29).')
+        if 'cvv' in v and not re.fullmatch(r'\d{3,4}', v['cvv']):
+            raise Erro('O CVV precisa ter 3 ou 4 números.')
+    if tipo == 'ssh' and 'porta' in v and not (v['porta'].isdigit() and 1 <= int(v['porta']) <= 65535):
+        raise Erro('A porta precisa ser um número de 1 a 65535 (a do SSH costuma ser 22).')
+
+
 def luhn(num):
     d = [int(c) for c in num if c.isdigit()]
     if not 13 <= len(d) <= 19:
@@ -685,7 +701,8 @@ class Cofre:
                         raise Erro(f'o campo {k} é grande demais')
                     campos[k] = v if k in ('nota', 'chave_privada', 'obs') else v.strip()
             campos = {k: v for k, v in campos.items() if v and k in {c for c, _, _ in TIPOS[tipo][1]}}
-            if campos.get('totp'):
+            validar_campos(tipo, campos, [k for k in campos_in if campos_in[k] is not None] if atual and atual['tipo'] == tipo else list(campos))
+            if campos.get('totp') and (campos_in.get('totp') is not None or not atual):
                 totp(campos['totp'])   # confere já (erro claro se a semente for inválida)
             if not any(campos.get(k) for k, _, seg in TIPOS[tipo][1] if seg):
                 raise Erro('preencha pelo menos um campo secreto (senha, chave, token, nota…)')
@@ -867,8 +884,8 @@ class Cofre:
             return {'formato': fmt, 'importados': ok, 'pulados': rep, 'sem_senha': info['sem_senha'], 'invalidas': info['invalidas'] + erro}
 
     def exportar(self, senha, sem_protegidos=False):
-        """Arquivo cifrado com uma senha escolhida na hora (abre em outra Gota com importar_exportacao).
-        sem_protegidos: deixa de fora as cópias que vieram de um servidor com PIN."""
+        """Arquivo cifrado com uma senha escolhida na hora (abre em outra Gota com importar_exportacao). Nada fica de fora da
+        parte cifrada (nem quantos itens são). sem_protegidos: deixa de fora as cópias que vieram de um servidor com PIN."""
         if len(str(senha or '')) < 8:
             raise Erro('Use uma senha de exportação com pelo menos 8 caracteres.')
         d = self._exigir()
@@ -877,7 +894,7 @@ class Cofre:
         corpo = {'itens': [{k2: v for k2, v in x.items() if k2 not in ('pendente', 'expira', 'ja_em')} for x in d['itens']
                            if not x.get('pendente') and not (sem_protegidos and x.get('pin_de'))]}
         return json.dumps({'formato': 'gota-cofre', 'versao': 1, 'sal': _b64(sal), 'it': ITERACOES_EXPORT,
-                           'itens': len(corpo['itens']), 'blob': cifrar(chaves_de(k), corpo, b'exportacao')})
+                           'blob': cifrar(chaves_de(k), corpo, b'exportacao')})
 
     def importar_exportacao(self, texto, senha):
         try:
@@ -1192,6 +1209,10 @@ def _testes():
             self.c.salvar({'tipo': 'api', 'titulo': 'A', 'campos': {'chave': 'k-aaaaaaaa'}})
             arq = self.c.exportar('senha-boa-123')
             self.assertNotIn('k-aaaaaaaa', arq)
+            self.assertEqual(sorted(json.loads(arq)), ['blob', 'formato', 'it', 'sal', 'versao'])   # QA #11: nem quantos itens
+            antigo = json.dumps(dict(json.loads(arq), itens=1))                                       # arquivo de antes continua abrindo
+            c3 = Cofre(tempfile.mkdtemp()); c3.abrir()
+            self.assertEqual(c3.importar_exportacao(antigo, 'senha-boa-123')['novos'], 1)
             d2 = tempfile.mkdtemp()
             c2 = Cofre(d2); c2.abrir()
             with self.assertRaises(Erro):
@@ -1370,6 +1391,22 @@ def _testes():
             l = [e for e in c2.auditoria() if e['acao'] == 'pin_errado']
             self.assertEqual([e['origem'] for e in l], ['remoto:VPS', 'este aparelho'])
             self.assertNotIn('erros_pin', c2._meta())
+
+        def test_validar_cartao_e_ssh(self):   # QA #12
+            for campos in ({'numero': '4111111111111111', 'validade': '13/99'}, {'numero': '4111111111111111', 'cvv': '12345'},
+                           {'numero': 'abc'}, {'numero': '4111111111111111', 'validade': '1299'}):
+                with self.assertRaises(Erro):
+                    self.c.salvar({'tipo': 'cartao', 'titulo': 'X', 'campos': campos})
+            ok = self.c.salvar({'tipo': 'cartao', 'titulo': 'Ok', 'campos': {'numero': '4111 1111 1111 1111', 'validade': '08/29', 'cvv': '123'}})
+            self.assertEqual(ok['campos']['validade'], '08/29')
+            with self.assertRaises(Erro):
+                self.c.salvar({'tipo': 'ssh', 'titulo': 'V', 'campos': {'host': 'x', 'porta': 'abc', 'senha': 'abcdefgh'}})
+            with self.assertRaises(Erro):
+                self.c.salvar({'tipo': 'ssh', 'titulo': 'V', 'campos': {'host': 'x', 'porta': '70000', 'senha': 'abcdefgh'}})
+            s = self.c.salvar({'tipo': 'ssh', 'titulo': 'V', 'campos': {'host': 'x', 'porta': '2222', 'senha': 'abcdefgh'}})
+            # item antigo com dado torto continua editável (só o que mudou é conferido)
+            self.c._achar(s['id'])['campos']['porta'] = 'abc'
+            self.assertEqual(self.c.salvar({'id': s['id'], 'titulo': 'V2'})['titulo'], 'V2')
 
     s = unittest.defaultTestLoader.loadTestsFromTestCase(T)
     return unittest.TextTestRunner(verbosity=1).run(s).wasSuccessful()
