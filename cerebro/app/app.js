@@ -1447,24 +1447,56 @@ async function configServidor(s, det) {
 async function abaRede() {
   const s = await api('/contagota/estado', {});
   if (!s.configurada) {
-    const email = el('input', { type: 'email', autocomplete: 'username', class: 'curto-cfg' });
-    const senha = el('input', { type: 'password', autocomplete: 'current-password', class: 'curto-cfg' });
-    const frase = el('input', { type: 'password', autocomplete: 'off', class: 'curto-cfg' });
+    // Entrar, Criar conta ou Esqueci a senha (a frase de segurança prova quem é: a Conta Gota não tem e-mail de recuperação)
+    const modo = est.modoConta || 'entrar';
+    const trocar = m => { est.modoConta = m; mostrarAba('rede'); };
+    const email = el('input', { type: 'email', autocomplete: 'username', class: 'curto-cfg', value: est.emailConta || '', required: true });
+    const senha = el('input', { type: 'password', autocomplete: modo === 'entrar' ? 'current-password' : 'new-password', class: 'curto-cfg', required: true, minlength: modo === 'entrar' ? null : 8 });
+    const senha2 = el('input', { type: 'password', autocomplete: 'new-password', class: 'curto-cfg' });
+    const frase = el('input', { type: 'password', autocomplete: 'off', class: 'curto-cfg', required: true, minlength: 8 });
+    const frase2 = el('input', { type: 'password', autocomplete: 'off', class: 'curto-cfg' });
     const nomeAp = el('input', { value: est.computador || '', maxlength: 60, class: 'curto-cfg' });
-    const msg = el('p', { class: 'erro-txt pequeno' });
-    const bt = el('button', { class: 'principal' }, 'Entrar');
-    bt.onclick = async () => {
-      bt.disabled = true; msg.className = 'fraco pequeno'; msg.textContent = 'Entrando e conferindo a frase…';
+    const msg = el('p', { class: 'erro-txt pequeno', role: 'status' });
+    const NOMES = { entrar: 'Entrar', criar: 'Criar conta', recuperar: 'Criar senha nova' };
+    const bt = el('button', { class: 'principal', type: 'submit' }, NOMES[modo]);
+    const erro = t => { msg.className = 'erro-txt pequeno'; msg.textContent = t; };
+    email.addEventListener('input', () => { est.emailConta = email.value; });
+    const form = el('form', { class: 'form-conta', novalidate: true });
+    form.addEventListener('submit', async ev => {
+      ev.preventDefault();
+      if (!email.value.trim() || !senha.value) return erro(modo === 'recuperar' ? 'Preencha o e-mail e a senha nova.' : 'Preencha o e-mail e a senha.');
+      if (frase.value.length < 8) return erro('A frase de segurança tem pelo menos 8 caracteres.');
+      if (modo !== 'entrar' && senha.value.length < 8) return erro('A senha precisa de pelo menos 8 caracteres.');
+      if (modo === 'recuperar' && senha.value !== senha2.value) return erro('As duas senhas novas não são iguais.');
+      if (modo === 'criar' && frase.value !== frase2.value) return erro('As duas frases de segurança não são iguais.');
+      if (modo === 'criar' && frase.value === senha.value) return erro('Use uma frase de segurança diferente da senha da conta.');
+      bt.disabled = true; msg.className = 'fraco pequeno';
+      msg.textContent = modo === 'criar' ? 'Criando a conta…' : modo === 'recuperar' ? 'Conferindo a frase…' : 'Entrando e conferindo a frase…';
       try {
-        const r = await api('/contagota/entrar', { email: email.value, senha: senha.value, frase: frase.value, nome_aparelho: nomeAp.value });
-        if (r.erro) { msg.className = 'erro-txt pequeno'; msg.textContent = r.erro; return; }
-        aviso('Pronto: este computador entrou na Conta Gota.'); await carregarServidores(); mostrarAba('rede');
-      } catch (e) { msg.className = 'erro-txt pequeno'; msg.textContent = e.message; } finally { bt.disabled = false; senha.value = ''; }
+        const r = await api('/contagota/entrar', { modo, email: email.value, senha: senha.value, frase: frase.value, nome_aparelho: nomeAp.value });
+        if (r.erro) return erro(r.erro);
+        est.modoConta = 'entrar';
+        aviso(modo === 'criar' ? 'Pronto: conta criada, e este computador já está nela.' : modo === 'recuperar' ? 'Pronto: senha nova criada, e este computador entrou na Conta Gota.' : 'Pronto: este computador entrou na Conta Gota.');
+        await carregarServidores(); mostrarAba('rede');
+      } catch (e) { erro(e.message); } finally { bt.disabled = false; }
+    });
+    const abas = el('div', { class: 'seg-conta', role: 'tablist' }, ...[['entrar', 'Entrar'], ['criar', 'Criar conta']].map(([m, n]) =>
+      el('button', { type: 'button', role: 'tab', 'aria-selected': String(modo === m || (m === 'entrar' && modo === 'recuperar')), class: 'seg' + (modo === m || (m === 'entrar' && modo === 'recuperar') ? ' ativo' : ''), onclick: () => trocar(m) }, n)));
+    const DESC = {
+      entrar: 'Use a mesma Conta Gota e a mesma frase de segurança do app no celular. Assim as gotas de todos os seus aparelhos aparecem juntas, com a conversa completa (tudo trancado com a frase).',
+      criar: 'São duas senhas: a senha da conta (para entrar) e a frase de segurança, que tranca as suas gotas antes de saírem deste computador. Anote a frase em lugar seguro: ela vai ser pedida em cada aparelho novo, e sem ela não dá para abrir o que está na nuvem, nem pela Gota.',
+      recuperar: 'Com a sua frase de segurança dá para criar uma senha nova. Os outros aparelhos vão pedir para entrar de novo. Esqueceu a frase também? Veja-a num aparelho que ainda está na conta (no celular: Conta Gota › Ver minha frase).',
     };
-    return [...grupo('Entrar', 'Use a mesma Conta Gota e a mesma frase de segurança do app no celular. Assim as gotas de todos os seus aparelhos aparecem juntas, com a conversa completa (tudo trancado com a frase).',
-      opcao('E-mail', '', email), opcao('Senha da Conta Gota', '', senha), opcao('Frase de segurança', 'Nunca sai dos seus aparelhos.', frase),
-      opcao('Nome deste computador', '', nomeAp), opcao('', '', el('div', { class: 'linha' }, msg, bt))),
-    el('p', { class: 'fraco pequeno' }, 'Sem senha por perto? Em Servidores, mostre o QR e leia com o app do celular.')];
+    const linhas = modo === 'recuperar'
+      ? [opcao('E-mail', '', email), opcao('Frase de segurança', 'A mesma dos seus aparelhos.', frase), opcao('Senha nova', 'Pelo menos 8 caracteres.', senha), opcao('Repita a senha nova', '', senha2)]
+      : [opcao('E-mail', '', email), opcao('Senha da Conta Gota', modo === 'criar' ? 'Pelo menos 8 caracteres.' : '', senha),
+        opcao('Frase de segurança', modo === 'criar' ? 'Pelo menos 8 caracteres e diferente da senha. Nunca sai dos seus aparelhos.' : 'Nunca sai dos seus aparelhos.', frase),
+        modo === 'criar' ? opcao('Repita a frase', '', frase2) : null];
+    form.append(...grupo(modo === 'recuperar' ? 'Esqueci a senha' : '', DESC[modo], ...linhas, opcao('Nome deste computador', '', nomeAp),
+      opcao('', '', el('div', { class: 'linha' }, msg, bt))));
+    return [modo === 'recuperar' ? el('button', { class: 'link', type: 'button', onclick: () => trocar('entrar') }, '‹ Voltar para Entrar') : abas, form,
+      modo === 'entrar' ? el('p', { class: 'pequeno' }, el('button', { class: 'link', type: 'button', onclick: () => trocar('recuperar') }, 'Esqueci a senha')) : null,
+      el('p', { class: 'fraco pequeno' }, 'Sem senha por perto? Em Servidores, mostre o QR e leia com o app do celular.')];
   }
   return grupo('Conta', '',
     el('div', { class: 'opcao-linha' }, el('span', { class: 'ponto-status' + (s.ligada ? ' on' : '') }), el('div', { class: 'opcao-txt' }, el('b', {}, s.email || 'Conta Gota'),

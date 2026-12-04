@@ -718,3 +718,11 @@ body.lista-confortavel .conversa { padding:11px 8px; }
 .linha-espelho .c-prev { color:var(--fraco); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .linha-espelho.desligada { opacity:.45; cursor:default; }
 div.linha-espelho:hover { background:rgba(255,255,255,.04); }
+
+/* Conta Gota: Entrar | Criar conta (e "Esqueci a senha") */
+.seg-conta { display:inline-flex; gap:2px; padding:3px; margin:4px 0 2px; border:1px solid var(--borda); border-radius:var(--raio); background:var(--f2); }
+.seg-conta .seg { border:0; background:none; color:var(--fraco); border-radius:var(--raio-s); padding:6px 14px; font-size:13px; }
+.seg-conta .seg:hover { color:var(--texto); }
+.seg-conta .seg.ativo { background:var(--ativo); color:var(--texto); }
+.form-conta .linha { justify-content:flex-end; flex-wrap:nowrap; }
+.form-conta .linha p { flex:1; margin:0; }

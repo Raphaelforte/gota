@@ -2560,28 +2560,50 @@ def nome_pc():
     return (n or os.uname().nodename or 'Computador')[:60]
 
 
+def _verificador_frase(email, frase):
+    """O mesmo verificador do app (Sincronia.verificador): PBKDF2(frase, 'gota-recuperar:'+e-mail) → sha256, em hex.
+    A Conta Gota guarda só um hash disso; serve para o "Esqueci a senha" sem e-mail (quem sabe a frase cria senha nova)."""
+    k = hashlib.pbkdf2_hmac('sha256', frase.encode(), ('gota-recuperar:' + email.strip().lower()).encode(), 200000, 32)
+    return hashlib.sha256(k).hexdigest()
+
+
+def _conta_post(rota, corpo, token=''):
+    h = {'Content-Type': 'application/json', 'User-Agent': 'Gota-Computador/1'}
+    if token:
+        h['Authorization'] = 'Bearer ' + token
+    rq = urllib.request.Request(CONTA_GOTA_URL + rota, data=json.dumps(corpo).encode(), method='POST', headers=h)
+    with urllib.request.urlopen(rq, timeout=30) as r:
+        return json.loads(r.read())
+
+
 def conta_gota_entrar(d):
+    """Entrar, criar conta (modo 'criar') ou criar senha nova com a frase (modo 'recuperar', o "Esqueci a senha")."""
+    modo = d.get('modo') if d.get('modo') in ('criar', 'recuperar') else 'entrar'
     email = str(d.get('email') or '').strip().lower()
     senha, frase = str(d.get('senha') or ''), str(d.get('frase') or '')
     if not email or not senha:
-        return {'erro': 'Preencha o e-mail e a senha da Conta Gota.'}
+        return {'erro': 'Preencha o e-mail e a ' + ('senha nova.' if modo == 'recuperar' else 'senha da Conta Gota.')}
     if len(frase) < 8:
-        return {'erro': 'A frase de segurança tem pelo menos 8 caracteres (é a mesma do app no celular).'}
+        return {'erro': 'A frase de segurança tem pelo menos 8 caracteres' + ('.' if modo == 'criar' else ' (é a mesma do app no celular).')}
+    if modo != 'entrar' and len(senha) < 8:
+        return {'erro': 'A senha precisa de pelo menos 8 caracteres.'}
+    if modo == 'criar' and frase == senha:
+        return {'erro': 'Use uma frase de segurança diferente da senha da conta.'}
     if REDE is None:
         return {'erro': 'A rede de gotas não está disponível nesta versão.'}
     ap, nome = aparelho_pc(), str(d.get('nome_aparelho') or '').strip()[:60] or nome_pc()
-    corpo = json.dumps({'email': email, 'senha': senha, 'aparelho': ap, 'nome_aparelho': nome}).encode()
-    rq = urllib.request.Request(CONTA_GOTA_URL + '/v1/entrar', data=corpo, method='POST',
-                                headers={'Content-Type': 'application/json', 'User-Agent': 'Gota-Computador/1'})
+    corpo = {'email': email, 'senha': senha, 'aparelho': ap, 'nome_aparelho': nome}
+    if modo == 'recuperar':
+        corpo = {'email': email, 'verificador': _verificador_frase(email, frase), 'nova': senha, 'aparelho': ap, 'nome_aparelho': nome}
     try:
-        with urllib.request.urlopen(rq, timeout=30) as r:
-            o = json.loads(r.read())
+        o = _conta_post({'entrar': '/v1/entrar', 'criar': '/v1/criar', 'recuperar': '/v1/recuperar'}[modo], corpo)
     except urllib.error.HTTPError as ex:
         try:
             msg = json.loads(ex.read()).get('erro') or ''
         except Exception:
             msg = ''
-        return {'erro': (msg[:1].upper() + msg[1:]) if msg else f'A Conta Gota recusou ({ex.code}).'}
+        msg = (msg[:1].upper() + msg[1:]) if msg else f'A Conta Gota recusou ({ex.code}).'
+        return {'erro': msg if msg.endswith(('.', ')')) else msg + '.'}
     except Exception as ex:
         return {'erro': f'Não consegui falar com a Conta Gota: {erro_amigavel(str(ex))}'}
     try:
@@ -2593,8 +2615,14 @@ def conta_gota_entrar(d):
     if outros and all(a.get('trancado') for a in outros):
         REDE.sair()
         return {'erro': 'Essa frase de segurança não abre as gotas dos seus outros aparelhos. Use a mesma frase do app.'}
+    # liga o "Esqueci a senha" desta conta (como o app faz): só com a frase já conferida (conta nova, ou outro aparelho abriu)
+    if modo == 'criar' or any(not a.get('trancado') for a in outros):
+        try:
+            _conta_post('/v1/recuperacao', {'verificador': _verificador_frase(email, frase)}, o['token'])
+        except Exception as ex:
+            log(f'conta gota: recuperação não ligada: {ex}')
     gravar_json(CONTA_PC, {'email': email}, privado=True)
-    log('conta gota: entrou neste computador')
+    log('conta gota: ' + {'entrar': 'entrou', 'criar': 'conta criada', 'recuperar': 'senha nova criada'}[modo] + ' neste computador')
     return {'ok': True, 'email': email, 'aparelhos': len(outros)}
 
 

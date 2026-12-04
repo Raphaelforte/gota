@@ -105,15 +105,80 @@ function gravarHist() {
 
 // ---------- entrar / sair ----------
 
+// Entrar, Criar conta e Esqueci a senha. Sem e-mail de recuperação: quem sabe a frase de segurança prova isso com um
+// verificador derivado dela (o mesmo do app: PBKDF2 → sha256); a Conta Gota guarda só um hash, nunca a frase.
+async function verificadorFrase(email, frase) {
+  const s = crypto.subtle, cod = new TextEncoder();
+  const base = await s.importKey('raw', cod.encode(frase), 'PBKDF2', false, ['deriveBits']);
+  const k = await s.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: cod.encode('gota-recuperar:' + email.trim().toLowerCase()), iterations: 200000 }, base, 256);
+  return [...new Uint8Array(await s.digest('SHA-256', k))].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+const MODOS_ENTRAR = {
+  entrar: { titulo: 'Entrar na Conta Gota', botao: 'Entrar', senha: 'Senha da conta' },
+  criar: { titulo: 'Criar conta na Gota', botao: 'Criar conta', senha: 'Senha da conta (pelo menos 8 caracteres)' },
+  recuperar: { titulo: 'Esqueci a senha', botao: 'Criar senha nova', senha: 'Senha nova (pelo menos 8 caracteres)' },
+};
+const DICA_ENTRAR = {
+  entrar: 'Use a mesma conta e a mesma frase de segurança do app da Gota.',
+  criar: 'São duas senhas: a senha da conta (para entrar) e a frase de segurança, que tranca tudo antes de sair do aparelho. Anote a frase em lugar seguro: sem ela não dá para abrir o que está na nuvem, nem pela Gota.',
+  recuperar: 'Com a sua frase de segurança dá para criar uma senha nova. Os outros aparelhos vão pedir para entrar de novo. Esqueceu a frase também? Veja-a num aparelho que ainda está na conta (no celular: Conta Gota › Ver minha frase).',
+};
+
+/** Monta as três formas da tela de entrar em cima do formulário do index.html (Entrar | Criar conta, e Esqueci a senha). */
+function montarEntrar() {
+  const form = $('#form-entrar'), cartao = form.parentElement;
+  const campo = (id, rotulo, tipo = 'password') => { const i = el('input', { id, type: tipo, autocomplete: 'off' }); const l = el('label', { hidden: true }, rotulo, i); return l; };
+  const lFrase2 = campo('frase2', 'Repita a frase de segurança'), lSenha2 = campo('senha2', 'Repita a senha nova');
+  $('#frase').closest('label').after(lFrase2);
+  $('#senha').closest('label').after(lSenha2);
+  const seg = el('div', { class: 'seg-entrar', role: 'tablist', style: 'display:flex;gap:6px;margin:4px 0 6px' },
+    ...[['entrar', 'Entrar'], ['criar', 'Criar conta']].map(([m, n]) => el('button', { type: 'button', role: 'tab', class: 'secundario', 'data-modo': m, onclick: () => modoEntrar(m) }, n)));
+  form.before(seg);
+  const esqueci = el('p', { class: 'pequeno', id: 'esqueci' }, el('button', { type: 'button', class: 'link', onclick: () => modoEntrar(est.modoEntrar === 'recuperar' ? 'entrar' : 'recuperar') }, 'Esqueci a senha'));
+  $('#aviso-entrar').after(esqueci);
+  const info = [...cartao.querySelectorAll('p.fraco.pequeno')].pop();
+  if (info) info.id = 'dica-entrar';
+  modoEntrar('entrar');
+}
+
+function modoEntrar(m) {
+  est.modoEntrar = m;
+  const x = MODOS_ENTRAR[m];
+  $('#entrar h1').textContent = x.titulo;
+  $('#botao-entrar').textContent = x.botao;
+  const senha = $('#senha'); senha.closest('label').firstChild.textContent = x.senha;
+  senha.autocomplete = m === 'entrar' ? 'current-password' : 'new-password';
+  $('#frase2').closest('label').hidden = m !== 'criar';
+  $('#senha2').closest('label').hidden = m !== 'recuperar';
+  for (const b of document.querySelectorAll('.seg-entrar button')) {
+    const on = b.dataset.modo === m || (m === 'recuperar' && b.dataset.modo === 'entrar');
+    b.setAttribute('aria-selected', String(on)); b.style.borderColor = on ? 'rgba(255,255,255,.5)' : ''; b.style.opacity = on ? '1' : '.7';
+  }
+  $('#esqueci button').textContent = m === 'recuperar' ? '‹ Voltar para Entrar' : 'Esqueci a senha';
+  $('#esqueci').hidden = m === 'criar';
+  const d = $('#dica-entrar'); if (d) d.textContent = DICA_ENTRAR[m];
+  $('#aviso-entrar').hidden = true;
+}
+
 async function entrar(ev) {
   ev.preventDefault();
+  const modo = est.modoEntrar || 'entrar';
   const email = $('#email').value.trim(), senha = $('#senha').value, frase = $('#frase').value;
   $('#aviso-entrar').hidden = true;
+  if (!email || !senha) { mostrarAvisoEntrar(modo === 'recuperar' ? 'Preencha o e-mail e a senha nova.' : 'Preencha o e-mail e a senha.'); return; }
   if (frase.length < 8) { mostrarAvisoEntrar('A frase de segurança tem pelo menos 8 caracteres.'); return; }
+  if (modo !== 'entrar' && senha.length < 8) { mostrarAvisoEntrar('A senha precisa de pelo menos 8 caracteres.'); return; }
+  if (modo === 'criar' && frase !== $('#frase2').value) { mostrarAvisoEntrar('As duas frases de segurança não são iguais.'); return; }
+  if (modo === 'criar' && frase === senha) { mostrarAvisoEntrar('Use uma frase de segurança diferente da senha da conta.'); return; }
+  if (modo === 'recuperar' && senha !== $('#senha2').value) { mostrarAvisoEntrar('As duas senhas novas não são iguais.'); return; }
   $('#botao-entrar').disabled = true;
-  carregando('Entrando…');
+  carregando(modo === 'criar' ? 'Criando a conta…' : modo === 'recuperar' ? 'Conferindo a frase…' : 'Entrando…');
   try {
-    const r = await api('POST', '/v1/entrar', { email, senha, aparelho: idAparelho(), nome_aparelho: nomeNavegador() }, true);
+    const ap = { aparelho: idAparelho(), nome_aparelho: nomeNavegador() };
+    const r = modo === 'recuperar'
+      ? await api('POST', '/v1/recuperar', { email, verificador: await verificadorFrase(email, frase), nova: senha, ...ap }, true)
+      : await api('POST', modo === 'criar' ? '/v1/criar' : '/v1/entrar', { email, senha, ...ap }, true);
     est.token = r.token; est.conta = r.conta; est.email = email.toLowerCase();
     carregando('Abrindo com a sua frase…');
     est.chaves = await C.derivar(frase, est.conta);
@@ -125,11 +190,15 @@ async function entrar(ev) {
       mostrarAvisoEntrar('Essa frase de segurança não abre as gotas dos seus aparelhos. Use a mesma frase do app.');
       return;
     }
+    // liga o "Esqueci a senha" desta conta, só com a frase já conferida (conta nova, ou um aparelho abriu com ela)
+    if (modo === 'criar' || comGotas.some(a => !a.trancado))
+      verificadorFrase(email, frase).then(v => api('POST', '/v1/recuperacao', { verificador: v })).catch(() => {});
     sessionStorage.setItem('gota-web', JSON.stringify({ token: est.token, conta: est.conta, email: est.email }));
-    $('#senha').value = ''; $('#frase').value = '';
+    $('#senha').value = ''; $('#frase').value = ''; $('#frase2').value = ''; $('#senha2').value = '';
+    if (modo !== 'entrar') { aviso(modo === 'criar' ? 'Conta criada. Agora entre com ela no app da Gota e nos seus computadores.' : 'Senha nova criada.'); modoEntrar('entrar'); }
     await abrirPainel();
   } catch (e) {
-    mostrarAvisoEntrar(e.message);
+    mostrarAvisoEntrar(/[.!?)]$/.test(e.message) ? e.message : e.message + '.');
   } finally {
     $('#botao-entrar').disabled = false;
     carregando('');
@@ -858,6 +927,7 @@ async function abaNovidades() {
 // ---------- início ----------
 
 async function iniciar() {
+  montarEntrar();
   $('#form-entrar').addEventListener('submit', entrar);
   $('#form-msg').addEventListener('submit', enviar);
   $('#sair').addEventListener('click', sair);
