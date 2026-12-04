@@ -731,3 +731,17 @@ div.linha-espelho:hover { background:rgba(255,255,255,.04); }
 #cartao-ia { display:flex; align-items:center; gap:12px; margin-top:10px; padding:10px 12px; border:1px solid var(--borda); border-radius:var(--raio-l); background:var(--painel); flex-shrink:0; }
 #cartao-ia .principal { white-space:nowrap; }
 @media (max-width: 560px) { #cartao-ia { flex-wrap:wrap; } #cartao-ia .opcao-txt { flex-basis:calc(100% - 50px); } }
+
+/* celular (≤ 560 px): o trilho entra junto com a lista (botão ≡), o cabeçalho mostra o nome e o estado da gota
+   e os seletores de modelo/esforço descem para uma segunda linha; as pílulas quebram a linha em vez de cortar */
+@media (max-width: 560px) {
+  #app { grid-template-columns:minmax(0, 1fr); }
+  #trilho { position:fixed; left:0; top:0; bottom:0; width:56px; z-index:16; transform:translateX(-100%); transition:transform .2s; }
+  body.lista-aberta #trilho { transform:none; }
+  #lateral { left:56px; width:min(300px, calc(100vw - 56px)); }
+  #topo { flex-wrap:wrap; row-gap:6px; }
+  #topo .nomes { flex:1 1 calc(100% - 130px); }   /* enche a 1ª linha: os seletores vão para a 2ª */
+  #sel-modelo, #sel-esforco { order:5; flex:1 1 40%; max-width:none; min-width:0; }
+  #pilulas { flex-wrap:wrap; overflow:visible; }
+  .vista { padding:8px 10px 10px; }
+}
