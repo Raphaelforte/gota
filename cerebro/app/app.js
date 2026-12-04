@@ -1647,12 +1647,18 @@ async function carregarPersonas() {
 }
 
 function semAcesso() {
-  localStorage.removeItem('gota-token');
+  sessionStorage.removeItem('gota-token');
   $('#app').hidden = true; $('#config').hidden = true; $('#sem-acesso').hidden = false;
   new Desenho($('#gota-sem-acesso'), { cor: 'azul' });
 }
 
 async function iniciar() {
+  // a chave chega em #t=… (gota-abrir, gotinha, instalador): sai do endereço antes de tudo, para não ir ao histórico,
+  // e fica só nesta janela (sessionStorage some ao fechar). Quem abre de novo pelo atalho recebe a chave de novo.
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (location.hash) history.replaceState(null, '', location.pathname);
+  try { localStorage.removeItem('gota-token'); } catch {}   // versões antigas guardavam para sempre
+  if (h.get('t')) sessionStorage.setItem('gota-token', h.get('t'));
   aplicarPrefs();
   $('#busca-cfg-ic').append(icone('busca', 15));
   for (const [id, ic] of [['nova-conversa', 'nova'], ['anexar', 'clipe'], ['mais-comp', 'mais-c'], ['fechar-config', 'fechar'], ['abrir-lista', 'menu'], ['abrir-lista2', 'menu']])
@@ -1661,10 +1667,8 @@ async function iniciar() {
   for (const id of ['bt-mais', 'bt-config']) { const b = $('#' + id); b.dataset.dica = b.title; b.setAttribute('aria-label', b.title); b.removeAttribute('title'); }
   if (Reconhecedor) { const m = el('button', { id: 'ditar', type: 'button', class: 'redondo r38', title: 'Ditar (fale e eu escrevo)' }, icone('mic', 18)); $('#enviar').before(m); m.addEventListener('click', ditar); }
   $('#enviar').append(icone('enviar', 20));
-  const h = new URLSearchParams(location.hash.slice(1));
   const pedida = (h.get('conversa') || '').split('/');   // do mini chat do dock: abrir direto nessa conversa
-  if (h.get('t')) { localStorage.setItem('gota-token', h.get('t')); history.replaceState(null, '', location.pathname); }
-  est.token = localStorage.getItem('gota-token') || '';
+  est.token = sessionStorage.getItem('gota-token') || '';
   if (!est.token) return semAcesso();
   est.abas = ler('gota-abas', []); est.cfgConv = ler('gota-cfg-conversas', {});
   try {
@@ -1683,7 +1687,8 @@ async function iniciar() {
   if (est.atual) abrirConversa(est.atual.s, est.atual.g);
   addEventListener('hashchange', () => {   // a janela já aberta recebe o pedido do dock pelo #
     const x = new URLSearchParams(location.hash.slice(1)), c = (x.get('conversa') || '').split('/');
-    if (x.get('t')) history.replaceState(null, '', location.pathname);
+    if (location.hash) history.replaceState(null, '', location.pathname);
+    if (x.get('t') && x.get('t') !== est.token) { est.token = x.get('t'); sessionStorage.setItem('gota-token', est.token); }
     if (c.length === 2 && convDe(c[0], c[1])) abrirConversa(c[0], c[1]);
   });
   ouvirEventos();
