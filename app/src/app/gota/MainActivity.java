@@ -1451,13 +1451,13 @@ public class MainActivity extends Activity {
         });
 
         lista.addView(titulo("Roupinha"));
-        // em várias linhas (numa fileira só, "Gorro de Natal" e as seguintes ficavam cortadas na borda)
+        // em várias linhas (numa fileira só, "Óculos de coração" e as seguintes ficavam cortadas na borda)
         ViewGroup roupas = Ui.quebra(this, 6);
         lista.addView(roupas, new LinearLayout.LayoutParams(-1, -2));
         List<TextView> chips = new ArrayList<>();
         for (int k = 0; k < Gota.ROUPAS.length; k++) {
             String id = Gota.ROUPAS[k];
-            TextView t = texto(Gota.NOMES_ROUPAS[k], 14, false, Color.WHITE);
+            TextView t = texto(Gota.nomeRoupa(k), 14, false, Color.WHITE);
             t.setPadding(dp(14), dp(8), dp(14), dp(8));
             t.setTag(id);
             t.setOnClickListener(v -> {
@@ -1469,7 +1469,7 @@ public class MainActivity extends Activity {
             roupas.addView(t, new ViewGroup.LayoutParams(-2, -2));
             chips.add(t);
         }
-        lista.addView(texto("Automática: gorro em dezembro, chapéu no Ano-Novo, flor em junho.", 12, false, TEXTO_2));
+        lista.addView(texto("Da época: gorro em dezembro, chapéu de festa no Ano-Novo, flor em junho.", 12, false, TEXTO_2));
 
         lista.addView(titulo("Personalidade e foco"));
         EditText persona = campo("Ex.: especialista em finanças pessoais; fala de forma direta e divertida.", g.persona, true);
