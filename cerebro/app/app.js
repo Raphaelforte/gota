@@ -1200,8 +1200,23 @@ async function abaUsoPc() {
       opcao('Perguntar pela Gota quando o Claude do Terminal pedir permissão', 'Com a janela aberta (ou outro aparelho olhando), o pedido aparece aqui para Permitir ou Negar. Desligado: só no Terminal.', alternador(s.aprov_terminal !== false, v => salvar({ aprov_terminal: v })))),
     ...grupo('Outros aparelhos', '',
       opcao('Aceitar conversas dos meus outros aparelhos', 'O celular e os outros servidores da sua Conta Gota podem conversar com as gotas daqui.', alternador(s.aceita !== false, v => salvar({ aceita: v }))),
-      opcao('Gota reserva', 'Quando o plano chegar no limite, responder com outra conta conectada (e avisar no chat).', alternador(s.reserva !== false, v => salvar({ reserva: v })))),
+      linhaReserva(s, await contasProntas(), v => salvar({ reserva: v }))),
   ];
+}
+
+/** Contas que podem responder: assinaturas conectadas + provedores com chave. */
+async function contasProntas() {
+  const [c, p] = await Promise.all([api('/contas', {}).catch(() => ({})), api('/provedores', {}).catch(() => ({}))]);
+  return (c.contas || []).filter(k => k.conectada).length + (p.provedores || []).filter(x => x.precisa_chave && x.pronto).length;
+}
+
+/** Gota reserva: só faz sentido com duas contas; com menos, aparece desligada e explica (a escolha fica guardada). */
+function linhaReserva(s, prontas, aoMudar) {
+  const pode = prontas >= 2;
+  const alt = alternador(pode && s.reserva !== false, aoMudar);
+  alt.disabled = !pode;
+  return opcao('Gota reserva', 'Quando o plano chegar no limite, responder com outra conta conectada (e avisar no chat).'
+    + (pode ? '' : prontas ? ' Precisa de mais uma conta conectada.' : ' Precisa de pelo menos duas contas conectadas.'), alt);
 }
 
 async function abaContas() {
@@ -1223,8 +1238,9 @@ async function abaContas() {
     }),
     opcao('Adicionar outra conta', 'Para dividir o uso entre planos ou separar trabalho e pessoal.', el('div', { class: 'linha', style: 'flex-wrap:nowrap' },
       el('button', { class: 'secundario', onclick: () => conectar('claude') }, '+ Claude'), el('button', { class: 'secundario', onclick: () => conectar('codex') }, '+ ChatGPT')))));
+  const prontas = (c.contas || []).filter(k => k.conectada).length + est.provedores.filter(x => x.precisa_chave && x.pronto).length;
   out.push(...grupo('Quando o plano acabar', '',
-    opcao('Gota reserva', 'Responder com outra conta conectada quando o plano chegar no limite (e avisar no chat).', alternador(s.reserva !== false, async v => { await api('/servidor/config', { reserva: v }); aviso(v ? 'Gota reserva ligada.' : 'Gota reserva desligada.'); }))));
+    linhaReserva(s, prontas, async v => { await api('/servidor/config', { reserva: v }); aviso(v ? 'Gota reserva ligada.' : 'Gota reserva desligada.'); })));
   out.push(...grupo('Chaves de API', 'Opcional: outros provedores pagos por uso.', ...est.provedores.filter(x => x.precisa_chave).map(pv => {
     const inp = el('input', { type: 'password', placeholder: pv.pronto ? '•••••• (salva)' : 'Cole a chave', autocomplete: 'off', class: 'curto-cfg' });
     return opcao(pv.nome, pv.pronto ? 'Chave salva neste computador.' : 'Sem chave.', el('div', { class: 'linha', style: 'flex-wrap:nowrap' }, inp,
