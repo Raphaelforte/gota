@@ -13,7 +13,8 @@ public class Icone extends View {
     static final int MAIS = 0, FECHAR = 1, SOM = 2, MUDO = 3, MIC = 4, ENVIAR = 5, CONFIG = 6, CLIPE = 7, TECLADO = 8, CAMERA = 9,
             BUSCA = 10, PONTOS = 11, VOLTAR = 12, SETA = 13, CHECK = 14, CELULAR = 15, COMPUTADOR = 16, NUVEM = 17, ATUALIZAR = 18,
             TOPICOS = 19, FLUXOS = 20, USO = 21, BIBLIOTECA = 22, CRM = 23, DOCK = 24, PASTA = 25, CHAT = 26, LIXO = 27,
-            DOCUMENTO = 28, IMAGEM = 29, DINHEIRO = 30, RELOGIO = 31, PLAY = 32;
+            DOCUMENTO = 28, IMAGEM = 29, DINHEIRO = 30, RELOGIO = 31, PLAY = 32,
+            CADEADO = 33, COPIAR = 34, CHAVE = 35, RAIO = 36;
     private int tipo, cor = Color.WHITE;
     private float traco = 0.065f;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -288,6 +289,41 @@ public class Icone extends View {
                 c.drawArc(r, 0, -270, false, p);
                 r.set(cx - k * 0.25f, cy, cx + k * 0.25f, cy + k * 0.3f);
                 c.drawArc(r, 270, 270, false, p);
+                break;
+            case CADEADO:
+                r.set(cx - k * 0.6f, cy - k * 0.05f, cx + k * 0.6f, cy + k * 0.75f);
+                c.drawRoundRect(r, k * 0.15f, k * 0.15f, p);
+                r.set(cx - k * 0.38f, cy - k * 0.75f, cx + k * 0.38f, cy + k * 0.05f);
+                c.drawArc(r, 180, 180, false, p);
+                c.drawLine(cx - k * 0.38f, cy - k * 0.35f, cx - k * 0.38f, cy - k * 0.05f, p);
+                c.drawLine(cx + k * 0.38f, cy - k * 0.35f, cx + k * 0.38f, cy - k * 0.05f, p);
+                c.drawLine(cx, cy + k * 0.25f, cx, cy + k * 0.45f, p);
+                break;
+            case COPIAR:
+                r.set(cx - k * 0.35f, cy - k * 0.35f, cx + k * 0.7f, cy + k * 0.7f);
+                c.drawRoundRect(r, k * 0.15f, k * 0.15f, p);
+                path.reset();
+                path.moveTo(cx - k * 0.7f, cy + k * 0.35f);
+                path.lineTo(cx - k * 0.7f, cy - k * 0.7f);
+                path.lineTo(cx + k * 0.35f, cy - k * 0.7f);
+                c.drawPath(path, p);
+                break;
+            case CHAVE:
+                c.drawCircle(cx - k * 0.35f, cy + k * 0.35f, k * 0.32f, p);
+                c.drawLine(cx - k * 0.12f, cy + k * 0.12f, cx + k * 0.65f, cy - k * 0.65f, p);
+                c.drawLine(cx + k * 0.4f, cy - k * 0.4f, cx + k * 0.62f, cy - k * 0.18f, p);
+                c.drawLine(cx + k * 0.2f, cy - k * 0.2f, cx + k * 0.38f, cy - k * 0.02f, p);
+                break;
+            case RAIO:
+                path.reset();
+                path.moveTo(cx + k * 0.12f, cy - k * 0.78f);
+                path.lineTo(cx - k * 0.5f, cy + k * 0.1f);
+                path.lineTo(cx, cy + k * 0.1f);
+                path.lineTo(cx - k * 0.12f, cy + k * 0.78f);
+                path.lineTo(cx + k * 0.5f, cy - k * 0.1f);
+                path.lineTo(cx, cy - k * 0.1f);
+                path.close();
+                c.drawPath(path, p);
                 break;
             case RELOGIO:
                 c.drawCircle(cx, cy, k * 0.72f, p);

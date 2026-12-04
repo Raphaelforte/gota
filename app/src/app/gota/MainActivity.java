@@ -173,6 +173,15 @@ public class MainActivity extends Activity {
         return b;
     }
 
+    /** Atalho para o Cofre (senhas, chaves e tokens que as gotas usam sem ver). */
+    private View botaoCofre() {
+        TextView t = Ui.botaoLinha(this, "Cofre", false, () -> startActivity(new Intent(this, CofreActivity.class)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+        lp.leftMargin = dp(6);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
     /** Atalho para a tela "Mais" (tópicos, fluxos, uso, biblioteca, CRM). */
     private View botaoMais() {
         TextView t = Ui.botaoLinha(this, "Mais", false, () -> startActivity(new Intent(this, MaisActivity.class)));
@@ -240,6 +249,7 @@ public class MainActivity extends Activity {
         }
 
         topo.addView(botaoMais());
+        topo.addView(botaoCofre());
         topo.addView(botaoServidores());
 
         // ----- abas sublinhadas, como na janela do PC -----

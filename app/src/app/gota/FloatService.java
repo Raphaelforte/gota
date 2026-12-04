@@ -402,6 +402,7 @@ public class FloatService extends Service {
     private void evento(JSONObject e) {
         String tipo = e.optString("tipo"), origem = e.optString("origem"), txt = e.optString("texto");
         if (tipo.equals("remoto")) { eventoRemoto(e.optString("servidor"), e.optJSONObject("ev")); return; }
+        if (tipo.equals("cofre_pedido")) { avisarPedidoCofre(e, "local"); return; }
         if (tipo.equals("conversa") || tipo.equals("lida")) {   // mensagens novas e "já li" (contador do anel do dock)
             Bolha c = bolhas.get(e.optString("gota"));
             if (c != null) { if (tipo.equals("lida")) c.marcarNaoLidas(0); else c.conversa(e.optJSONObject("msg")); }
@@ -424,9 +425,28 @@ public class FloatService extends Service {
         }
     }
 
+    /** Uma gota pediu uma senha/chave: a pessoa digita no Cofre (nunca pelo chat). Toque abre o Cofre daquele servidor. */
+    private void avisarPedidoCofre(JSONObject e, String servidor) {
+        JSONObject p = e.optJSONObject("pedido");
+        if (p == null) return;
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel("gota_cofre", "Cofre (pedidos das gotas)", NotificationManager.IMPORTANCE_HIGH));
+        PendingIntent pi = PendingIntent.getActivity(this, p.optString("id").hashCode(),
+                new Intent(this, CofreActivity.class).putExtra("servidor", servidor).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n = new Notification.Builder(this, "gota_cofre")
+                .setSmallIcon(android.R.drawable.ic_lock_lock)
+                .setContentTitle(p.optString("gota_nome", "Uma gota") + " pede: " + p.optString("titulo"))
+                .setContentText("Toque para digitar no Cofre (o valor não passa pelo chat nem pela IA).")
+                .setContentIntent(pi).setAutoCancel(true).build();
+        nm.notify(700 + Math.abs(p.optString("id").hashCode() % 100), n);
+        Sons.tocar(this, R.raw.gota_alerta);
+    }
+
     /** Eventos das gotas dos outros servidores (o cérebro daqui repassa embrulhados no tipo "remoto"). */
     private void eventoRemoto(String sid, JSONObject ev) {
         if (ev == null) return;
+        if (ev.optString("tipo").equals("cofre_pedido")) { avisarPedidoCofre(ev, sid); return; }
         Bolha b = bolhas.get(sid + "/" + ev.optString("gota"));
         if (ev.optString("tipo").equals("aprovado")) {   // respondida em qualquer aparelho: some de todos
             for (Bolha x : bolhas.values()) if (sid.equals(x.servidor)) x.aprovacaoResolvida(ev.optString("id"));
