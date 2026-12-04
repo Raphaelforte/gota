@@ -4,13 +4,13 @@
 // Sem innerHTML: todo texto entra como texto (a resposta da IA nunca vira HTML).
 import { Gota as Desenho, PARADO, PENSANDO, FELIZ, PRECISA, cores, hex, escurecer, icone, CORES as CORES_G } from './gota-desenho.js';
 import { textoRico, configurarRico, el } from './rico.js';
-import { TELAS, ctxTelas, telaAtiva } from './telas.js';
+import { TELAS, ctxTelas, telaAtiva, cartaoPedido } from './telas.js';
 import { criarAcoesMsg } from './acoes-msg.js';
 
 const $ = s => document.querySelector(s);
 const CORES = Object.fromEntries(Object.entries(CORES_G).map(([k, c]) => [k, [hex(c[0]), hex(c[1])]]));
 const est = { token: '', servidores: [], erroServ: '', conta: false, abas: [], atual: null, vista: 'gotas', ocupada: {}, estado: {},
-  conv: {}, mais: {}, aprov: {}, anexos: [], seq: -1, filtro: 'todos', busca: '', filtroServ: 'todos', pilulas: [], nome: '',
+  conv: {}, mais: {}, aprov: {}, cofrePed: {}, anexos: [], seq: -1, filtro: 'todos', busca: '', filtroServ: 'todos', pilulas: [], nome: '',
   provedores: [], aba: 'geral', versao: '', computador: '', modelos: {}, cfgConv: {} };
 const chave = (s, g) => s + '/' + g;
 const PLAT = { android: '📱', linux: '💻', vps: '☁️' };
@@ -682,6 +682,8 @@ function tratarEvento(s, e) {
     case 'logins': if ((e.avisos || []).length) aviso('🔑 ' + e.avisos[0].texto); break;   // login perto de vencer (Renovar por 1 ano)
     case 'aprovar': est.aprov[s + ':' + e.id] = Object.assign({}, e, { servidor: s }); desenharAprovacoes(); if (document.hidden) notificar(null, 'Pedido de permissão: ' + e.texto); break;
     case 'aprovado': delete est.aprov[s + ':' + e.id]; desenharAprovacoes(); break;
+    case 'cofre_pedido': if (e.pedido) { est.cofrePed[s + ':' + e.pedido.id] = { servidor: s, p: e.pedido }; desenharAprovacoes(); if (document.hidden) notificar(null, e.texto || 'Uma gota pediu uma senha'); } break;
+    case 'cofre_pedido_fim': delete est.cofrePed[s + ':' + e.id]; desenharAprovacoes(); if (est.vista === 'cofre') mostrarVista('cofre'); break;
     case 'msg': aplicarMsg(k, e.id, e.apagada ? null : e.msg); break;
     case 'espelhadas': if (s === 'local') carregarServidores().catch(() => {}); break;
     case 'topico': TELAS.topicos && est.vista === 'topicos' && mostrarVista('topicos'); break;
@@ -714,12 +716,14 @@ function desenharAprovacoes() {
         if (!res.ok) aviso('Já tinha sido respondido em outro aparelho.');
       } catch (e) { aviso(e.message); }
     };
-    box.append(el('div', { class: 'aprovar' }, el('b', {}, a.fluxo ? `🔀 Fluxo pede aprovação${a.servidor !== 'local' && s ? ' (' + s.nome + ')' : ''}` : `🔐 ${a.servidor === 'local' ? 'O Claude do Terminal' : (s ? s.nome : 'Um servidor')} pede permissão`), el('div', {}, a.texto || ''),
+    box.append(el('div', { class: 'aprovar' }, el('b', {}, a.fluxo ? `🔀 Fluxo pede aprovação${a.servidor !== 'local' && s ? ' (' + s.nome + ')' : ''}` : a.cofre ? el('span', {}, icone('cadeado', 14), ` Cofre${a.servidor !== 'local' && s ? ' (' + s.nome + ')' : ''}: pedido de uso`) : `🔐 ${a.servidor === 'local' ? 'O Claude do Terminal' : (s ? s.nome : 'Um servidor')} pede permissão`), el('div', {}, a.texto || ''),
       a.detalhe ? el('div', { class: 'det' }, a.detalhe) : null,
       el('div', { class: 'linha' }, el('button', { class: 'principal', onclick: () => responder('permitir') }, 'Permitir'),
         el('button', { class: 'perigo', onclick: () => responder('negar') }, 'Negar'),
-        a.servidor === 'local' && !a.fluxo ? el('button', { class: 'link', onclick: () => responder('terminal') }, 'Responder no Terminal') : null)));
+        a.servidor === 'local' && !a.fluxo && !a.cofre ? el('button', { class: 'link', onclick: () => responder('terminal') }, 'Responder no Terminal') : null)));
   }
+  for (const [ch, x] of Object.entries(est.cofrePed || {}))
+    box.append(cartaoPedido(x.p, () => { delete est.cofrePed[ch]; desenharAprovacoes(); }, x.servidor));
 }
 
 async function ouvirEventos() {
@@ -728,7 +732,7 @@ async function ouvirEventos() {
       const r = await api('/eventos', { desde: est.seq, esperar: 25 });
       const primeira = est.seq < 0;
       est.seq = r.seq;
-      for (const e of r.eventos || []) if (!primeira || e.tipo === 'aprovar') aplicarEvento(e);
+      for (const e of r.eventos || []) if (!primeira || e.tipo === 'aprovar' || e.tipo === 'cofre_pedido') aplicarEvento(e);
     } catch (e) {
       if (e instanceof SemAcesso) return semAcesso();
       await esperar(3000);
@@ -741,9 +745,9 @@ async function ouvirEventos() {
 const ITENS = [
   { id: 'gotas', nome: 'Gotas', icone: 'gotas' }, { id: 'fluxos', nome: 'Fluxos', icone: 'fluxos' }, { id: 'topicos', nome: 'Tópicos', icone: 'topicos' },
   { id: 'uso', nome: 'Uso', icone: 'uso' }, { id: 'biblioteca', nome: 'Biblioteca', icone: 'biblioteca' }, { id: 'email', nome: 'E-mail', icone: 'email' },
-  { id: 'crm', nome: 'CRM', icone: 'crm' }, { id: 'loja', nome: 'Loja', icone: 'loja' },
+  { id: 'crm', nome: 'CRM', icone: 'crm' }, { id: 'loja', nome: 'Loja', icone: 'loja' }, { id: 'cofre', nome: 'Cofre', icone: 'cofre' },
 ];
-const FIXOS_PADRAO = ['gotas', 'fluxos', 'topicos', 'uso', 'biblioteca', 'email'];
+const FIXOS_PADRAO = ['gotas', 'fluxos', 'topicos', 'uso', 'biblioteca', 'email', 'cofre'];
 
 function desenharTrilho() {
   const fixos = ler('gota-trilho', FIXOS_PADRAO);

@@ -1211,6 +1211,10 @@ def _esperar_eventos(desde, espera, marcar):
         with _ev:
             pend = [a['ev'] for a in _aprov.values() if a['resposta'] is None]
         caixa = [dict(m, tipo='mensagem', seq=0) for m in ler_json(CAIXA, [])]
+        try:   # pedidos de segredo das gotas ainda sem resposta (o cartão aparece de novo ao abrir)
+            pend += [{'tipo': 'cofre_pedido', 'pedido': p, 'gota': p['gota'], 'seq': 0} for p in _pedidos()]
+        except NameError:
+            pass
         return pend + caixa, _seq[0]
     fim = time.time() + espera
     with _ev:
@@ -2843,7 +2847,8 @@ def conversar(d, origem='app'):
 # ====================== rede v2: este cérebro como servidor de gotas (e cliente dos outros) ======================
 
 _assinantes, _trava_ass = {}, threading.Lock()      # aparelho -> até quando quer receber os eventos daqui
-TIPOS_REPASSE = ('trabalho', 'parcial', 'pronto', 'aprovar', 'aprovado', 'mensagem', 'conversa', 'lida', 'topico', 'fluxo', 'msg', 'pergunta')
+TIPOS_REPASSE = ('trabalho', 'parcial', 'pronto', 'aprovar', 'aprovado', 'mensagem', 'conversa', 'lida', 'topico', 'fluxo', 'msg', 'pergunta',
+                 'cofre_pedido', 'cofre_pedido_fim')
 _inicio = time.time()
 
 

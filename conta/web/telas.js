@@ -1796,5 +1796,328 @@ async function conectarApp(a) {
     }, 'principal')]);
 }
 
-export const TELAS = { topicos: telaTopicos, uso: telaUso, biblioteca: telaBiblioteca, fluxos: telaFluxos, email: telaEmail, crm: telaCrm, loja: telaLoja };
+// ---------- Cofre: senhas, logins, chaves e tokens que as gotas usam sem ver ----------
+// Os valores ficam no cérebro do servidor escolhido (trancados). A tela só recebe um valor quando a pessoa pede para ver
+// ou copiar (e isso entra na atividade do cofre). As gotas usam {{cofre:nome}} nos comandos.
+
+const TIPOS_COFRE = {
+  login: ['Senhas', 'cadeado', [['site', 'Site', 0], ['usuario', 'Usuário ou e-mail', 0], ['senha', 'Senha', 1], ['totp', 'Código 2FA (chave ou otpauth://)', 1], ['obs', 'Observações', 2]]],
+  api: ['Chaves de API', 'chave', [['servico', 'Serviço', 0], ['chave', 'Chave', 1], ['obs', 'Observações', 2]]],
+  token: ['Tokens', 'raio', [['servico', 'Serviço', 0], ['token', 'Token', 1], ['obs', 'Observações', 2]]],
+  nota: ['Notas seguras', 'documento', [['nota', 'Nota', 2]]],
+  cartao: ['Cartões', 'dinheiro', [['titular', 'Nome no cartão', 0], ['numero', 'Número', 1], ['validade', 'Validade (MM/AA)', 0], ['cvv', 'CVV', 1], ['obs', 'Observações', 2]]],
+  ssh: ['Servidores (SSH)', 'servidor', [['host', 'Endereço', 0], ['porta', 'Porta', 0], ['usuario', 'Usuário', 0], ['senha', 'Senha', 1], ['chave_privada', 'Chave privada', 2], ['obs', 'Observações', 2]]],
+};
+const NOME_TIPO = { login: 'Senha / login', api: 'Chave de API', token: 'Token', nota: 'Nota segura', cartao: 'Cartão', ssh: 'Servidor (SSH)' };
+const FORCA = [['muito fraca', 'vermelha'], ['fraca', 'vermelha'], ['razoável', 'laranja'], ['boa', 'verde'], ['forte', 'verde']];
+const opCofre = (acao, args = {}) => op('cofre', Object.assign({ acao }, args));
+let limparCopia = 0;
+
+/** Copia e apaga da área de transferência depois de 30 s (se ainda for o mesmo valor). */
+async function copiarSegredo(v, oque = 'Copiado') {
+  try { await navigator.clipboard.writeText(v); } catch { return C.aviso('Não consegui copiar (o navegador bloqueou).'); }
+  C.aviso(oque + '. Sai da área de transferência em 30 s.');
+  clearTimeout(limparCopia);
+  limparCopia = setTimeout(async () => { try { if (document.hasFocus() && await navigator.clipboard.readText() === v) await navigator.clipboard.writeText(''); } catch {} }, 30000);
+}
+
+function pedirPin(titulo = 'PIN do cofre') {
+  return new Promise(res => {
+    const inp = h('input', { type: 'password', autocomplete: 'off', placeholder: 'PIN', maxlength: 128 });
+    let ok = false;
+    const fechar = dialogo(titulo, [h('p', { class: 'fraco pequeno' }, 'Para ver ou copiar com o PIN ligado, confirme o PIN do cofre.'), inp],
+      [botao('Confirmar', () => { ok = true; fechar(); res(inp.value); }, 'principal')]);
+    inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ok = true; fechar(); res(inp.value); } });
+    const obs = new MutationObserver(() => { if (!inp.isConnected) { obs.disconnect(); if (!ok) res(null); } });
+    obs.observe(document.body, { childList: true });
+    setTimeout(() => inp.focus(), 50);
+  });
+}
+
+/** Busca os valores de um item (pede o PIN se precisar). */
+async function revelar(it, motivo = 'ver') {
+  let pin = '';
+  if (T.cofre && T.cofre.tem_pin) { pin = await pedirPin(); if (pin == null) return null; }
+  try { return await opCofre('item', { id: it.id, revelar: true, pin, motivo }); } catch (e) { C.aviso(e.message); return null; }
+}
+
+function principal(it) { return it.tipo === 'ssh' ? (it.tem.includes('senha') ? 'senha' : 'chave_privada') : (TIPOS_COFRE[it.tipo][2].find(c => c[2] && c[0] !== 'totp') || [])[0]; }
+function subtitulo(it) {
+  const c = it.campos || {};
+  if (it.tipo === 'login') return [c.usuario, (c.site || '').replace(/^https?:\/\//, '').replace(/\/.*$/, '')].filter(Boolean).join(' · ');
+  if (it.tipo === 'ssh') return [c.usuario && c.host ? c.usuario + '@' + c.host : c.host, c.porta && c.porta !== '22' ? 'porta ' + c.porta : ''].filter(Boolean).join(' · ');
+  if (it.tipo === 'cartao') return [c.titular, c.validade].filter(Boolean).join(' · ');
+  return c.servico || NOME_TIPO[it.tipo];
+}
+
+async function telaCofre() {
+  let e;
+  try { e = T.cofre = await opCofre('estado'); } catch (x) { acoes(seletorServidor()); return vazio('O cofre não está disponível neste servidor.', x.message); }
+  if (e.trancado) { acoes(seletorServidor()); return destrancarCofre(e); }
+  const busca = h('input', { type: 'search', class: 'busca-tela', placeholder: 'Buscar no cofre', value: T.cofreBusca || '' });
+  busca.addEventListener('input', () => { T.cofreBusca = busca.value; desenhar(); });
+  acoes(seletorServidor(), busca, botaoIc('mais', 'Novo', () => editarItem(null), 'principal'));
+  const r = await opCofre('listar');
+  T.cofreGotas = r.gotas || [];
+  const itens = r.itens || [];
+  const aba = T.cofreAba || '';
+  const ir = a => () => { T.cofreAba = a; C.recarregar(); };
+  const n = t => itens.filter(x => x.tipo === t).length;
+  const fracas = itens.filter(x => x.tipo === 'login' && (x.forca != null && x.forca < 2 || x.repetida));
+  const lado = navLado(
+    navItem('cofre', 'Tudo', itens.length, aba === '', ir('')),
+    ...Object.entries(TIPOS_COFRE).map(([t, [nome, ic]]) => n(t) || aba === t ? navItem(ic, nome, n(t), aba === t, ir(t)) : null),
+    navTit('Cofre'),
+    e.pedidos && e.pedidos.length ? navItem('sino', 'Pedidos das gotas', e.pedidos.length, aba === 'pedidos', ir('pedidos')) : null,
+    fracas.length ? navItem('alerta', 'Senhas fracas', fracas.length, aba === 'fracas', ir('fracas'), 'Fracas ou repetidas em mais de um site') : null,
+    navItem('relogio', 'Atividade', null, aba === 'atividade', ir('atividade'), 'Quem usou o quê, quando e para quê'),
+    navItem('config', 'Ajustes', null, aba === 'ajustes', ir('ajustes'), 'PIN, trancar sozinho, importar, exportar, sincronizar'));
+  const corpo = h('div', { class: 'lado-corpo cofre' });
+  function desenhar() {
+    if (aba === 'atividade') return atividadeCofre(corpo);
+    if (aba === 'ajustes') return ajustesCofre(corpo, e);
+    if (aba === 'pedidos') return pedidosCofre(corpo, e.pedidos || []);
+    const q = (T.cofreBusca || '').toLowerCase();
+    const l = (aba === 'fracas' ? fracas : itens.filter(x => !aba || x.tipo === aba)).filter(x => !q || [x.titulo, x.nome, ...Object.values(x.campos || {}), ...(x.tags || [])].join(' ').toLowerCase().includes(q));
+    const tit = h('div', { class: 'loja-tit' }, h('h2', {}, aba === 'fracas' ? 'Senhas fracas ou repetidas' : aba ? TIPOS_COFRE[aba][0] : 'Cofre'),
+      h('p', { class: 'fraco' }, aba === 'fracas' ? 'Troque estas senhas no site e atualize aqui (use “Gerar” para criar uma forte).'
+        : 'Suas gotas usam o que está aqui sem ver os valores: elas escrevem {{cofre:nome}} e a Gota troca na hora, escondendo o valor nas respostas.'));
+    if (!itens.length) return corpo.replaceChildren(tit, vazio('O cofre está vazio.', 'Guarde senhas, chaves de API, tokens e servidores. Ou importe do Chrome, Bitwarden ou 1Password em Ajustes.', 'gota', 'grafite'),
+      h('div', { class: 'linha', style: 'justify-content:center' }, botaoIc('mais', 'Guardar o primeiro', () => editarItem(null), 'principal'), botao('Importar', () => { T.cofreAba = 'ajustes'; C.recarregar(); })));
+    corpo.replaceChildren(tit, l.length ? h('div', { class: 'cofre-lista' }, ...l.map(linhaCofre)) : h('p', { class: 'fraco' }, 'Nada com essa busca.'));
+  }
+  desenhar();
+  return h('div', { class: 'tela-lado' }, h('div', { class: 'tela-lado-in' }, lado, corpo));
+}
+
+function linhaCofre(it) {
+  const [, ic] = TIPOS_COFRE[it.tipo] || ['', 'cadeado'];
+  const nG = (it.gotas || []).includes('*') ? null : (it.gotas || []).length;
+  const selos = [
+    it.pendente ? h('span', { class: 'etiqueta laranja', title: 'Veio do chat: guarde ou apague (some em 24 h)' }, 'do chat') : null,
+    it.aprovar ? h('span', { class: 'etiqueta', title: 'Pede a sua aprovação a cada uso' }, C.icone('cadeado', 11), ' aprovação') : null,
+    nG != null ? h('span', { class: 'etiqueta', title: 'Só algumas gotas podem usar' }, nG ? `${nG} gota${nG > 1 ? 's' : ''}` : 'nenhuma gota') : null,
+    it.forca != null && it.forca < 2 ? h('span', { class: 'etiqueta vermelha' }, 'fraca') : null,
+    it.repetida ? h('span', { class: 'etiqueta laranja', title: 'A mesma senha está em outro item' }, 'repetida') : null,
+  ].filter(Boolean);
+  const copiar = async ev => {
+    ev.stopPropagation();
+    const r = await revelar(it, 'copiar'); if (!r) return;
+    const v = (r.segredos || {})[principal(it)]; if (v) copiarSegredo(v, 'Copiado');
+  };
+  const linha = h('div', { class: 'cofre-linha', tabindex: 0, onclick: () => editarItem(it), onkeydown: ev => { if (ev.key === 'Enter') editarItem(it); } },
+    h('span', { class: 'cofre-ic tipo-' + it.tipo }, C.icone(ic, 16)),
+    h('span', { class: 'app-txt' }, h('b', {}, it.titulo, h('code', { class: 'cofre-marca', title: 'Marcador que as gotas usam' }, `{{cofre:${it.nome}}}`)),
+      h('small', {}, subtitulo(it) || NOME_TIPO[it.tipo], it.usado ? ' · usado ' + dataCurta(it.usado) : '')),
+    h('span', { class: 'cofre-selos' }, ...selos),
+    it.tem.includes('totp') ? h('button', { class: 'mini-bt', title: 'Copiar o código 2FA', onclick: async ev => { ev.stopPropagation(); try { const x = await opCofre('totp', { id: it.id }); copiarSegredo(x.codigo, `Código ${x.codigo} copiado (vale mais ${x.resta} s)`); } catch (e) { C.aviso(e.message); } } }, C.icone('relogio', 14)) : null,
+    it.tipo === 'login' && it.campos.usuario ? h('button', { class: 'mini-bt', title: 'Copiar o usuário', onclick: ev => { ev.stopPropagation(); navigator.clipboard.writeText(it.campos.usuario).then(() => C.aviso('Usuário copiado.')); } }, C.icone('pessoa', 14)) : null,
+    principal(it) && it.tem.length ? h('button', { class: 'mini-bt', title: 'Copiar ' + (it.tipo === 'login' ? 'a senha' : 'o valor'), onclick: copiar }, C.icone('copiar', 14)) : null);
+  return linha;
+}
+
+function destrancarCofre(e) {
+  const pin = h('input', { type: 'password', autocomplete: 'off', placeholder: 'PIN do cofre', maxlength: 128 });
+  const msg = h('p', { class: 'erro-txt pequeno' }, e.bloqueado ? `Muitas tentativas erradas: espere ${e.bloqueado} s.` : '');
+  const ir = async () => {
+    try { await opCofre('destrancar', { pin: pin.value }); C.recarregar(); }
+    catch (x) { msg.textContent = x.message; pin.value = ''; pin.focus(); }
+  };
+  pin.addEventListener('keydown', ev => { if (ev.key === 'Enter') ir(); });
+  setTimeout(() => pin.focus(), 60);
+  return h('div', { class: 'cofre-tranca' }, h('span', { class: 'cofre-ic grande' }, C.icone('cadeado', 30)), h('h2', {}, 'Cofre trancado'),
+    h('p', { class: 'fraco' }, 'Digite o PIN para abrir. Enquanto estiver trancado, as gotas não conseguem usar nada do cofre.'), pin, msg, botao('Destrancar', ir, 'principal'));
+}
+
+/** Gerador de senha. aoUsar(senha) quando chamado do editor. */
+function gerador(aoUsar) {
+  const tam = h('input', { type: 'range', min: 8, max: 64, value: T.genTam || 20 });
+  const sim = h('input', { type: 'checkbox', class: 'alternador', checked: T.genSim !== false });
+  const pal = h('input', { type: 'checkbox', class: 'alternador', checked: !!T.genPal });
+  const saida = h('code', { class: 'cofre-gerada' }, '…'), rot = h('span', { class: 'fraco pequeno' });
+  let atual = '';
+  const gerar = async () => {
+    T.genTam = +tam.value; T.genSim = sim.checked; T.genPal = pal.checked;
+    rot.textContent = pal.checked ? '5 palavras' : tam.value + ' caracteres';
+    try { atual = (await opCofre('gerar', { tamanho: +tam.value, simbolos: sim.checked, palavras: pal.checked })).senha; saida.textContent = atual; } catch (e) { saida.textContent = e.message; }
+  };
+  [tam, sim, pal].forEach(x => x.addEventListener('input', gerar));
+  gerar();
+  const fechar = dialogo('Gerar senha forte', [saida,
+    h('div', { class: 'opcao-linha' }, h('div', { class: 'opcao-txt' }, h('b', {}, 'Tamanho'), rot), tam),
+    h('div', { class: 'opcao-linha' }, h('div', { class: 'opcao-txt' }, h('b', {}, 'Símbolos'), h('small', {}, '!@#$%&*…')), sim),
+    h('div', { class: 'opcao-linha' }, h('div', { class: 'opcao-txt' }, h('b', {}, 'Palavras'), h('small', {}, 'fácil de digitar (ex.: chuva-farol-mel-…)')), pal)], [
+    botaoIc('refazer', 'Outra', gerar), botaoIc('copiar', 'Copiar', () => copiarSegredo(atual)),
+    aoUsar ? botao('Usar esta', () => { aoUsar(atual); fechar(); }, 'principal') : null].filter(Boolean));
+}
+
+/** Criar ou editar um item. Segredos só aparecem se a pessoa pedir ("Mostrar"); vazio = sem mudança. */
+async function editarItem(it) {
+  const novo = !it;
+  let tipo = it ? it.tipo : (T.cofreAba && TIPOS_COFRE[T.cofreAba] ? T.cofreAba : 'login');
+  let revelado = null;
+  const tit = h('input', { placeholder: 'Ex.: Gmail pessoal, OpenAI, VPS…', value: it ? it.titulo : '', maxlength: 120 });
+  const nome = h('input', { placeholder: 'gerado do título', value: it ? it.nome : '', maxlength: 48, pattern: '[a-z0-9][a-z0-9_-]*' });
+  const selTipo = h('select', { disabled: !novo }, ...Object.keys(TIPOS_COFRE).map(t => h('option', { value: t, selected: t === tipo }, NOME_TIPO[t])));
+  const campos = h('div', {});
+  const entradas = {};
+  const todas = h('input', { type: 'checkbox', class: 'alternador', checked: !it || (it.gotas || []).includes('*') });
+  const aprovar = h('input', { type: 'checkbox', class: 'alternador', checked: it ? !!it.aprovar : tipo === 'cartao' });
+  const listaG = h('div', { class: 'cofre-gotas' });
+  const desenharGotas = () => {
+    listaG.hidden = todas.checked;
+    listaG.replaceChildren(...(T.cofreGotas || []).map(g => h('label', { class: 'pop-check' }, h('input', { type: 'checkbox', value: g.id, checked: it && (it.gotas || []).includes(g.id) }), g.nome)));
+  };
+  todas.addEventListener('change', desenharGotas);
+  desenharGotas();
+  const desenharCampos = () => {
+    for (const k in entradas) delete entradas[k];
+    campos.replaceChildren(...TIPOS_COFRE[tipo][2].map(([k, rot, seg]) => {
+      const atual = seg ? ((revelado && revelado[k]) || '') : ((it && it.campos[k]) || '');
+      const tem = it && it.tem.includes(k);
+      const inp = seg === 2 ? h('textarea', { rows: k === 'chave_privada' ? 5 : 3, placeholder: tem && !revelado ? '•••••• (guardado; deixe vazio para não mudar)' : '', spellcheck: false }, atual)
+        : h('input', { type: seg ? 'password' : 'text', value: atual, autocomplete: 'off', spellcheck: false, placeholder: tem && !revelado ? '•••••• (guardado; deixe vazio para não mudar)' : '' });
+      if (seg === 2 && !revelado && tem) inp.classList.add('cofre-oculto');
+      entradas[k] = inp;
+      const extra = [];
+      if (seg === 1) extra.push(h('button', { type: 'button', class: 'mini-bt', title: 'Mostrar/ocultar', onclick: () => { inp.type = inp.type === 'password' ? 'text' : 'password'; } }, C.icone('olho', 14)));
+      if (k === 'senha') extra.push(h('button', { type: 'button', class: 'mini-bt', title: 'Gerar senha forte', onclick: () => gerador(s => { inp.value = s; inp.type = 'text'; medir(); }) }, C.icone('brilho', 14)));
+      const medidor = k === 'senha' ? h('small', { class: 'fraco cofre-forca' }) : null;
+      const medir = async () => { if (!medidor) return; if (!inp.value) { medidor.textContent = ''; return; } try { const f = (await opCofre('forca', { senha: inp.value })).forca; medidor.textContent = 'Força: ' + FORCA[f][0]; medidor.className = 'cofre-forca ' + FORCA[f][1] + '-txt'; } catch {} };
+      if (medidor) { let t = 0; inp.addEventListener('input', () => { clearTimeout(t); t = setTimeout(medir, 250); }); if (inp.value) medir(); }
+      return h('label', { class: 'cofre-campo' }, rot, h('span', { class: 'cofre-inp' }, inp, ...extra), medidor);
+    }));
+  };
+  selTipo.addEventListener('change', () => { tipo = selTipo.value; aprovar.checked = tipo === 'cartao'; desenharCampos(); });
+  desenharCampos();
+  const totp = h('p', { class: 'pequeno cofre-totp' });
+  let relogio = 0;
+  const atualizarTotp = async () => {
+    if (!it || !it.tem.includes('totp') || !totp.isConnected) return;
+    try { const x = await opCofre('totp', { id: it.id }); totp.replaceChildren(C.icone('relogio', 13), ' Código agora: ', h('b', {}, x.codigo.replace(/(\d{3})(\d+)/, '$1 $2')), h('span', { class: 'fraco' }, ` (mais ${x.resta} s)`)); clearTimeout(relogio); relogio = setTimeout(atualizarTotp, Math.min(x.resta, 10) * 1000 + 200); } catch {}
+  };
+  setTimeout(atualizarTotp, 50);
+  const mostrar = it && it.tem.length ? botaoIc('olho', 'Mostrar valores', async ev => { const r = await revelar(it); if (!r) return; revelado = r.segredos || {}; desenharCampos(); ev.target.closest('button').remove(); }) : null;
+  const marcador = h('p', { class: 'pequeno fraco' }, 'Nas gotas: ', h('code', {}, `{{cofre:${(it && it.nome) || 'nome'}}}`), ' (ou {{cofre:nome.usuario}}, .site, .host, .totp…)');
+  nome.addEventListener('input', () => { marcador.querySelector('code').textContent = `{{cofre:${nome.value || 'nome'}}}`; });
+  const salvar = async () => {
+    const cs = {};
+    for (const [k, inp] of Object.entries(entradas)) {
+      const seg = TIPOS_COFRE[tipo][2].find(c => c[0] === k)[2];
+      if (seg && !inp.value && it && it.tem.includes(k) && !revelado) continue;   // não mexeu: fica como estava
+      cs[k] = inp.value;
+    }
+    const gs = todas.checked ? ['*'] : [...listaG.querySelectorAll('input:checked')].map(x => x.value);
+    const x = await opCofre('salvar', { item: { id: it && it.id, tipo, titulo: tit.value, nome: nome.value, campos: cs, gotas: gs, aprovar: aprovar.checked, pendente: false } });
+    clearTimeout(relogio); fechar(); C.aviso(novo ? `Guardado: use {{cofre:${x.nome}}} nas gotas.` : 'Salvo.'); C.recarregar();
+  };
+  const fechar = dialogo(novo ? 'Guardar no cofre' : it.titulo, [
+    novo ? campo('Tipo', selTipo) : h('p', { class: 'fraco pequeno' }, NOME_TIPO[tipo] + (it.criado ? ' · criado ' + dataCurta(it.criado) : '') + (it.usos ? ` · usado ${it.usos}×` : '') + (it.origem && it.origem !== 'este aparelho' ? ' · ' + it.origem.replace('gota:', 'por gota ').replace('importado:', 'importado do ') : '')),
+    it && it.pendente ? h('p', { class: 'laranja-txt pequeno' }, 'Veio do chat e está guardado só por 24 h. Salve para manter.') : null,
+    h('div', { class: 'linha cofre-2col' }, campo('Título', tit), campo('Nome nas gotas', nome)), marcador, campos, totp, mostrar,
+    h('div', { class: 'cfg-sec' }, 'Quem pode usar'),
+    h('div', { class: 'cfg-grupo' },
+      h('div', { class: 'opcao-linha' }, h('div', { class: 'opcao-txt' }, h('b', {}, 'Todas as gotas'), h('small', {}, 'Desligue para escolher quais gotas podem usar. As outras precisam da sua aprovação.')), todas),
+      listaG,
+      h('div', { class: 'opcao-linha' }, h('div', { class: 'opcao-txt' }, h('b', {}, 'Pedir aprovação a cada uso'), h('small', {}, 'Você vê o comando no cartão e decide (Permitir ou Negar).')), aprovar))].filter(Boolean), [
+    !novo ? botao('Apagar', async () => { if (!confirm(`Apagar “${it.titulo}” do cofre? As gotas deixam de conseguir usar.`)) return; await opCofre('apagar', { id: it.id }); clearTimeout(relogio); fechar(); C.aviso('Apagado.'); C.recarregar(); }, 'link perigo-txt') : null,
+    !novo ? botao('Atividade', () => { clearTimeout(relogio); fechar(); T.cofreAba = 'atividade'; T.cofreItem = it.nome; C.recarregar(); }, 'link') : null,
+    botao(it && it.pendente ? 'Guardar' : 'Salvar', salvar, 'principal')].filter(Boolean));
+  setTimeout(() => (novo ? tit : null) && tit.focus(), 60);
+}
+
+const ACOES_COFRE = { usar: 'usou', aprovacao: 'pediu aprovação', criar: 'guardou', mudar: 'mudou', apagar: 'apagou', revelar: 'viu', importar: 'importou', exportar: 'exportou', destrancar: 'destrancou', pin: 'mudou o PIN', sincronizar: 'sincronizou' };
+
+async function atividadeCofre(corpo) {
+  corpo.replaceChildren(h('p', { class: 'fraco' }, 'Carregando…'));
+  let r;
+  try { r = await opCofre('auditoria', { item: T.cofreItem || '', limite: 300 }); } catch (e) { return corpo.replaceChildren(h('p', { class: 'erro-txt' }, e.message)); }
+  const l = r.eventos || [];
+  corpo.replaceChildren(h('div', { class: 'loja-tit' }, h('h2', {}, 'Atividade' + (T.cofreItem ? ': ' + T.cofreItem : '')),
+    h('p', { class: 'fraco' }, 'Cada uso pelas gotas (com o comando, sem os valores), aprovações, quem viu ou copiou e mudanças. Fica trancado junto com o cofre.'),
+    T.cofreItem ? h('button', { class: 'link', onclick: () => { T.cofreItem = ''; C.recarregar(); } }, 'Ver tudo') : null),
+    l.length ? h('div', { class: 'cofre-ativ' }, ...l.map(x => h('div', { class: 'cofre-ev' + (x.resultado === 'negado' ? ' negado' : '') },
+      h('span', { class: 'c-hora fraco' }, dataCurta(x.t)),
+      h('span', {}, h('b', {}, x.gota ? (x.gota_nome || x.gota) : (x.origem && x.origem !== 'este aparelho' ? x.origem.replace('remoto:', '') : 'Você')), ' ', ACOES_COFRE[x.acao] || x.acao, ' ',
+        ...(x.itens || []).map(n => h('code', {}, n)), x.resultado ? h('span', { class: 'etiqueta ' + (x.resultado === 'negado' ? 'vermelha' : 'verde') }, x.resultado) : null,
+        x.motivo ? h('small', { class: 'fraco' }, ' · ' + x.motivo) : null,
+        x.comando ? h('code', { class: 'cofre-cmd' }, x.comando) : null)))) : vazio('Nada por aqui ainda.', 'Quando uma gota usar algo do cofre, aparece aqui.'));
+}
+
+function pedidosCofre(corpo, l) {
+  corpo.replaceChildren(h('div', { class: 'loja-tit' }, h('h2', {}, 'Pedidos das gotas'), h('p', { class: 'fraco' }, 'Uma gota precisa de uma senha ou chave. Digite aqui: o valor vai direto para o cofre e a gota recebe só o nome.')),
+    ...(l.length ? l.map(p => cartaoPedido(p, () => C.recarregar())) : [vazio('Nenhum pedido.')]));
+}
+
+/** Cartão de pedido de segredo (também usado na conversa). */
+export function cartaoPedido(p, depois, servidor) {
+  const tipo = TIPOS_COFRE[p.tipo] ? p.tipo : 'api';
+  const ents = {};
+  const linhas = TIPOS_COFRE[tipo][2].filter(([k, , seg]) => k !== 'obs' && k !== 'totp' && (seg || !p.campos[k])).slice(0, 4).map(([k, rot, seg]) => {
+    const inp = seg === 2 ? h('textarea', { rows: 3, spellcheck: false }) : h('input', { type: seg ? 'password' : 'text', autocomplete: 'off', spellcheck: false });
+    ents[k] = inp; return campo(rot, inp);
+  });
+  const todas = h('input', { type: 'checkbox', class: 'alternador' });
+  const fazer = args => (servidor ? C.apiOk('/servidores/op', { servidor, op: 'cofre', args: Object.assign({ acao: 'pedido' }, args) }) : opCofre('pedido', args));
+  return h('div', { class: 'cartao cofre-pedido' },
+    h('b', {}, C.icone('cadeado', 14), ` ${p.gota_nome} pede: ${NOME_TIPO[tipo]} “${p.titulo}”`),
+    p.motivo ? h('p', { class: 'fraco pequeno' }, p.motivo) : null,
+    Object.keys(p.campos || {}).length ? h('p', { class: 'pequeno' }, Object.entries(p.campos).map(([k, v]) => `${k}: ${v}`).join(' · ')) : null,
+    ...linhas,
+    h('div', { class: 'opcao-linha' }, h('div', { class: 'opcao-txt' }, h('b', {}, 'Todas as gotas podem usar'), h('small', {}, 'Desligado: só ' + p.gota_nome)), todas),
+    h('div', { class: 'linha' },
+      botao('Guardar no cofre', async () => { const cs = {}; for (const [k, i] of Object.entries(ents)) if (i.value) cs[k] = i.value; await fazer({ id: p.id, campos: cs, todas: todas.checked }); C.aviso(`Guardado. A gota usa {{cofre:${p.nome}}}.`); depois && depois(); }, 'principal'),
+      botao('Recusar', async () => { await fazer({ id: p.id, recusar: true }); depois && depois(); }, 'link')));
+}
+
+function ajustesCofre(corpo, e) {
+  const linha = (t, d, ctl) => h('div', { class: 'opcao-linha' }, h('div', { class: 'opcao-txt' }, h('b', {}, t), d ? h('small', {}, d) : null), ctl);
+  const alt = (v, fn) => { const i = h('input', { type: 'checkbox', class: 'alternador', checked: !!v }); i.addEventListener('change', async () => { try { await fn(i.checked); C.aviso('Salvo.'); } catch (x) { C.aviso(x.message); i.checked = !i.checked; } }); return i; };
+  const cfg = args => opCofre('config', args);
+  const auto = h('select', { class: 'curto-cfg', disabled: !e.tem_pin, onchange: ev => cfg({ auto_trancar: +ev.target.value }).then(() => C.aviso('Salvo.')) },
+    ...[[0, 'Nunca'], [5, '5 min'], [15, '15 min'], [60, '1 hora'], [240, '4 horas'], [1440, '1 dia']].map(([v, n]) => h('option', { value: v, selected: +e.auto_trancar === v }, n)));
+  const arquivo = h('input', { type: 'file', accept: '.csv,.gotacofre,.json,text/csv', hidden: true });
+  arquivo.addEventListener('change', async () => {
+    const f = arquivo.files[0]; if (!f) return;
+    if (f.size > 4e6) return C.aviso('Arquivo grande demais (máximo 4 MB).');
+    const txt = await f.text(); arquivo.value = '';
+    try {
+      let r;
+      if (/^\s*\{/.test(txt)) { const s = prompt('Senha da exportação:'); if (s == null) return; r = await opCofre('importar', { arquivo: txt, senha: s }); }
+      else r = await opCofre('importar', { csv: txt });
+      C.aviso(`${r.formato}: ${r.importados} importado(s)` + (r.pulados ? `, ${r.pulados} pulado(s) (já estavam)` : '') + '. Apague o arquivo CSV: ele tem as senhas em texto puro.');
+      T.cofreAba = ''; C.recarregar();
+    } catch (x) { C.aviso(x.message); }
+  });
+  const exportar = async () => {
+    const s1 = prompt('Escolha uma senha para o arquivo (mínimo 8 caracteres). Sem ela ninguém abre a exportação:'); if (!s1) return;
+    if (prompt('Repita a senha:') !== s1) return C.aviso('As senhas não batem.');
+    try { const r = await opCofre('exportar', { senha: s1 }); const url = URL.createObjectURL(new Blob([r.arquivo], { type: 'application/json' })); const a = h('a', { href: url, download: r.nome }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); C.aviso('Exportado (cifrado com a sua senha).'); } catch (x) { C.aviso(x.message); }
+  };
+  const pin = async () => {
+    const atual = e.tem_pin ? prompt('PIN atual:') : ''; if (atual == null) return;
+    const novo = prompt(e.tem_pin ? 'PIN novo (deixe vazio para tirar o PIN):' : 'Escolha um PIN (4 a 128 caracteres). Sem ele o cofre não abre depois de reiniciar:'); if (novo == null) return;
+    if (novo && prompt('Repita o PIN:') !== novo) return C.aviso('Os PINs não batem.');
+    try { await opCofre('pin', { atual, novo }); C.aviso(novo ? 'PIN ligado.' : 'PIN removido.'); C.recarregar(); } catch (x) { C.aviso(x.message); }
+  };
+  corpo.replaceChildren(h('div', { class: 'loja-tit' }, h('h2', {}, 'Ajustes do cofre'), h('p', { class: 'fraco' }, `${e.itens || 0} itens · trancado no disco deste servidor (nada em texto puro).`)),
+    h('div', { class: 'cfg-sec' }, 'Segurança'),
+    h('div', { class: 'cfg-grupo' },
+      linha('PIN do cofre', e.tem_pin ? 'Ligado: depois de reiniciar, o cofre só abre com o PIN.' : 'Sem PIN: o cofre abre com a chave deste aparelho (arquivo protegido). Com PIN, nem quem copiar os arquivos consegue abrir.', botao(e.tem_pin ? 'Mudar' : 'Ligar PIN', pin)),
+      linha('Trancar sozinho', 'Com PIN: tranca depois de um tempo sem uso.', auto),
+      e.tem_pin ? linha('Trancar agora', '', botao('Trancar', async () => { await opCofre('trancar'); C.recarregar(); })) : null,
+      e.remoto ? null : linha('Ver senhas de outros aparelhos', 'Deixa a janela do PC, a Gota na web e o app de outros aparelhos da conta verem e copiarem valores (pela rede trancada).', alt(e.revelar_remoto, v => cfg({ revelar_remoto: v })))),
+    h('div', { class: 'cfg-sec' }, 'Chat'),
+    h('div', { class: 'cfg-grupo' }, linha('Guardar senhas digitadas no chat', 'Quando você cola uma senha ou chave numa conversa, ela vai para o cofre antes de a IA ver, e você decide se mantém.', alt(e.detectar, v => cfg({ detectar: v })))),
+    h('div', { class: 'cfg-sec' }, 'Importar e exportar'),
+    h('div', { class: 'cfg-grupo' },
+      linha('Importar', 'CSV do Chrome, Edge, Firefox, Bitwarden, 1Password, LastPass ou KeePass, ou uma exportação da Gota (.gotacofre).', h('span', {}, arquivo, botao('Escolher arquivo', () => arquivo.click()))),
+      linha('Exportar', 'Arquivo cifrado com uma senha que você escolhe (abre em outra Gota).', botao('Exportar', exportar))),
+    h('div', { class: 'cfg-sec' }, 'Sincronizar'),
+    h('div', { class: 'cfg-grupo' },
+      e.remoto ? null : linha('Sincronizar entre os meus aparelhos', 'Junta este cofre com o dos outros servidores da Conta Gota que também ligarem isto. Viaja trancado com a sua frase: o servidor da conta não vê nada.', alt(e.sync, v => cfg({ sync: v }))),
+      linha('Sincronizar agora', '', botao('Sincronizar', async () => { const r = await opCofre('sincronizar'); C.aviso((r.feitos.length ? 'Sincronizado com ' + r.feitos.join(', ') : 'Nenhum outro aparelho com a sincronização ligada e online.') + (r.erros.length ? ' · ' + r.erros.join('; ') : '')); C.recarregar(); }))));
+}
+
+export const TELAS = { topicos: telaTopicos, uso: telaUso, biblioteca: telaBiblioteca, fluxos: telaFluxos, email: telaEmail, crm: telaCrm, loja: telaLoja, cofre: telaCofre };
 export function telaAtiva() { return T; }

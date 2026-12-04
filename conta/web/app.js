@@ -5,7 +5,7 @@
 import * as C from './cripto.js';
 import { textoRico, configurarRico, el } from './rico.js';
 import { Gota as Desenho, PARADO, PENSANDO, PRECISA, cores, hex as hexCor, icone } from './gota-desenho.js';
-import { TELAS, ctxTelas, telaAtiva } from './telas.js';
+import { TELAS, ctxTelas, telaAtiva, cartaoPedido } from './telas.js';
 import { criarAcoesMsg } from './acoes-msg.js';
 
 const API = location.pathname.replace(/\/web(\/.*)?$/, '') || '/conta';   // /conta/web/ → /conta; getgota.com.br/web/ → /conta
@@ -13,7 +13,7 @@ const $ = s => document.querySelector(s);
 const PRESENCA_MS = 60000, LISTA_MS = 30000, HIST_MAX = 400, ASSINAR_MS = 55000, ANEXO_MAX = 5 * 1024 * 1024;
 
 const est = { token: '', conta: '', email: '', chaves: null, aparelhos: [], atual: null, hist: [], ligado: false, nome: '',
-  gotasV2: {}, conversa: {}, mais: {}, trabalho: {}, aprov: {}, anexos: [], filtro: 'todos', olhando: {} };
+  gotasV2: {}, conversa: {}, mais: {}, trabalho: {}, aprov: {}, cofrePed: {}, anexos: [], filtro: 'todos', olhando: {} };
 const pend = new Map();   // id do pedido v2 -> {ok, erro, fim}
 
 // ---------- utilidades ----------
@@ -274,7 +274,7 @@ async function abrirChat(apId, gotaId) {
 
 // ---------- telas novas (as mesmas da janela do computador, em telas.js) pela rede v2 ----------
 
-const NOMES_TELAS = [['topicos', 'Tópicos'], ['fluxos', 'Fluxos'], ['uso', 'Uso'], ['biblioteca', 'Biblioteca'], ['email', 'E-mail'], ['crm', 'CRM'], ['loja', 'Loja']];   // o ícone de traço tem o mesmo nome do id
+const NOMES_TELAS = [['topicos', 'Tópicos'], ['fluxos', 'Fluxos'], ['uso', 'Uso'], ['biblioteca', 'Biblioteca'], ['email', 'E-mail'], ['crm', 'CRM'], ['loja', 'Loja'], ['cofre', 'Cofre']];   // o ícone de traço tem o mesmo nome do id
 
 function desenharTelasNav() {
   $('#telas-nav').replaceChildren(...NOMES_TELAS.map(([id, nome]) => el('button', { class: 'tela-bt' + (est.vista === id ? ' ativo' : ''), onclick: () => mostrarVista(id) }, icone(id, 14), ' ' + nome)));
@@ -406,11 +406,13 @@ function desenharAprovacoes() {
       try { const res = await rpc(x.servidor, 'aprovar', { id: x.id, resposta: r }); if (!res.ok) aviso('Já tinha sido respondido em outro aparelho.'); }
       catch (e) { aviso(e.message); }
     };
-    box.append(el('div', { class: 'aprovar' }, el('b', {}, icone('aprovar', 15), ` ${a ? a.nome : 'Servidor'} pede permissão`), el('div', {}, x.texto || ''),
+    box.append(el('div', { class: 'aprovar' }, el('b', {}, icone(x.cofre ? 'cadeado' : 'aprovar', 15), x.cofre ? ` Cofre (${a ? a.nome : 'servidor'}): pedido de uso` : ` ${a ? a.nome : 'Servidor'} pede permissão`), el('div', {}, x.texto || ''),
       x.detalhe ? el('div', { class: 'det' }, x.detalhe) : null,
       el('div', { class: 'linha' }, el('button', { class: 'principal', onclick: () => responder('permitir') }, 'Permitir'),
         el('button', { class: 'perigo', onclick: () => responder('negar') }, 'Negar'))));
   }
+  for (const [ch, x] of Object.entries(est.cofrePed))
+    box.append(cartaoPedido(x.p, () => { delete est.cofrePed[ch]; desenharAprovacoes(); }, x.servidor));
 }
 
 async function baixar(sid, caminho) {
@@ -520,6 +522,8 @@ function tratarEvento(sid, e) {
     case 'msg': aplicarMsg(k, e.id, e.apagada ? null : e.msg); break;
     case 'aprovar': est.aprov[sid + ':' + e.id] = Object.assign({ servidor: sid }, e); break;
     case 'aprovado': delete est.aprov[sid + ':' + e.id]; break;
+    case 'cofre_pedido': if (e.pedido) est.cofrePed[sid + ':' + e.pedido.id] = { servidor: sid, p: e.pedido }; break;
+    case 'cofre_pedido_fim': delete est.cofrePed[sid + ':' + e.id]; break;
     case 'topico': if (est.vista === 'topicos') mostrarVista('topicos'); break;
     case 'fluxo': if (est.vista === 'fluxos' && !telaAtiva().editor) mostrarVista('fluxos'); break;
   }
