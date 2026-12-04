@@ -493,6 +493,7 @@ function duracao(a, b) {
 function descGatilho(g) {
   if (!g || g.tipo === 'manual') return 'Quando você mandar';
   if (g.tipo === 'mensal') return `Todo dia ${g.dia || 1} · ${g.hora}`;
+  if (g.tipo === 'data') { const d = new Date(g.quando || ''); return isNaN(d) ? 'Uma vez' : `Uma vez · ${DIAS[(d.getDay() + 6) % 7]} ${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} ${g.hora || ''}`; }
   if (g.tipo === 'intervalo') return `A cada ${g.minutos >= 60 ? (g.minutos / 60).toLocaleString('pt-BR') + ' h' : g.minutos + ' min'}`;
   const d = g.dias || [];
   return `${g.hora} · ` + (d.length === 7 ? 'todo dia' : d.join() === '0,1,2,3,4' ? 'dias úteis' : d.map(x => DIAS[x]).join(', '));
@@ -1082,8 +1083,10 @@ async function editorFluxo() {
       if (g.tipo === 'horario') { g.hora = g.hora || '08:00'; g.dias = g.dias || [0, 1, 2, 3, 4]; }
       if (g.tipo === 'intervalo') g.minutos = g.minutos || 60;
       if (g.tipo === 'mensal') { g.hora = g.hora || '08:00'; g.dia = g.dia || 1; }
+      if (g.tipo === 'data' && !g.quando) { const d = new Date(Date.now() + 3600e3); d.setMinutes(0, 0, 0); const p = x => String(x).padStart(2, '0');
+        g.quando = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:00`; g.hora = g.quando.slice(11); }
       mudou(); trocarCartao(n);
-    } }, ...[['manual', 'Quando eu mandar'], ['horario', 'Num horário'], ['mensal', 'Todo mês, num dia'], ['intervalo', 'A cada X minutos']].map(([v, t]) => h('option', { value: v, selected: g.tipo === v }, t)));
+    } }, ...[['manual', 'Quando eu mandar'], ['horario', 'Num horário'], ['mensal', 'Todo mês, num dia'], ['intervalo', 'A cada X minutos'], ['data', 'Uma vez, numa data']].map(([v, t]) => h('option', { value: v, selected: g.tipo === v }, t)));
     const out = [rot('Quando começa', tipo)];
     if (g.tipo === 'horario') {
       out.push(h('div', { class: 'fx-linha' }, h('input', { type: 'time', value: g.hora, class: 'fx-hora', onchange: ev => { g.hora = ev.target.value; mudou(); } })),
@@ -1094,6 +1097,9 @@ async function editorFluxo() {
     if (g.tipo === 'mensal') {
       out.push(h('div', { class: 'fx-linha' }, h('span', { class: 'fraco' }, 'dia'), h('input', { type: 'number', min: 1, max: 31, value: g.dia, class: 'fx-num', title: 'Dia do mês (em meses mais curtos, roda no último dia)', onchange: ev => { g.dia = Math.max(1, Math.min(31, +ev.target.value || 1)); mudou(); } }),
         h('span', { class: 'fraco' }, 'às'), h('input', { type: 'time', value: g.hora, class: 'fx-hora', onchange: ev => { g.hora = ev.target.value; mudou(); } })));
+    }
+    if (g.tipo === 'data') {
+      out.push(h('div', { class: 'fx-linha' }, h('input', { type: 'datetime-local', value: g.quando || '', class: 'fx-hora', onchange: ev => { g.quando = ev.target.value.slice(0, 16); g.hora = g.quando.slice(11); mudou(); } })));
     }
     if (g.tipo === 'intervalo') {
       out.push(h('div', { class: 'fx-linha' }, h('input', { type: 'number', min: 15, step: 15, value: g.minutos, class: 'fx-num', onchange: ev => { g.minutos = Math.max(15, +ev.target.value || 60); mudou(); } }), h('span', { class: 'fraco' }, 'minutos (mínimo 15)')));

@@ -157,7 +157,7 @@ lembrete (texto; quando "AAAA-MM-DDTHH:MM"; repetir "nao", "diario", "dias_uteis
 um pedido que você mesma vai executar na hora marcada, ex.: "resumir meus e-mails não lidos"), arquivo (caminho de um arquivo
 em /sdcard que você criou ou achou; o botão abre ou compartilha o arquivo).
 Lembretes e rotinas ("me lembra", "todo dia às 8", "toda sexta me manda…") viram sempre o botão lembrete; quando a pessoa
-perguntar quais lembretes tem ou pedir para apagar um, diga que estão no app da Gota em Lembretes e rotinas.
+perguntar quais lembretes tem ou pedir para apagar um, diga que estão no app da Gota em Tarefas › Lembretes.
 Use sempre que a pessoa pedir para mandar mensagem, e-mail ou SMS, ligar, marcar compromisso, criar alarme ou timer, ir a um
 lugar ou abrir um site. Nesses casos NÃO peça "sim": o toque no botão já é a confirmação. Antes da linha de ação, diga numa
 frase curta o que preparou. Pode haver mais de uma linha de ação. Nunca invente número de telefone ou e-mail: se não souber,
@@ -1911,19 +1911,158 @@ def _proximo(ts, rep, dia=None):
     return d.timestamp()
 
 
+# Lembretes e rotinas agora são fluxos simples (f['simples'] = True): o gatilho guarda o horário e as etapas são
+# "Texto → Avisar no chat" (lembrete) ou "Gota → Avisar no chat" (rotina). As funções abaixo mantêm o formato antigo
+# ({id, texto, tarefa, repetir, quando, dia, gota}) para o chat, o `gota lembretes` e os aparelhos de versões antigas.
+# O lembretes.json antigo é migrado sozinho para fluxos (cópia em lembretes-migrados.json).
+
+def _gatilho_de_repetir(ts, rep, dia=None):
+    lt = time.localtime(ts)
+    hora = time.strftime('%H:%M', lt)
+    if rep == 'mensal':
+        return {'tipo': 'mensal', 'hora': hora, 'dia': int(dia or lt.tm_mday)}
+    if rep in ('diario', 'dias_uteis', 'semanal'):
+        dias = {'diario': list(range(7)), 'dias_uteis': [0, 1, 2, 3, 4], 'semanal': [lt.tm_wday]}[rep]
+        return {'tipo': 'horario', 'hora': hora, 'dias': dias}
+    return {'tipo': 'data', 'quando': time.strftime('%Y-%m-%dT%H:%M', lt), 'hora': hora}
+
+
+def _repetir_de_gatilho(g):
+    t = (g or {}).get('tipo')
+    if t == 'mensal':
+        return 'mensal'
+    if t == 'horario':
+        d = sorted(g.get('dias') or range(7))
+        return 'diario' if len(d) == 7 else 'dias_uteis' if d == [0, 1, 2, 3, 4] else 'semanal'
+    return 'nao'
+
+
+def _quando_gatilho(g, depois=None):
+    """Próxima vez (timestamp) que o gatilho dispara; None se manual/intervalo ou se a data já passou."""
+    import calendar
+    from datetime import datetime, timedelta
+    g = g or {}
+    agora = depois if depois is not None else time.time()
+    try:
+        if g.get('tipo') == 'data':
+            return datetime.fromisoformat(str(g.get('quando'))).timestamp()
+        h, mi = (int(x) for x in str(g.get('hora') or '08:00').split(':'))
+        base = datetime.fromtimestamp(agora).replace(hour=h, minute=mi, second=0, microsecond=0)
+        if g.get('tipo') == 'horario':
+            dias = g.get('dias') or list(range(7))
+            for k in range(8):
+                d = base + timedelta(days=k)
+                if d.weekday() in dias and d.timestamp() > agora:
+                    return d.timestamp()
+        if g.get('tipo') == 'mensal':
+            a, m = base.year, base.month
+            for _ in range(3):
+                d = base.replace(year=a, month=m, day=min(int(g.get('dia') or 1), calendar.monthrange(a, m)[1]))
+                if d.timestamp() > agora:
+                    return d.timestamp()
+                a, m = (a + 1, 1) if m == 12 else (a, m + 1)
+    except Exception:
+        pass
+    return None
+
+
+def desc_gatilho(g):
+    """"08:00 · todo dia", "qui 10/12 09:00", "todo dia 5 · 09:00" (mesmo texto das telas)."""
+    from datetime import datetime
+    g = g or {}
+    t = g.get('tipo')
+    if t == 'data':
+        try:
+            d = datetime.fromisoformat(str(g.get('quando')))
+            return f"{DIAS[d.weekday()]} {d.strftime('%d/%m %H:%M')} · uma vez"
+        except Exception:
+            return 'uma vez'
+    if t == 'mensal':
+        return f"todo dia {g.get('dia') or 1} · {g.get('hora')}"
+    if t == 'intervalo':
+        m = int(g.get('minutos') or 60)
+        return f"a cada {m // 60} h" if m % 60 == 0 else f'a cada {m} min'
+    if t == 'horario':
+        d = sorted(g.get('dias') or range(7))
+        return f"{g.get('hora')} · " + ('todo dia' if len(d) == 7 else 'dias úteis' if d == [0, 1, 2, 3, 4] else ', '.join(DIAS[x] for x in d))
+    return 'quando você mandar'
+
+
+def _lembrete_de_fluxo(f):
+    """Fluxo simples no formato antigo de lembrete."""
+    nos = f.get('nos') or []
+    texto = next((str(n.get('texto') or '') for n in nos if n.get('tipo') == 'texto'), '')
+    tarefa = next((str(n.get('pedido') or '') for n in nos if n.get('tipo') == 'gota'), '')
+    g = f.get('gatilho') or {}
+    quando = _quando_gatilho(g) or 0
+    return {'id': f['id'], 'texto': texto or f.get('nome') or '', 'tarefa': tarefa, 'repetir': _repetir_de_gatilho(g),
+            'quando': quando, 'dia': g.get('dia') or (time.localtime(quando).tm_mday if quando else 1), 'gota': f.get('gota') or 'gota',
+            'ativo': bool(f.get('ativo', True)), 'fluxo': True, 'gatilho': g, '_desc': desc_gatilho(g)}
+
+
+def _fluxo_de_lembrete(l, lid=None):
+    texto = str(l.get('texto') or '').strip()[:300]
+    tarefa = str(l.get('tarefa') or '').strip()[:4000]
+    etapas = ([{'tipo': 'gota', 'pedido': tarefa}, {'tipo': 'avisar', 'titulo': (texto or 'Rotina')[:80]}] if tarefa
+              else [{'tipo': 'texto', 'texto': texto}, {'tipo': 'avisar', 'titulo': 'Lembrete'}])
+    f = _limpar_fluxo({'nome': (texto or tarefa)[:60], 'icone': 'ic:relogio:ambar', 'gota': str(l.get('gota') or 'gota')[:40],
+                       'gatilho': l['gatilho'], 'etapas': etapas, 'ativo': True, 'simples': True})
+    if lid:
+        f['id'] = lid
+    return f
+
+
+def _gravar_fluxo_simples(f):
+    """Grava direto (sem o "incompleto fica desligado" do editor: um lembrete marcado continua marcado)."""
+    with _trava_telas:
+        l = [x for x in _fluxos() if x['id'] != f['id']]
+        l.append(f)
+        gravar_json(FLUXOS, l[-100:])
+
+
+def migrar_lembretes():
+    """lembretes.json (versões até o cérebro 38) vira fluxos simples, com o mesmo id e o mesmo horário."""
+    with _trava_global:
+        ls = ler_json(LEMBRETES, [])
+        if not ls:
+            return 0
+        ids = {x['id'] for x in _fluxos()}
+        n = 0
+        for l in ls:
+            try:
+                if not l.get('id') or l['id'] in ids:
+                    continue
+                g = _gatilho_de_repetir(float(l['quando']), l.get('repetir', 'nao'), l.get('dia'))
+                _gravar_fluxo_simples(_fluxo_de_lembrete(dict(l, gatilho=g), l['id']))
+                n += 1
+            except Exception as ex:
+                log(f'migrar lembrete {l.get("id")}: {ex}')
+        antigos = ler_json(f'{PASTA}/lembretes-migrados.json', [])
+        gravar_json(f'{PASTA}/lembretes-migrados.json', (antigos + ls)[-400:])
+        gravar_json(LEMBRETES, [])
+    log(f'lembretes: {n} migrados para fluxos')
+    return n
+
+
 def lembretes():
-    return sorted(ler_json(LEMBRETES, []), key=lambda x: x.get('quando', 0))
+    """Lembretes e rotinas (fluxos simples) no formato antigo, do mais próximo para o mais longe."""
+    migrar_lembretes()
+    ls = [_lembrete_de_fluxo(f) for f in _fluxos() if f.get('simples')]
+    return sorted(ls, key=lambda x: x.get('quando') or 9e12)
 
 
 def descrever_lembrete(l):
+    if l.get('_desc'):
+        return l['_desc']
     from datetime import datetime
     d = datetime.fromtimestamp(l['quando'])
     rep = {'nao': '', 'diario': ' · todo dia', 'dias_uteis': ' · dias úteis', 'semanal': ' · toda semana',
-           'mensal': ' · todo mês'}[l.get('repetir', 'nao')]
+           'mensal': ' · todo mês'}.get(l.get('repetir', 'nao'), '')
     return f"{DIAS[d.weekday()]} {d.strftime('%d/%m %H:%M')}{rep}"
 
 
 def criar_lembrete(d):
+    """Botão "Criar lembrete/rotina" do chat e /lembretes/criar: grava um fluxo simples."""
     from datetime import datetime
     texto = str(d.get('texto') or '').strip()[:300]
     tarefa = str(d.get('tarefa') or '').strip()[:600]
@@ -1939,74 +2078,31 @@ def criar_lembrete(d):
         ts = _proximo(ts, rep, dia)
         if ts is None:
             raise RuntimeError('Esse horário já passou.')
-    l = {'id': uuid.uuid4().hex[:8], 'texto': texto or tarefa, 'tarefa': tarefa, 'repetir': rep, 'quando': ts, 'dia': dia,
-         'gota': str(d.get('gota') or 'gota')[:30], 'criado': time.time()}
-    with _trava_global:
-        ls = ler_json(LEMBRETES, [])
-        ls.append(l)
-        gravar_json(LEMBRETES, ls[-200:])
-    log(f'lembrete criado {l["id"]} {rep}')
+    f = _fluxo_de_lembrete({'texto': texto or tarefa, 'tarefa': tarefa, 'gota': d.get('gota') or 'gota',
+                            'gatilho': _gatilho_de_repetir(ts, rep, dia)})
+    _gravar_fluxo_simples(f)
+    log(f'lembrete criado {f["id"]} {rep} (fluxo simples)')
+    l = _lembrete_de_fluxo(f)
     return dict(l, descricao=descrever_lembrete(l))
 
 
 def apagar_lembrete(lid):
-    with _trava_global:
+    with _trava_telas:
+        fs = _fluxos()
+        novo = [x for x in fs if not (x['id'] == lid and x.get('simples'))]
+        if len(novo) != len(fs):
+            gravar_json(FLUXOS, novo)
+    with _trava_global:   # sobra de antes da migração
         ls = ler_json(LEMBRETES, [])
-        novo = [x for x in ls if x.get('id') != lid]
-        gravar_json(LEMBRETES, novo)
-    return len(novo) != len(ls)
-
-
-def rodar_tarefa(l):
-    gid = l.get('gota') or 'gota'
-    try:
-        g = gota(gid)
-        if not gota_pronta(g):
-            publicar_mensagem(gid, f'{l["texto"]}\n\n(Não consegui fazer a rotina: conecte uma conta de IA.)', 'Rotina')
-            return
-        g = efetivo(g)
-        publicar('trabalho', gota=gid, origem='rotina', texto='Fazendo a rotina: ' + l['texto'][:60])
-        pedido = (f'[Agora: {agora_texto()}]\n[Rotina agendada pela pessoa; ela não está olhando agora. Faça e responda '
-                  f'curto, pronto para ler como notificação. Não peça confirmação; se a tarefa exigir enviar, pagar ou '
-                  f'apagar algo, não faça: só prepare e conte o que falta.]\n{l["tarefa"]}')
-        with trava(g['id']):
-            resp = (responder_claude(g, pedido) if g['provedor'] == 'claude'
-                    else responder_codex(g, pedido) if g['provedor'] == 'codex' else responder_api(g, pedido))
-        publicar_mensagem(gid, f'{l["texto"]}\n\n{resp}', 'Rotina')
-    except Parado:
-        log(f'rotina parada: {gid}')
-        publicar_mensagem(gid, f'{l["texto"]}\n\n(Rotina interrompida.)', 'Rotina')
-    except Exception as ex:
-        log(f'rotina erro: {ex}')
-        publicar_mensagem(gid, f'{l["texto"]}\n\n(A rotina falhou: {erro_amigavel(str(ex))})', 'Rotina')
-    finally:
-        publicar('pronto', gota=gid, origem='rotina', texto='')
+        resto = [x for x in ls if x.get('id') != lid]
+        if len(resto) != len(ls):
+            gravar_json(LEMBRETES, resto)
+    return len(novo) != len(fs) or len(resto) != len(ls)
 
 
 def verificar_lembretes():
-    agora = time.time()
-    vencidos = []
-    with _trava_global:
-        ls = ler_json(LEMBRETES, [])
-        mudou = False
-        for l in list(ls):
-            if l.get('quando', 0) <= agora:
-                vencidos.append(dict(l))
-                prox = _proximo(l['quando'], l.get('repetir', 'nao'), l.get('dia'))
-                if prox is None:
-                    ls.remove(l)
-                else:
-                    l['quando'] = prox
-                mudou = True
-        if mudou:
-            gravar_json(LEMBRETES, ls)
-    for l in vencidos:
-        if agora - l['quando'] > 6 * 3600:      # aparelho ficou desligado: não dispara coisa muito velha
-            continue
-        if l.get('tarefa'):
-            threading.Thread(target=rodar_tarefa, args=(l,), daemon=True).start()
-        else:
-            publicar_mensagem(l.get('gota') or 'gota', l['texto'], 'Lembrete')
+    """Os lembretes rodam como fluxos (verificar_fluxos); aqui só migra o que um aparelho antigo ainda gravou."""
+    migrar_lembretes()
 
 
 GOTA_CLI = r'''#!/usr/bin/env python3
@@ -4104,8 +4200,15 @@ def _limpar_fluxo(f, atual=None):
         else:
             nos, arestas = _limpar_grafo(*_grafo_de_etapas(etapas, str(f.get('modelo') or '')))
     gt = f.get('gatilho') if isinstance(f.get('gatilho'), dict) else {}
-    tipo = gt.get('tipo') if gt.get('tipo') in ('manual', 'horario', 'intervalo', 'mensal') else 'manual'
+    tipo = gt.get('tipo') if gt.get('tipo') in ('manual', 'horario', 'intervalo', 'mensal', 'data') else 'manual'
     g2 = {'tipo': tipo}
+    if tipo == 'data':   # uma vez, numa data e hora ("AAAA-MM-DDTHH:MM")
+        try:
+            from datetime import datetime
+            d = datetime.fromisoformat(str(gt.get('quando') or '').strip()[:16])
+            g2.update(quando=d.strftime('%Y-%m-%dT%H:%M'), hora=d.strftime('%H:%M'))
+        except Exception:
+            g2 = {'tipo': 'manual'}
     if tipo in ('horario', 'mensal'):
         g2['hora'] = str(gt.get('hora') or '08:00')[:5] if re.fullmatch(r'\d{1,2}:\d{2}', str(gt.get('hora') or '')) else '08:00'
     if tipo == 'horario':
@@ -4119,7 +4222,8 @@ def _limpar_fluxo(f, atual=None):
             'icone': str(f.get('icone') or '🔀')[:24], 'gota': str(f.get('gota') or 'gota')[:40], 'ativo': bool(f.get('ativo', True)),
             'gatilho': g2, 'nos': nos, 'arestas': arestas, 'etapas': _etapas_do_grafo(nos, arestas),
             'criado': (atual or {}).get('criado') or time.time(),
-            'ultimo': (atual or {}).get('ultimo', time.time()), 'modelo': str(f.get('modelo') or (atual or {}).get('modelo') or '')[:30]}
+            'ultimo': (atual or {}).get('ultimo', time.time()), 'modelo': str(f.get('modelo') or (atual or {}).get('modelo') or '')[:30],
+            'simples': bool(f.get('simples', (atual or {}).get('simples', False)))}
 
 
 def _com_grafo(f):
@@ -4129,7 +4233,8 @@ def _com_grafo(f):
 
 def _extra_fluxos(a, m):
     ex = ler_json(FLUXOS_EXEC, [])
-    rotinas = [dict(l, descricao=descrever_lembrete(l)) for l in lembretes() if l.get('tarefa') and l.get('repetir', 'nao') != 'nao']
+    migrar_lembretes()   # as rotinas antigas já viram fluxos simples (f['simples']); a lista fica para telas antigas
+    rotinas = []
     return {'fluxos': [_com_grafo(f) for f in _fluxos()], 'modelos': MODELOS_FLUXO, 'execucoes': ex[-40:][::-1],
             'rodando': list(_fluxos_rodando), 'rotinas': rotinas, 'tipos': list(TIPOS_ETAPA)}
 
@@ -4197,21 +4302,16 @@ def _extra_fluxo_aprovar(a, m):
 
 
 def _extra_rotina_para_fluxo(a, m):
-    """Transforma uma rotina antiga (lembrete com tarefa que repete) num fluxo equivalente."""
-    l = next((x for x in lembretes() if x.get('id') == str(a.get('id'))), None)
-    if not l:
-        raise RuntimeError('rotina não encontrada')
-    lt = time.localtime(l['quando'])
-    if l.get('repetir') == 'mensal':
-        gat = {'tipo': 'mensal', 'hora': time.strftime('%H:%M', lt), 'dia': int(l.get('dia') or lt.tm_mday)}
-    else:
-        dias = {'diario': list(range(7)), 'dias_uteis': [0, 1, 2, 3, 4], 'semanal': [lt.tm_wday]}.get(l.get('repetir'), list(range(7)))
-        gat = {'tipo': 'horario', 'hora': time.strftime('%H:%M', lt), 'dias': dias}
-    r = _extra_fluxo_salvar({'fluxo': {'nome': l['texto'][:60], 'icone': 'ic:relogio:ambar', 'gota': l.get('gota') or 'gota',
-                                       'gatilho': gat,
-                                       'etapas': [{'tipo': 'gota', 'pedido': l['tarefa']}, {'tipo': 'avisar', 'titulo': l['texto'][:60]}]}}, m)
-    apagar_lembrete(l['id'])
-    return r
+    """Telas antigas: "transformar a rotina em fluxo". Hoje a rotina já é um fluxo simples: vira um fluxo comum."""
+    migrar_lembretes()
+    with _trava_telas:
+        l = _fluxos()
+        f = next((x for x in l if x['id'] == str(a.get('id'))), None)
+        if not f:
+            raise RuntimeError('rotina não encontrada')
+        f['simples'] = False
+        gravar_json(FLUXOS, l)
+    return {'fluxo': f, 'falta': []}
 
 
 def _aprovacao_fluxo(f, texto, detalhe, ao_criar=None):
@@ -4465,6 +4565,20 @@ def rodar_fluxo(f, motivo='horario'):
         guardar()
 
 
+def _fluxo_uma_vez_feito(f):
+    """Gatilho "uma vez": o lembrete simples sai da lista (como os lembretes antigos); o fluxo comum fica desligado."""
+    with _trava_telas:
+        l = _fluxos()
+        x = next((y for y in l if y['id'] == f['id']), None)
+        if not x:
+            return
+        if x.get('simples'):
+            l.remove(x)
+        else:
+            x['ativo'] = False
+        gravar_json(FLUXOS, l)
+
+
 def verificar_fluxos():
     agora = time.time()
     lt = time.localtime(agora)
@@ -4485,6 +4599,12 @@ def verificar_fluxos():
             dia = min(int(g.get('dia') or 1), calendar.monthrange(lt.tm_year, lt.tm_mon)[1])
             alvo = time.mktime((lt.tm_year, lt.tm_mon, dia, h, mi, 0, 0, 0, -1))
             vence = alvo <= agora < alvo + 3 * 3600 and ult < alvo
+        elif g.get('tipo') == 'data':
+            alvo = _quando_gatilho(g) or 0
+            vence = 0 < alvo <= agora and ult < alvo
+            if vence or (alvo and agora - alvo > 6 * 3600):
+                _fluxo_uma_vez_feito(f)
+            vence = vence and agora - alvo <= 6 * 3600   # aparelho ficou desligado: não dispara coisa muito velha
         else:
             vence = False
         if vence:
