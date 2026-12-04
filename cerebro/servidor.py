@@ -5117,7 +5117,8 @@ def _tg_token():
 
 
 def _tg_api(token, metodo, dados=None, timeout=70):
-    req = urllib.request.Request(f'https://api.telegram.org/bot{token}/{metodo}', data=json.dumps(dados or {}).encode(),
+    base = (os.environ.get('GOTA_TELEGRAM_API') or 'https://api.telegram.org').rstrip('/')   # a variável é só para testes
+    req = urllib.request.Request(f'{base}/bot{token}/{metodo}', data=json.dumps(dados or {}).encode(),
                                  headers={'Content-Type': 'application/json'})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -5167,10 +5168,22 @@ def _tg_atender(token, chat, nome, texto):
     _tg_enviar(token, chat, resp)
 
 
+def _tg_seguir():
+    """O laço confere aqui (com a trava) se continua. Quando para, ele se solta na hora: um "Ligar" logo depois de
+    "Pausar" (com o getUpdates ainda esperando até 50 s) ou desfaz o "parar" deste laço ou começa outro, nunca fica sem nenhum."""
+    with _tg_trava:
+        if not _tg['parar']:
+            return True
+        if _tg['thread'] is threading.current_thread():
+            _tg['thread'] = None
+            _tg['estado'] = 'parado'
+        return False
+
+
 def _tg_laco():
     """Busca as mensagens do bot enquanto o canal estiver ligado."""
     falhas = 0
-    while not _tg['parar']:
+    while _tg_seguir():
         token = _tg_token()
         if not token:
             _tg.update(estado='sem_token', erro='o cofre está trancado ou o token sumiu' if COFRE is not None else 'sem cofre')
@@ -5180,9 +5193,13 @@ def _tg_laco():
         try:
             ups = _tg_api(token, 'getUpdates', {'offset': int(c.get('offset') or 0), 'timeout': 50,
                                                  'allowed_updates': ['message', 'callback_query']}, timeout=70)
+            if _tg['parar']:
+                continue   # pausaram durante a espera: não atende nem avança o offset
             falhas = 0
             _tg.update(estado='ligado', erro='')
         except Exception as ex:
+            if _tg['parar']:
+                continue
             falhas += 1
             _tg.update(estado='erro', erro=str(ex)[:200])
             time.sleep(min(300, 5 * 2 ** min(falhas, 6)))
@@ -5232,18 +5249,27 @@ def _tg_laco():
                     pass
                 continue
             threading.Thread(target=_tg_atender, args=(token, chat, de, str(texto)[:4000]), daemon=True).start()
-    _tg.update(estado='desligado')
 
 
 def tg_iniciar():
     with _tg_trava:
-        if _tg['thread'] is not None and _tg['thread'].is_alive():
-            return
         if not _tg_cfg().get('ativo'):
             return
+        if _tg['thread'] is not None and _tg['thread'].is_alive():
+            _tg['parar'] = False   # pausado há pouco e ainda esperando o getUpdates: o mesmo laço continua
+            _tg.update(estado='ligado', erro='')
+            return
         _tg['parar'] = False
+        _tg.update(estado='ligado', erro='')   # se o token falhar, o laço troca por "erro" em seguida
         _tg['thread'] = threading.Thread(target=_tg_laco, daemon=True)
         _tg['thread'].start()
+
+
+def _tg_parar():
+    """Pausar/Remover: o selo e o estado mudam na hora (o laço sai quando o getUpdates em andamento voltar)."""
+    with _tg_trava:
+        _tg['parar'] = True
+        _tg.update(estado='parado', erro='')
 
 
 def _extra_canais(a, m):
@@ -5286,9 +5312,9 @@ def _extra_canais(a, m):
         if c['ativo']:
             tg_iniciar()
         else:
-            _tg['parar'] = True
+            _tg_parar()
     elif acao == 'remover':
-        _tg['parar'] = True
+        _tg_parar()
         _tg_salvar_cfg({})
         if COFRE is not None:
             try:
@@ -5303,9 +5329,13 @@ def _extra_canais(a, m):
     elif acao != 'estado':
         raise RuntimeError('ação inválida')
     vivo = _tg['thread'] is not None and _tg['thread'].is_alive()
+    if c.get('ativo') and not vivo:   # ligado, mas o laço morreu: liga de novo em vez de ficar "parado" calado
+        tg_iniciar()
+        vivo = _tg['thread'] is not None and _tg['thread'].is_alive()
+    ligado = bool(c.get('ativo')) and vivo
     return {'telegram': {'ativo': bool(c.get('ativo')), 'bot': c.get('bot') or '', 'gota': c.get('gota') or '',
                          'chats': [{'id': x.get('id'), 'nome': x.get('nome'), 't': x.get('t')} for x in c.get('chats') or []],
-                         'estado': _tg['estado'] if vivo else ('desligado' if not c.get('ativo') else 'parado'), 'erro': _tg['erro']},
+                         'estado': _tg['estado'] if ligado else 'parado', 'erro': _tg['erro'] if ligado else ''},
             'gotas': [{'id': g['id'], 'nome': g['nome']} for g in gotas()]}
 
 

@@ -1816,7 +1816,7 @@ async function telaLoja() {
 /** Seus apps › Gerenciar: o que cada gota pode fazer, entrar de novo e desconectar. */
 // ----- Canais (Loja): Telegram -----
 
-const EST_TG = { ligado: ['Ligado', 'verde'], sem_token: ['Sem acesso ao token', 'laranja'], erro: ['Com erro', 'vermelha'], parado: ['Parado', 'laranja'], desligado: ['Desligado', ''] };
+const EST_TG = { ligado: ['Ligado', 'verde'], sem_token: ['Sem acesso ao token', 'laranja'], erro: ['Com erro', 'vermelha'], parado: ['Pausado', ''], desligado: ['Desligado', ''] };
 
 function cartaoTelegram(c) {
   const t = c.telegram, gs = c.gotas || [];
