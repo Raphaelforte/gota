@@ -1879,7 +1879,7 @@ async function telaLoja() {
       h('p', { class: 'fraco pequeno' }, 'Vêm com a Gota e valem em toda resposta da gota onde estiverem ligados.'),
       h('div', { class: 'grade' }, ...r.habilidades.map(hb => h('div', { class: 'cartao' }, h('h4', {}, (hb.icone ? hb.icone + ' ' : '') + hb.nome), h('p', { class: 'fraco pequeno' }, hb.descricao),
         h('div', { class: 'abas-tela' }, ...r.gotas.map(g => h('button', { class: 'chip-op' + (hb.em.includes(g.id) ? ' sel' : ''), title: hb.em.includes(g.id) ? 'Tirar desta gota' : 'Ligar nesta gota',
-          onclick: async () => { try { await op('loja_instalar', { tipo: 'habilidade', id: hb.id, gota: g.id }); C.recarregar(); } catch (e) { C.aviso(e.message); } } }, (hb.em.includes(g.id) ? '✓ ' : '') + g.nome)))))));
+          onclick: async () => { try { await op('loja_instalar', { tipo: 'habilidade', id: hb.id, gota: g.id }); C.aviso(`"${hb.nome}" ${hb.em.includes(g.id) ? 'desligado' : 'ligado'} na ${g.nome}.`); C.recarregar(); } catch (e) { C.aviso(e.message); } } }, (hb.em.includes(g.id) ? '✓ ' : '') + g.nome)))))));
   }
   if (T.lojaAba === 'canais') {
     nos.push(tit('Canais', 'Fale com uma gota fora do app. As mensagens chegam e saem por este servidor; só os chats que você vincular são atendidos.'));
@@ -1986,27 +1986,36 @@ function chipsGotas(gotas, sel, aoMudar) {
 
 function linhaHab(x, gotas) {
   const origem = ORIGEM_HAB(x.origem) + (x.origem.valor && /^https?:/.test(x.origem.valor) ? ' · ' + dominio(x.origem.valor) : '');
-  const ligar = async (gid, sim) => { try { await op('habilidade', { acao: 'ligar', id: x.id, gota: gid, sim }); C.recarregar(); } catch (e) { C.aviso(e.message); } };
+  const ligar = async (gid, sim) => {
+    try {
+      await op('habilidade', { acao: 'ligar', id: x.id, gota: gid, sim });
+      const g = gotas.find(y => y.id === gid);
+      C.aviso(`"${x.titulo}" ${sim ? 'ligada' : 'desligada'} na ${g ? g.nome : 'gota'}.`);
+      C.recarregar();
+    } catch (e) { C.aviso(e.message); }
+  };
   const mais = ev => popover(ev.currentTarget,
     h('button', { class: 'menu-linha', onclick: ev => { ev.target.closest('.pop-tela')._fechar(); verHab(x).catch(e => C.aviso(e.message)); } }, C.icone('editar', 15), 'Ver e editar'),
     ['git', 'url', 'pasta', 'gota'].includes(x.origem.tipo) ? h('button', { class: 'menu-linha', onclick: ev => { ev.target.closest('.pop-tela')._fechar(); atualizarHab(x); } }, C.icone('reiniciar', 15), 'Procurar atualização') : null,
     x.tem_anterior ? h('button', { class: 'menu-linha', onclick: async ev => { ev.target.closest('.pop-tela')._fechar(); try { await op('habilidade', { acao: 'voltar', id: x.id }); C.aviso('Voltei para a versão anterior.'); C.recarregar(); } catch (e) { C.aviso(e.message); } } }, C.icone('voltar', 15), 'Voltar à versão anterior') : null,
     h('button', { class: 'menu-linha perigo', onclick: async ev => { ev.target.closest('.pop-tela')._fechar(); if (!confirm(`Remover a habilidade "${x.titulo}"? As gotas deixam de usá-la.`)) return; try { await op('habilidade', { acao: 'remover', id: x.id }); C.recarregar(); } catch (e) { C.aviso(e.message); } } }, C.icone('lixo', 15), 'Remover'));
   return h('div', { class: 'seu-app hab-linha' },
-    h('div', { class: 'app-linha' }, h('span', { class: 'app-logo hab-logo', style: 'background:' + tomApp(x.id) }, x.icone || x.titulo.slice(0, 1).toUpperCase()),
+    h('div', { class: 'app-linha' }, h('span', { class: 'app-logo hab-logo', style: 'background:' + tomApp(x.id) }, x.icone || C.icone('brilho', 18)),
       h('span', { class: 'app-txt' }, h('b', {}, x.titulo, x.versao ? h('span', { class: 'etiqueta' }, 'v' + x.versao) : null,
         x.scripts.length ? h('span', { class: 'etiqueta laranja', title: x.scripts.join('\n') }, x.scripts.length + ' script' + (x.scripts.length > 1 ? 's' : '')) : null),
         h('small', { title: x.descricao }, x.descricao), h('small', { class: 'fraco' }, `${origem} · revisão ${x.revisao}` + (x.commit ? ' · ' + x.commit.slice(0, 7) : '') + ' · ' + dataCurta(x.atualizada_em))),
-      h('button', { class: 'redondo', title: 'Mais', onclick: mais }, C.icone('menu', 18))),
+      h('button', { class: 'redondo', title: 'Mais opções', 'aria-label': 'Mais opções', onclick: mais }, C.icone('mais-h', 18))),
     chipsGotas(gotas, x.gotas, ligar));
 }
 
 async function verHab(x) {
   const r = await op('habilidade', { acao: 'ver', id: x.id });
   const txt = h('textarea', { class: 'hab-texto', spellcheck: 'false' }); txt.value = r.texto;
-  const fechar = dialogo(x.titulo, [h('p', { class: 'fraco pequeno' }, `Pasta: ${r.pasta}`),
+  const deFora = ['git', 'url', 'pasta'].includes((x.origem || {}).tipo);
+  const fechar = dialogo(x.titulo, [
     r.arquivos.length > 1 ? h('details', {}, h('summary', { class: 'pequeno' }, `${r.arquivos.length} arquivos`), h('pre', { class: 'pequeno hab-arqs' }, r.arquivos.join('\n'))) : null,
-    txt, h('p', { class: 'fraco pequeno' }, 'Salvar cria uma revisão nova; a anterior fica guardada para voltar.')], [
+    txt, h('p', { class: 'fraco pequeno' }, 'Salvar cria uma revisão nova; a anterior fica guardada para voltar.'),
+    deFora ? h('p', { class: 'fraco pequeno' }, 'Atenção: se depois você usar "Procurar atualização" e atualizar, a versão de quem fez a habilidade substitui as suas edições (a sua fica guardada em "Voltar à versão anterior").') : null], [
     botao('Salvar', async () => { await op('habilidade', { acao: 'editar', id: x.id, texto: txt.value }); fechar(); C.aviso('Habilidade salva.'); C.recarregar(); }, 'principal')]);
 }
 
@@ -2015,7 +2024,8 @@ async function atualizarHab(x) {
   const r = await op('habilidade', { acao: 'procurar', id: x.id }).catch(e => { C.aviso(e.message); return null; });
   if (!r) return;
   if (!r.mudou) return C.aviso(r.motivo ? 'Não dá para procurar: ' + r.motivo : 'Já está na versão mais nova.');
-  const fechar = dialogo('Atualização de ' + x.titulo, [h('p', {}, `Versão instalada: ${r.versao_atual || '—'} · nova: ${r.info.versao || '—'}`), ...avisosHab(r)], [
+  const fechar = dialogo('Atualização de ' + x.titulo, [h('p', {}, `Versão instalada: ${r.versao_atual || '—'} · nova: ${r.info.versao || '—'}`),
+    x.revisao > 1 ? h('p', { class: 'fraco pequeno' }, 'Atualizar troca o texto atual (inclusive edições feitas aqui) pela versão nova. A atual fica guardada para voltar.') : null, ...avisosHab(r)], [
     botao('Atualizar', async () => { await op('habilidade', { acao: 'instalar', token: r.token, caminho: r.caminho }); fechar(); C.aviso('Atualizada. A versão anterior ficou guardada.'); C.recarregar(); }, 'principal')]);
 }
 
@@ -2060,24 +2070,41 @@ function instalarHab(gotas) {
 
 function previaHab(p, gotas, gotasSel) {
   if (p.varias) {
-    const fechar = dialogo('Escolha a habilidade', [h('p', { class: 'fraco pequeno' }, `Achei ${p.varias.length} habilidades aí.`),
-      h('div', { class: 'lista-apps hab-varias' }, ...p.varias.map(v => h('div', { class: 'app-linha' }, h('span', { class: 'app-txt' }, h('b', {}, v.titulo, v.ja ? h('span', { class: 'etiqueta verde' }, 'instalada') : null), h('small', { title: v.descricao }, v.descricao)),
-        botao('Escolher', async () => { const q = await op('habilidade', { acao: 'previa', token: p.token, caminho: v.caminho }); fechar(); previaHab(q, gotas, gotasSel); }, 'secundario'))))]);
+    const linhas = p.varias.map(v => {
+      const el = h('div', { class: 'app-linha' }, h('span', { class: 'app-txt' }, h('b', {}, v.titulo, v.ja ? h('span', { class: 'etiqueta verde' }, 'instalada') : null), h('small', { title: v.descricao }, v.descricao)),
+        botao('Escolher', async () => { const q = await op('habilidade', { acao: 'previa', token: p.token, caminho: v.caminho }); fechar(); previaHab(q, gotas, gotasSel); }, 'secundario'));
+      el._busca = (v.titulo + ' ' + v.caminho + ' ' + v.descricao).toLowerCase();
+      return el;
+    });
+    const nada = h('p', { class: 'fraco pequeno', style: 'display:none' }, 'Nenhuma habilidade com esse nome.');
+    const busca = h('input', { type: 'search', placeholder: 'Buscar (ex.: pdf, planilha, apresentação)…', class: 'hab-busca' });
+    busca.addEventListener('input', () => {
+      const q = busca.value.trim().toLowerCase(); let n = 0;
+      for (const el of linhas) { const ok = !q || el._busca.includes(q); el.style.display = ok ? '' : 'none'; n += ok ? 1 : 0; }
+      nada.style.display = n ? 'none' : '';
+    });
+    const fechar = dialogo('Escolha a habilidade', [h('p', { class: 'fraco pequeno' }, `Achei ${p.varias.length} habilidades aí. Os nomes e as descrições vêm de quem fez cada uma (às vezes em inglês).`),
+      p.varias.length > 6 ? busca : null, h('div', { class: 'lista-apps hab-varias' }, ...linhas), nada]);
+    if (p.varias.length > 6) setTimeout(() => busca.focus(), 50);
     return;
   }
   const i = p.info;
   let sel = gotasSel || gotas.filter(g => ['claude', 'codex', 'auto'].includes(g.provedor)).map(g => g.id).slice(0, 1);
   const chips = h('div', {});
-  const des = () => chips.replaceChildren(chipsGotas(gotas, sel, (gid, sim) => { sel = sim ? [...sel, gid] : sel.filter(x => x !== gid); des(); }));
+  const des = () => chips.replaceChildren(chipsGotas(gotas, sel, (gid, sim) => { sel = sim ? [...sel, gid] : sel.filter(x => x !== gid); des(); }),
+    sel.length ? null : h('p', { class: 'aviso-hab pequeno' }, 'Nenhuma gota marcada: a habilidade fica instalada, mas desligada em todas. Dá para ligar depois na lista.'));
+  // "Complete terms in LICENSE.txt" e parecidos: a licença está num arquivo da habilidade
+  const arqLic = i.licenca && /licen[sc]e|terms/i.test(i.licenca) && i.licenca.length > 16 ? ((i.licenca.match(/[\w.-]*licen[sc]e[\w.-]*/i) || ['LICENSE'])[0]) : '';
+  const licenca = !i.licenca ? '' : arqLic ? 'licença no arquivo ' + arqLic : 'licença ' + i.licenca;
   des();
   const fechar = dialogo(i.titulo, [
     h('p', {}, i.descricao),
-    h('p', { class: 'fraco pequeno' }, [i.versao ? 'versão ' + i.versao : 'sem versão', i.licenca ? 'licença: ' + i.licenca : '', p.origem.commit ? 'commit ' + p.origem.commit.slice(0, 7) : '',
+    h('p', { class: 'fraco pequeno' }, [i.versao ? 'versão ' + i.versao : 'sem versão', licenca, p.origem.commit ? 'commit ' + p.origem.commit.slice(0, 7) : '',
       p.ja ? `já instalada (revisão ${p.ja.revisao}${p.ja.hash === p.hash ? ', igual' : ': esta substitui'})` : ''].filter(Boolean).join(' · ')),
     ...avisosHab(p),
     h('details', {}, h('summary', { class: 'pequeno' }, 'Instruções (SKILL.md)'), h('pre', { class: 'pequeno hab-arqs' }, i.corpo.slice(0, 6000))),
     h('p', { class: 'pequeno' }, 'Ligar nas gotas:'), chips], [
-    botao('Instalar', async () => { const r = await op('habilidade', { acao: 'instalar', token: p.token, caminho: p.caminho, gotas: sel }); fechar(); C.aviso(r.igual ? 'Já estava instalada (sem mudanças).' : `Habilidade "${r.titulo}" instalada.`); T.lojaAba = 'habilidades'; C.recarregar(); }, 'principal')]);
+    botao('Instalar', async () => { const r = await op('habilidade', { acao: 'instalar', token: p.token, caminho: p.caminho, gotas: sel }); fechar(); C.aviso(r.igual ? 'Já estava instalada (sem mudanças).' : `Habilidade "${r.titulo}" instalada` + (sel.length ? '.' : ', desligada em todas as gotas.')); T.lojaAba = 'habilidades'; C.recarregar(); }, 'principal')]);
 }
 
 function habDaConversa(gotas) {

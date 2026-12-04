@@ -178,6 +178,9 @@
 .hab-inst { margin-top:10px; }
 .hab-inst input, .hab-inst textarea { width:100%; }
 .hab-varias { max-height:55vh; overflow-y:auto; }
+.hab-busca { width:100%; margin:2px 0 8px; }
+.aviso-hab { color:var(--laranja, #f59e0b); margin:6px 0 0; }
+.hab-logo svg { color:#fff; }
 .modal-corpo details { margin:6px 0; }
 .loja-barra { flex-wrap:wrap; }
 

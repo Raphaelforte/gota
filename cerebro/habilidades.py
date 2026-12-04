@@ -97,6 +97,20 @@ def slug(t):
     return t or 'habilidade'
 
 
+SIGLAS = {'api': 'API', 'mcp': 'MCP', 'pdf': 'PDF', 'docx': 'DOCX', 'xlsx': 'XLSX', 'pptx': 'PPTX', 'csv': 'CSV', 'html': 'HTML',
+          'css': 'CSS', 'json': 'JSON', 'svg': 'SVG', 'ui': 'UI', 'ux': 'UX', 'ai': 'IA', 'ia': 'IA', 'llm': 'LLM', 'sql': 'SQL', 'url': 'URL',
+          'seo': 'SEO', 'gif': 'GIF', 'png': 'PNG', 'sdk': 'SDK', 'cli': 'CLI', 'ssh': 'SSH', 'aws': 'AWS', 'gcp': 'GCP', 'crm': 'CRM'}
+
+
+def titulo_do_nome(nome):
+    """"claude-api" → "Claude API", "mcp-builder" → "MCP builder" (o nome técnico vira um título legível)."""
+    ps = [p for p in nome.replace('_', '-').split('-') if p]
+    ps = [SIGLAS.get(p.lower(), p) for p in ps]
+    if ps and ps[0] == ps[0].lower():
+        ps[0] = ps[0][:1].upper() + ps[0][1:]
+    return ' '.join(ps) or nome
+
+
 def info_de(texto):
     """Lê o SKILL.md e devolve os campos que a Gota usa (ou levanta Erro se não for uma habilidade)."""
     if len(texto.encode()) > SKILL_MAX:
@@ -113,7 +127,7 @@ def info_de(texto):
     md = meta.get('metadata') if isinstance(meta.get('metadata'), dict) else {}
     titulo = str(meta.get('title') or meta.get('titulo') or meta.get('título') or '').strip()
     if not titulo:
-        titulo = nome if not ID_RE.fullmatch(nome) else nome.replace('-', ' ').strip().capitalize()
+        titulo = nome if not ID_RE.fullmatch(nome) else titulo_do_nome(nome)
     return {'id': slug(nome), 'nome': nome[:80], 'titulo': titulo[:80], 'descricao': desc[:1024],
             'versao': str(meta.get('version') or meta.get('versao') or md.get('version') or '').strip()[:30],
             'icone': str(meta.get('icon') or meta.get('icone') or '').strip()[:8],
@@ -813,7 +827,7 @@ def _teste():
         assert m['name'] == 'pdf-tools' and m['description'] == 'Junta PDFs e separa' and m['metadata']['version'] == '2.1', m
         assert m['allowed-tools'] == ['Bash', 'Read'] and c.strip() == '# Oi'
         i = info_de('---\nname: pdf-tools\ndescription: x: y\n---\ncorpo')
-        assert i['versao'] == '' and i['titulo'] == 'Pdf tools' and i['descricao'] == 'x: y'
+        assert i['versao'] == '' and i['titulo'] == 'PDF tools' and i['descricao'] == 'x: y'
         for ruim in ('sem cabeçalho', '---\nname: a\n---\n', '---\ndescription: a\n---\n'):
             try:
                 info_de(ruim)
@@ -882,6 +896,8 @@ def _teste():
         assert _repo_do_link('https://github.com/d/r/tree/main/skills/pdf') == ('https://github.com/d/r.git', 'main', 'skills/pdf')
         assert _repo_do_link('https://github.com/d/r/blob/main/x/SKILL.md') == ('https://github.com/d/r.git', 'main', 'x')
         assert _repo_do_link('https://exemplo.com/d/r') is None and _repo_do_link('http://github.com/d/r') is None
+        assert titulo_do_nome('claude-api') == 'Claude API' and titulo_do_nome('mcp-builder') == 'MCP builder' and titulo_do_nome('docx') == 'DOCX'
+        assert titulo_do_nome('web-artifacts-builder') == 'Web artifacts builder'
         # link sem https:// (é o exemplo da própria tela)
         assert normalizar_link('github.com/anthropics/skills') == 'https://github.com/anthropics/skills'
         assert normalizar_link('  www.github.com/d/r/tree/main/x ') == 'https://www.github.com/d/r/tree/main/x'
