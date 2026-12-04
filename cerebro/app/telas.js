@@ -573,7 +573,7 @@ async function telaFluxos() {
         h('button', { class: 'fx-cartao-mini', title: 'Abrir no editor', onclick: abrir }, miniGrafo(f)),
         h('div', { class: 'fx-cartao-txt' },
           h('div', { class: 'linha-topo' }, h('span', { class: 'fluxo-ic' }, iconeFluxo(f.icone, 17)), h('h4', {}, f.nome)),
-          h('p', { class: 'pequeno fraco' }, descGatilho(f.gatilho) + (f.ativo ? '' : ' · desligado') + ` · ${grafo(f).nos.length - 1} nó(s)`),
+          h('p', { class: 'pequeno fraco' }, descGatilho(f.gatilho) + (f.ativo ? '' : ' · desligado') + (k => k === 1 ? ' · 1 nó' : ` · ${k} nós`)(grafo(f).nos.length - 1)),
           ult ? h('p', { class: 'pequeno fx-ult' }, chip(ult.estado), h('span', { class: 'fraco' }, ' ' + dataCurta(ult.inicio))) : h('p', { class: 'pequeno fraco' }, 'Ainda não rodou.'),
           h('div', { class: 'linha fx-cartao-bts' },
             rodando ? botao('⏹ Parar', async () => { await op('fluxo_parar', { id: f.id }); C.aviso('Parando…'); setTimeout(C.recarregar, 800); }, 'perigo')
@@ -645,6 +645,9 @@ function escolherModelo() {
   const m = [...document.querySelectorAll('.fundo-modal .modal')].pop();
   if (m) m.classList.add('fx-modal-largo');
 }
+
+// F5 ou fechar a janela com mudanças não salvas no editor de fluxos: o navegador pergunta antes de perder tudo
+addEventListener('beforeunload', ev => { if (T.editor && T.editor.sujo) { ev.preventDefault(); ev.returnValue = ''; } });
 
 /** Editor visual: canvas com grade de pontos, nós arrastáveis, setas entre as portas, zoom e histórico por nó. */
 async function editorFluxo() {
@@ -791,7 +794,7 @@ async function editorFluxo() {
   const barra = h('div', { class: 'fx-barra' }, btDesf, btRef, btSel, h('span', { class: 'fx-sep' }),
     icBt('menos', 'Diminuir (Ctrl + rolar)', () => zoomEm(null, null, E.vista.z / 1.2), 'fx-zoom'), pct,
     icBt('mais', 'Aumentar (Ctrl + rolar)', () => zoomEm(null, null, E.vista.z * 1.2), 'fx-zoom'),
-    icBt('ajustar', 'Ajustar à tela (mostrar tudo)', () => ajustar(true)), h('span', { class: 'fx-sep' }), btAdd);
+    icBt('ajustar', 'Ajustar à tela', () => ajustar()), h('span', { class: 'fx-sep' }), btAdd);
   const hist = h('aside', { class: 'fx-hist', hidden: !E.hist });
   const vendo = h('div', { class: 'fx-vendo', hidden: true });   // execução mostrada no canvas (com o histórico fechado)
   const avisoSel = h('div', { class: 'fx-avisosel', hidden: true });
@@ -807,7 +810,7 @@ async function editorFluxo() {
     const n = E.sel.nos.size;
     avisoSel.hidden = !E.ferramenta && n < 2;
     if (avisoSel.hidden) return;
-    avisoSel.replaceChildren(h('span', {}, n ? `${n} selecionado(s)` : 'Arraste para marcar nós'),
+    avisoSel.replaceChildren(h('span', {}, n ? (n === 1 ? '1 selecionado' : `${n} selecionados`) : 'Arraste para marcar nós'),
       n ? h('button', { class: 'fx-ic-bt', title: 'Apagar seleção', 'aria-label': 'Apagar seleção', onclick: () => tirarNos(selNos()) }, C.icone('lixo', 14)) : null,
       n ? h('button', { class: 'fx-ic-bt', title: 'Duplicar seleção', 'aria-label': 'Duplicar seleção', onclick: () => duplicar(selNos()) }, C.icone('copiar', 14)) : null,
       h('button', { class: 'fx-ic-bt', title: 'Sair da seleção (Esc)', 'aria-label': 'Sair da seleção', onclick: () => { selecionar(); ferramenta(false); } }, C.icone('fechar', 13)));
@@ -943,6 +946,7 @@ async function editorFluxo() {
   const alcanca = (de, ate) => { const vis = new Set(), p = [de]; while (p.length) { const x = p.pop(); if (x === ate) return true; if (vis.has(x)) continue; vis.add(x); for (const a of f.arestas) if (a.de === x) p.push(a.para); } return false; };
   const podeLigar = (de, para) => para !== 'gatilho' && de !== para && !f.arestas.some(a => a.de === de && a.para === para) && !alcanca(para, de);
   function ligar(de, para) {
+    if (para === 'gatilho') return C.aviso('O Gatilho é o começo: ele não recebe setas.');
     if (f.arestas.some(a => a.de === de && a.para === para)) return;
     if (alcanca(para, de)) return C.aviso('Essa ligação faria um ciclo: o fluxo precisa sempre andar para a frente.');
     if (f.arestas.length >= 80) return C.aviso('No máximo 80 ligações por fluxo.');
@@ -1022,17 +1026,21 @@ async function editorFluxo() {
       case 'gatilho': return camposGatilho(n, rot, selG);
       case 'texto': return [txt('texto', 'Escreva o texto (tema, instruções, lista…)', 4), nota('{data} vira a data e hora de agora.')];
       case 'gota': return [rot('Gota', selG(n.gota || f.gota, v => { n.gota = v; })), rot('Pedido', txt('pedido', 'O que a gota deve fazer? {anterior} = o que chega pelas setas.', 5))];
-      case 'web': return [rot('Endereço da página', txt('url', 'https://…'))];
+      case 'web': {
+        const e = txt('url', 'https://…');
+        e.addEventListener('blur', () => { if (!URL_OK.test(String(n.url || '').trim())) { e.classList.add('fx-falta'); e.setAttribute('aria-invalid', 'true'); } });
+        return [rot('Endereço da página', e)];
+      }
       case 'imagem': return [nota('Usa a linha “IMAGEM: …” do texto que chega (ou o fim dele). A imagem fica na Biblioteca, em Gota › Fluxos.')];
       case 'esperar': return [rot('Esperar', h('div', { class: 'fx-linha' }, h('input', { type: 'number', min: 1, max: 1440, value: n.minutos || 10, class: 'fx-num',
         onchange: ev => { n.minutos = Math.max(1, Math.min(1440, Math.round(+ev.target.value) || 1)); ev.target.value = n.minutos; mudou(); } }), h('span', { class: 'fraco' }, 'minutos (até 24 h)')))];
       case 'condicao': return [rot('Segue se o texto tiver', txt('contem', 'Ex.: ALERTA')), rot('…e não tiver (opcional)', txt('nao_contem', '')),
         nota('Se não bater, só este caminho para; os outros seguem.')];
       case 'aprovacao': return [rot('Pergunta', txt('texto', 'Pode continuar?')), nota('Aparece em todos os seus aparelhos com o resultado até aqui (espera até 12 h).')];
-      case 'avisar': return [rot('Título do aviso', txt('titulo', f.nome || 'Fluxo')), rot('Gota que avisa', selG(n.gota || f.gota, v => { n.gota = v; }))];
+      case 'avisar': return [rot('Título do aviso', txt('titulo', 'Vazio: o nome do fluxo')), rot('Gota que avisa', selG(n.gota || f.gota, v => { n.gota = v; }))];
       case 'arquivo': return [rot('Nome do arquivo', txt('arquivo', 'Ex.: Resumo {data}')),
         rot('Formato', h('select', { onchange: ev => { n.formato = ev.target.value; mudou(); } }, h('option', { value: 'md', selected: n.formato !== 'txt' }, 'Markdown (.md)'), h('option', { value: 'txt', selected: n.formato === 'txt' }, 'Texto (.txt)'))),
-        nota('Fica na Biblioteca, em Gota › Fluxos.')];
+        nota('{fluxo} vira o nome do fluxo e {data}, a data de hoje. Fica na Biblioteca, em Gota › Fluxos.')];
     }
     return [];
   }
@@ -1220,7 +1228,7 @@ async function editorFluxo() {
         item('colar', 'Colar aqui', 'Ctrl+V', () => colar(null, pos), !clipe),
         item('mais', 'Adicionar nó aqui', '', () => { E.posAdd = { x: Math.round(pos.x / 10) * 10, y: Math.round(pos.y / 10) * 10 }; abrirMenu(); }),
         item('selecao', 'Selecionar tudo', 'Ctrl+A', () => selecionar(f.nos.map(n => n.id))),
-        item('ajustar', 'Mostrar tudo', '', () => ajustar(true))];
+        item('ajustar', 'Ajustar à tela', '', () => ajustar())];
     }
     ctxMenu.replaceChildren(...itens);
     ctxMenu.style.left = ''; ctxMenu.style.top = '';
@@ -1255,7 +1263,7 @@ async function editorFluxo() {
     let x, y;
     if (aqui) { x = aqui.x; y = aqui.y; }
     else if (base) { x = base.x + 340; y = base.y; }
-    else { const W = palco.clientWidth - (E.hist ? 330 : 0); x = (W / 2 - E.vista.x) / E.vista.z - LARG_NO / 2; y = (palco.clientHeight / 2 - E.vista.y) / E.vista.z - 90; }
+    else { const W = largLivre(); x = (W / 2 - E.vista.x) / E.vista.z - LARG_NO / 2; y = (palco.clientHeight / 2 - E.vista.y) / E.vista.z - 90; }
     x = Math.round(x / 10) * 10; y = Math.round(y / 10) * 10;
     const alt = m => ((cartoes.get(m.id) || {}).offsetHeight || 160);
     for (let i = 0; i < 40; i++) {   // não cair em cima de outro nó: desce até achar lugar livre
@@ -1267,7 +1275,7 @@ async function editorFluxo() {
     do id = 'n' + Math.random().toString(36).slice(2, 7); while (no(id));
     const n = Object.assign({ id, tipo, x, y }, {
       texto: { texto: '' }, gota: { gota: f.gota, pedido: '' }, web: { url: 'https://' }, esperar: { minutos: 10 }, condicao: { contem: '' },
-      aprovacao: { texto: 'Pode continuar?' }, avisar: { titulo: f.nome || '' }, arquivo: { arquivo: (f.nome || 'Fluxo') + ' {data}', formato: 'md' },
+      aprovacao: { texto: 'Pode continuar?' }, avisar: { titulo: '' }, arquivo: { arquivo: '{fluxo} {data}', formato: 'md' },
     }[tipo] || {});
     f.nos.push(n);
     if (base) f.arestas.push({ de: base.id, para: n.id });
@@ -1277,15 +1285,32 @@ async function editorFluxo() {
     requestAnimationFrame(() => visivel(n));
   }
   function centrar(n) {
-    const c = cartoes.get(n.id), W = palco.clientWidth - (E.hist ? 330 : 0);
+    const c = cartoes.get(n.id), W = largLivre();
     E.vista.x = W / 2 - (n.x + LARG_NO / 2) * E.vista.z;
     E.vista.y = (palco.clientHeight - 64) / 2 - (n.y + ((c && c.offsetHeight) || 140) / 2) * E.vista.z;
     aplicarVista();
   }
+  /** Traz o nó para a vista sem jogar os outros para fora: se tudo cabe (mesmo a 75%), enquadra tudo;
+   *  senão anda só o necessário para o nó aparecer. */
   function visivel(n) {
-    const v = E.vista, W = palco.clientWidth - (E.hist ? 330 : 0), H = palco.clientHeight - 64;
-    const x = n.x * v.z + v.x, y = n.y * v.z + v.y;
-    if (x < 10 || y < 10 || x + LARG_NO * v.z > W - 10 || y + 160 * v.z > H) centrar(n);
+    const v = E.vista, W = largLivre(), H = palco.clientHeight - 64;
+    const c = cartoes.get(n.id), hh = ((c && c.offsetHeight) || 160) * v.z;
+    const x = n.x * v.z + v.x, y = n.y * v.z + v.y, w = LARG_NO * v.z;
+    if (x >= 10 && y >= 10 && x + w <= W - 10 && y + hh <= H) return;
+    const { x1, y1, x2, y2 } = caixaNos();
+    const z = Math.min(v.z, (W - 80) / (x2 - x1), (H - 60) / (y2 - y1));
+    if (z >= Math.min(v.z, Z_LEGIVEL)) {   // tudo cabe sem ficar pequeno demais
+      E.vista = { z, x: (W - (x2 - x1) * z) / 2 - x1 * z, y: (H - (y2 - y1) * z) / 2 - y1 * z + 8 };
+      return aplicarVista();
+    }
+    if (v.z > Z_LEGIVEL) {   // não cabe: afasta até o mínimo legível (mantendo a ponta esquerda no lugar) para mostrar mais
+      const ex = Math.max(40, x1 * v.z + v.x);
+      v.y = v.y + (y1 * v.z) - y1 * Z_LEGIVEL; v.x = ex - x1 * Z_LEGIVEL; v.z = Z_LEGIVEL;
+      return visivel(n);
+    }
+    if (x + w > W - 10) v.x -= x + w - (W - 40); else if (x < 10) v.x += 40 - x;
+    if (y + hh > H) v.y -= y + hh - (H - 20); else if (y < 10) v.y += 30 - y;
+    aplicarVista();
   }
 
   // ----- arrastar o fundo (mover a vista), pinça com dois dedos, rodinha, seleção por área e toque longo -----
@@ -1402,7 +1427,7 @@ async function editorFluxo() {
       if (n && n.tipo === 'aprovacao' && p.estado === 'esperando') {
         box.append(p.aprovacao
           ? h('div', { class: 'fx-aprovar' }, h('span', {}, 'Esperando a sua aprovação'),
-            botao('Aprovar', async () => { const r = await op('fluxo_aprovar', { id: p.aprovacao, resposta: 'permitir' }); if (!r.ok) C.aviso('Já tinha sido respondido.'); await lerExecs(); desenharExec(); }, 'principal'),
+            botao('Permitir', async () => { const r = await op('fluxo_aprovar', { id: p.aprovacao, resposta: 'permitir' }); if (!r.ok) C.aviso('Já tinha sido respondido.'); await lerExecs(); desenharExec(); }, 'principal'),
             botao('Negar', async () => { const r = await op('fluxo_aprovar', { id: p.aprovacao, resposta: 'negar' }); if (!r.ok) C.aviso('Já tinha sido respondido.'); await lerExecs(); desenharExec(); }, 'perigo'))
           : h('p', { class: 'fx-nota' }, 'Esperando sua aprovação: responda no cartão do chat.'));
       }

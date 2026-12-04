@@ -4078,7 +4078,7 @@ def _aprovacao_fluxo(f, texto, detalhe, ao_criar=None):
     """Nó de aprovação: o cartão vai para todas as janelas e aparelhos; vale a primeira resposta (até 12 horas)."""
     aid = _id_curto()
     a = {'resposta': None, 'fluxo': f['id']}
-    a['ev'] = publicar('aprovar', id=aid, gota=f.get('gota') or 'gota', texto=f'🔀 {f["nome"]}: {texto}', detalhe=str(detalhe)[-500:],
+    a['ev'] = publicar('aprovar', id=aid, gota=f.get('gota') or 'gota', texto=f'{f["nome"]}: {texto}', detalhe=str(detalhe)[-500:],
                        servidor_nome=nome_local(), fluxo=f['id'])
     if PC and not SEM_TELA:
         try:
@@ -4129,12 +4129,22 @@ def _gerar_imagem(descricao, nome):
     return cam, ''
 
 
+def _com_nome_fluxo(t, nome):
+    """{fluxo} vira o nome atual do fluxo. Fluxos de antes do {fluxo} gravaram no campo o nome provisório
+    "Novo fluxo": ele também segue o nome atual (quem renomeou o fluxo não fica com "Novo fluxo" no arquivo)."""
+    t = str(t or '')
+    if nome != 'Novo fluxo' and (t == 'Novo fluxo' or t.startswith('Novo fluxo ')):
+        t = '{fluxo}' + t[len('Novo fluxo'):]
+    return t.replace('{fluxo}', nome)
+
+
 def _salvar_arquivo_fluxo(nome, texto, fluxo_nome, formato='md'):
-    """Nó "Salvar arquivo": grava o texto em Gota › Fluxos (aparece na Biblioteca). {data} no nome vira a data de hoje."""
+    """Nó "Salvar arquivo": grava o texto em Gota › Fluxos (aparece na Biblioteca). {data} no nome vira a data de hoje
+    e {fluxo}, o nome do fluxo."""
     pasta = f'{PASTA_GOTA_SD}/Fluxos'
     os.makedirs(pasta, exist_ok=True)
     ext = 'txt' if formato == 'txt' else 'md'
-    base = re.sub(r'(?i)\.(md|txt)$', '', str(nome or '').replace('{data}', time.strftime('%Y-%m-%d')))
+    base = re.sub(r'(?i)\.(md|txt)$', '', _com_nome_fluxo(nome, fluxo_nome).replace('{data}', time.strftime('%Y-%m-%d')))
     base = re.sub(r'\s+', ' ', re.sub(r'[^\w .-]+', '', base)).strip(' .-')[:60]
     if not base:
         base = (re.sub(r'\s+', ' ', re.sub(r'[^\w .-]+', '', fluxo_nome)).strip(' .-')[:40] or 'Fluxo') + time.strftime(' %Y-%m-%d %H%M')
@@ -4229,10 +4239,10 @@ def rodar_fluxo(f, motivo='horario'):
             guardar()
             out, nota, fim_estado = entrada, '', 'ok'
             if t == 'texto':
-                out = str(n.get('texto') or '').replace('{data}', agora_texto()).replace('{anterior}', entrada)
+                out = str(n.get('texto') or '').replace('{data}', agora_texto()).replace('{fluxo}', f['nome']).replace('{anterior}', entrada)
             elif t == 'gota':
                 g0 = gota(n.get('gota') or gid)
-                pedido = str(n.get('pedido') or '').replace('{data}', agora_texto())
+                pedido = str(n.get('pedido') or '').replace('{data}', agora_texto()).replace('{fluxo}', f['nome'])
                 if '{anterior}' in pedido:
                     pedido = pedido.replace('{anterior}', entrada)
                 elif entrada:
@@ -4284,7 +4294,8 @@ def rodar_fluxo(f, motivo='horario'):
                 else:
                     nota = 'Aprovado.'
             elif t == 'avisar':
-                publicar_mensagem(n.get('gota') or gid, entrada or f'O fluxo "{f["nome"]}" terminou.', n.get('titulo') or f['nome'])
+                titulo = _com_nome_fluxo(n.get('titulo'), f['nome']).replace('{data}', time.strftime('%d/%m/%Y')).strip()
+                publicar_mensagem(n.get('gota') or gid, entrada or f'O fluxo "{f["nome"]}" terminou.', titulo or f['nome'])
                 nota = 'Aviso enviado no chat.'
             elif t == 'arquivo':
                 cam = _salvar_arquivo_fluxo(n.get('arquivo'), entrada or '(vazio)', f['nome'], n.get('formato'))

@@ -283,3 +283,21 @@ details.fx-exec[open] summary::before { transform:rotate(90deg); }
 /* campo que falta preencher para o fluxo rodar (ex.: endereço da página vazio) */
 #vista-conteudo .fx-editor .fx-no-corpo .fx-falta, #vista-conteudo .fx-editor .fx-no-corpo .fx-falta:focus {
   border-color:#f87171; box-shadow:0 0 0 2px rgba(248,113,113,.22); }
+
+/* ----- topo do editor em janelas menores: sem o título "Fluxos" (o nome do fluxo já diz qual é) e, mais estreito,
+   botões só com o ícone; no celular, ícone e nome na 1ª linha e os botões na 2ª ----- */
+@media (max-width: 1200px) {
+  #principal .vista-cab:has(.fx-nome) > h2 { display:none; }
+  #principal #vista-acoes:has(.fx-nome) { flex:1; min-width:0; flex-wrap:nowrap; justify-content:flex-start; }
+  #vista-acoes:has(.fx-nome) .fx-nome { flex:1 1 160px; min-width:90px; width:auto; }
+}
+@media (max-width: 1000px) {
+  #vista-acoes:has(.fx-nome) .fx-ligado span, #vista-acoes:has(.fx-nome) .fx-bt .rot { display:none; }
+  #vista-acoes:has(.fx-nome) .fx-bt { padding:0 10px !important; }
+}
+@media (max-width: 600px) {
+  #principal .vista-cab:has(.fx-nome) { flex-wrap:wrap; gap:6px; row-gap:8px; }
+  #principal #vista-acoes:has(.fx-nome) { display:contents; }
+  #principal .vista-cab .fx-nome { flex:1 1 calc(100% - 100px); }
+  #principal .vista-cab .fx-salvar { margin-left:auto; }
+}
