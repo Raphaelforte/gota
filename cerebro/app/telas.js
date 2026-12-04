@@ -2232,7 +2232,8 @@ function ajustesCofre(corpo, e) {
   const exportar = async () => {
     const s1 = prompt('Escolha uma senha para o arquivo (mínimo 8 caracteres). Sem ela ninguém abre a exportação:'); if (!s1) return;
     if (prompt('Repita a senha:') !== s1) return C.aviso('As senhas não batem.');
-    try { const r = await opCofre('exportar', { senha: s1 }); const url = URL.createObjectURL(new Blob([r.arquivo], { type: 'application/json' })); const a = h('a', { href: url, download: r.nome }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); C.aviso('Exportado (cifrado com a sua senha).'); } catch (x) { C.aviso(x.message); }
+    let pin = ''; if (T.cofre && T.cofre.tem_pin) { pin = await pedirPin('PIN do cofre para exportar'); if (pin == null) return; }
+    try { const r = await opCofre('exportar', { senha: s1, pin }); const url = URL.createObjectURL(new Blob([r.arquivo], { type: 'application/json' })); const a = h('a', { href: url, download: r.nome }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); C.aviso('Exportado (cifrado com a sua senha).'); } catch (x) { C.aviso(x.message); }
   };
   const pin = async () => {
     const atual = e.tem_pin ? prompt('PIN atual:') : ''; if (atual == null) return;

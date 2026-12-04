@@ -5414,7 +5414,11 @@ def _extra_cofre(a, m):
             r = COFRE.importar_csv(str(a.get('csv') or ''))
             COFRE.auditar(acao='importar', gota='', itens=[], motivo=f'{r["formato"]}: +{r["importados"]}, {r["pulados"]} pulados', origem=origem)
             return r
-        if acao == 'exportar':
+        if acao == 'exportar':   # exportar = revelar tudo: as mesmas travas de "ver senha"
+            if remoto and cfg.get('cofre_revelar_remoto') is False:
+                raise RuntimeError(f'exportar de outro aparelho está desligado no {nome_local()} (Cofre › Ajustes de lá)')
+            if COFRE.tem_pin():
+                COFRE.destrancar(str(a.get('pin') or ''))
             arq = COFRE.exportar(str(a.get('senha') or ''))
             COFRE.auditar(acao='exportar', gota='', itens=[], origem=origem)
             return {'arquivo': arq, 'nome': f'cofre-gota-{time.strftime("%Y%m%d")}.gotacofre'}
