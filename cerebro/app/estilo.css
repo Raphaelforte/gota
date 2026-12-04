@@ -726,3 +726,8 @@ div.linha-espelho:hover { background:rgba(255,255,255,.04); }
 .seg-conta .seg.ativo { background:var(--ativo); color:var(--texto); }
 .form-conta .linha { justify-content:flex-end; flex-wrap:nowrap; }
 .form-conta .linha p { flex:1; margin:0; }
+
+/* sem conta de IA: cartão em cima da conversa (no lugar de abrir as Configurações sozinhas) */
+#cartao-ia { display:flex; align-items:center; gap:12px; margin-top:10px; padding:10px 12px; border:1px solid var(--borda); border-radius:var(--raio-l); background:var(--painel); flex-shrink:0; }
+#cartao-ia .principal { white-space:nowrap; }
+@media (max-width: 560px) { #cartao-ia { flex-wrap:wrap; } #cartao-ia .opcao-txt { flex-basis:calc(100% - 50px); } }

@@ -389,7 +389,7 @@ function saudacao(c) {
   const oi = h < 5 ? 'Ainda acordado' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
   const abre = oi + (nome ? ', ' + nome : '') + (h < 5 ? '? 🌙' : h < 12 ? '! ☀️' : h < 18 ? '! 👋' : '! 🌙');
   if (!c.local) return [abre, `Aqui é a ${c.nome}, do ${c.servidor_nome}. Eu rodo lá e respondo aqui, com a conversa completa.`];
-  if (c.pronta === false) return [abre, `Aqui é a ${c.nome}. Para a gente começar, conecte uma conta de IA em Ajustes › Contas de IA. É rapidinho!`];
+  if (c.pronta === false) return [abre, `Aqui é a ${c.nome}. Para a gente começar, conecte uma conta de IA (Claude ou ChatGPT). É rapidinho!`];
   const conv = ['Em que posso te ajudar agora?', 'O que vamos resolver juntos?', 'Quer que eu adiante alguma coisa pra você?', 'Tô por aqui. É só pedir!'];
   return [abre, `Aqui é a ${c.nome}. ${conv[(new Date().getDate() + h) % conv.length]}`];
 }
@@ -441,6 +441,7 @@ function desenharMensagens(rolarFim) {
     const [a, b] = saudacao(c);
     const cv = el('canvas', { class: 'gota-grande' });
     box.append(el('div', { class: 'ola' }, cv, el('p', {}, el('b', {}, a)), el('p', {}, b),
+      c.local && c.pronta === false ? el('p', {}, el('button', { class: 'principal', onclick: () => abrirConfig('contas') }, 'Conectar agora')) : null,
       el('p', { class: 'fraco' }, c.local ? 'Posso organizar arquivos, pesquisar, escrever, instalar programas e falar com as gotas dos seus outros servidores.'
         : 'Ações que não têm volta (enviar, apagar, pagar…) eu confirmo com você antes.')));
     cv._gota = new Desenho(cv, { cor: c.cor, roupa: c.roupa, forma: c.forma });
@@ -1583,7 +1584,20 @@ async function iniciar() {
   atualizarUsoTrilho(); setInterval(atualizarUsoTrilho, 5 * 60 * 1000);
   setInterval(() => carregarServidores().then(atualizarRemotos).catch(() => {}), 30000);
   setInterval(() => { if (!document.hidden && est.vista === 'gotas') desenharCab(); }, 1500);   // a gota volta de "feliz" para "parada"
-  if (!est.provedores.some(p => p.pronto)) abrirConfig('contas');
+  desenharCartaoIA();
+}
+
+/** Sem nenhuma conta de IA: um cartão "Conecte sua IA" em cima da conversa (em vez de abrir as Configurações sozinhas).
+ *  "Agora não" esconde até a janela ser aberta de novo. */
+function desenharCartaoIA() {
+  const box = $('#cartao-ia'); if (!box) return;
+  const falta = est.provedores.length && !est.provedores.some(p => p.pronto) && !sessionStorage.getItem('gota-ia-depois');
+  box.hidden = !falta;
+  if (!falta) { box.replaceChildren(); return; }
+  box.replaceChildren(el('span', { class: 'serv-ic' }, icone('chave', 18)),
+    el('div', { class: 'opcao-txt' }, el('b', {}, 'Conecte sua IA'), el('small', {}, 'As gotas precisam de uma conta do Claude ou do ChatGPT para responder. Leva menos de um minuto.')),
+    el('button', { class: 'principal', onclick: () => abrirConfig('contas') }, 'Conectar agora'),
+    el('button', { class: 'link', onclick: () => { sessionStorage.setItem('gota-ia-depois', '1'); desenharCartaoIA(); } }, 'Agora não'));
 }
 
 // ---------- ligações da tela ----------
@@ -1632,7 +1646,11 @@ for (const b of document.querySelectorAll('.filtro')) b.addEventListener('click'
   for (const x of document.querySelectorAll('.filtro')) x.classList.toggle('ativo', x === b);
   desenharLista();
 });
-$('#fechar-config').addEventListener('click', () => { $('#config').hidden = true; carregarServidores().then(() => { desenharCab(); desenharMensagens(false); }).catch(() => {}); });
+$('#fechar-config').addEventListener('click', () => {
+  $('#config').hidden = true;
+  carregarServidores().then(() => { desenharCab(); desenharMensagens(false); }).catch(() => {});
+  api('/provedores', {}).then(p => { est.provedores = p.provedores || est.provedores; desenharCartaoIA(); }).catch(() => {});
+});
 $('#config').addEventListener('click', ev => { if (ev.target.id === 'config') $('#fechar-config').click(); });
 let buscaCfgT = 0;
 $('#busca-config').addEventListener('input', ev => { clearTimeout(buscaCfgT); buscaCfgT = setTimeout(() => buscarConfig(ev.target.value), 180); });
