@@ -11,6 +11,7 @@ export function ctxTelas(o) { C = o; return o; }
 
 const op = (nome, args = {}) => C.apiOk('/servidores/op', { servidor: T.serv, op: nome, args });
 const h = (...a) => C.el(...a);
+const dolares = v => 'US$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const reais = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const tamanho = b => b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : b > 1e3 ? Math.round(b / 1e3) + ' KB' : b + ' B';
 const dataCurta = t => { const d = new Date(t * 1000); return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
@@ -194,10 +195,10 @@ function usoDiario(r) {
   const cor = {}; provs.forEach((p, i) => { cor[p.provedor] = CORES_PROV[i % CORES_PROV.length]; });
   const max = Math.max(1, ...dias.map(d => d.msgs));
   const esquerda = h('div', {},
-    h('div', { class: 'uso-total' }, custo ? 'US$ ' + custo.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : tot.toLocaleString('pt-BR')),
+    h('div', { class: 'uso-total' }, custo ? dolares(custo) : tot.toLocaleString('pt-BR')),
     h('small', { class: 'fraco' }, custo ? `${tot} respostas · custo informado pelas APIs · 30 dias` : 'respostas nos últimos 30 dias (assinaturas não informam custo)'),
     h('div', { class: 'uso-prov' }, ...provs.map(p => h('div', { class: 'p' }, h('i', { style: 'background:' + cor[p.provedor] }), h('span', {}, p.nome),
-      h('b', {}, p.custo ? 'US$ ' + p.custo.toFixed(2) : String(p.msgs)),
+      h('b', {}, p.custo ? dolares(p.custo) : String(p.msgs)),
       h('small', {}, `${Math.round(p.msgs / tot * 100)}% das respostas · ${numCurto(p.tin + p.tout)} tokens`)))));
   const barras = h('div', { class: 'barras-emp' }, ...dias.map(d => h('div', { class: 'col', style: `height:${d.msgs / max * 100}%`, 'data-v': `${d.dia.slice(8)}/${d.dia.slice(5, 7)}: ${d.msgs} resposta(s)` },
     ...Object.entries(d.por || {}).map(([pv, n]) => h('i', { style: `display:block;height:${n / d.msgs * 100}%;background:${cor[pv] || '#888'}` })))));
@@ -208,7 +209,7 @@ function usoDiario(r) {
       h('div', {}, h('small', {}, 'Respostas'), h('b', {}, tot.toLocaleString('pt-BR'))),
       h('div', {}, h('small', {}, 'Tokens de entrada'), h('b', {}, numCurto(tin))),
       h('div', {}, h('small', {}, 'Tokens de saída'), h('b', {}, numCurto(tout))),
-      h('div', {}, h('small', {}, 'Custo informado'), h('b', {}, 'US$ ' + custo.toFixed(2)))))];
+      h('div', {}, h('small', {}, 'Custo informado'), h('b', {}, dolares(custo)))))];
   if ((r.gotas || []).length) {
     nos.push(h('div', { class: 'secao' }, h('h3', {}, 'Detalhamento por gota'), h('table', { class: 'tabela' },
       h('tr', {}, h('th', {}, 'Gota'), h('th', {}, 'Respostas'), h('th', {}, 'Participação')),

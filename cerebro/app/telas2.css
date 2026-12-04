@@ -20,15 +20,15 @@
 
 @container (max-width: 600px) {
   .tela-lado-in { grid-template-columns:minmax(0, 1fr); gap:10px; }
-  .lado-nav { position:static; flex-direction:row; overflow-x:auto; overflow-y:hidden; gap:6px; max-height:none; padding-bottom:4px; scrollbar-width:none; }
-  .lado-nav::-webkit-scrollbar { display:none; }
+  .lado-nav { position:static; flex-direction:row; flex-wrap:wrap; overflow:visible; gap:6px; max-height:none; padding-bottom:4px; }   /* quebra a linha: nenhuma aba fica escondida fora da tela */
   .lado-bt { width:auto; flex-shrink:0; border:1px solid var(--borda); padding:4px 10px; border-radius:15px; min-height:28px; }
   .lado-bt.sel { border-color:rgba(255,255,255,.25); }
   .lado-txt { overflow:visible; }
   .lado-tit, .lado-sub { display:none; }
   .loja-barra { flex-wrap:wrap; }
   .bib-grade { columns:150px; }
-  .bib-abas { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
+  .bib-topo { align-items:flex-start; }
+  .bib-abas { flex-wrap:wrap; }
   .bib-abas .aba-sub { flex-shrink:0; }
 }
 
