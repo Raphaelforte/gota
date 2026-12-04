@@ -1003,7 +1003,7 @@ def responder_codex(g, texto):
             continue
         it = ev.get('item') or {}
         if ev.get('type') == 'item.started' and it.get('type') == 'command_execution':
-            publicar('trabalho', gota=g['id'], origem='gota', texto='Rodando: ' + str(it.get('command') or '')[:90])
+            publicar('trabalho', gota=g['id'], origem='gota', texto=status_comando(str(it.get('command') or '')))
         if ev.get('type') == 'thread.started':
             novo_id = ev.get('thread_id')
         elif ev.get('type') == 'item.completed' and (ev.get('item') or {}).get('type') == 'agent_message':
@@ -1292,11 +1292,58 @@ def publicar_mensagem(gid, texto, titulo=''):
             pass
 
 
+# Status "trabalhando" de um comando de terminal, em português simples (a descrição que a IA escreve costuma vir em
+# inglês, ex. "Install skill from anthropics/skills", e o comando cru é técnico demais para a tela).
+_STATUS_PROG = [
+    (('email',), 'Olhando os e-mails'), (('crm',), 'Consultando os clientes'), (('cofre',), 'Usando o cofre'),
+    (('maos',), 'Mexendo no celular'), (('habilidades', 'habilidade'), 'Cuidando das habilidades'),
+    (('curl', 'wget'), 'Buscando na internet'), (('git', 'gh'), 'Mexendo no projeto'),
+    (('pip', 'pip3', 'npm', 'npx', 'pnpm', 'yarn', 'apt', 'apt-get', 'brew', 'uv', 'pipx', 'cargo', 'snap', 'flatpak'), 'Instalando programas'),
+    (('ls', 'find', 'tree', 'du', 'df', 'stat', 'file', 'pwd'), 'Olhando as pastas'),
+    (('cat', 'head', 'tail', 'less', 'grep', 'rg', 'sed', 'awk', 'wc', 'jq', 'diff'), 'Lendo arquivos'),
+    (('mkdir', 'cp', 'mv', 'rm', 'touch', 'ln', 'chmod', 'tar', 'zip', 'unzip', 'rsync'), 'Organizando arquivos'),
+    (('python', 'python3', 'node', 'bash', 'sh', 'make', 'java', 'go'), 'Rodando um programa'),
+    (('ffmpeg', 'convert', 'magick'), 'Mexendo em mídia'), (('ssh', 'scp'), 'Falando com outro computador'),
+]
+_INGLES = re.compile(r"\b(the|from|to|and|of|for|with|install|run|running|check|list|create|read|get|show|find|files?|update|"
+                     r"download|search|open|write|remove|delete|test|build|start|stop|set|fetch|print|view|copy|move|make)\b", re.I)
+
+
+def status_comando(cmd, desc=''):
+    desc = ' '.join(str(desc or '').split())
+    if desc and not _INGLES.search(desc) and len(desc) <= 90:   # a IA já descreveu em português: usa
+        return desc
+    if str(cmd).lstrip().startswith('gota '):
+        sub = str(cmd).split()[1:2]
+        if sub and sub[0] in ('agenda', 'agendas') or sub and sub[0].startswith('evento'):
+            return 'Olhando a agenda'
+        if sub and sub[0] == 'contatos':
+            return 'Olhando os contatos'
+        if sub and sub[0] == 'lembretes':
+            return 'Olhando os lembretes'
+    for parte in re.split(r'&&|\|\||;|\|', str(cmd or '')):
+        toks = [t for t in parte.split() if '=' not in t.split('/')[0]]   # pula VAR=valor
+        while toks and toks[0] in ('sudo', 'env', 'time', 'nohup', 'exec', 'timeout'):
+            toks = toks[1:]
+            while toks and (toks[0].startswith('-') or toks[0][:1].isdigit()):
+                toks = toks[1:]
+        if not toks or toks[0] in ('cd', 'echo', 'export', 'source', '.', 'true', 'set'):
+            continue
+        prog = os.path.basename(toks[0])
+        if prog in ('bash', 'sh', 'zsh') and len(toks) > 2 and toks[1] in ('-c', '-lc'):   # o Codex manda bash -lc "..."
+            return status_comando(' '.join(toks[2:]).strip('\'"'))
+        for progs, txt in _STATUS_PROG:
+            if prog in progs or (prog.startswith('python') and 'python' in progs):
+                return txt
+        break
+    return 'Trabalhando no computador'
+
+
 def descrever(tool, inp):
     inp = inp if isinstance(inp, dict) else {}
     nome = lambda x: os.path.basename(str(x or '').rstrip('/')) or str(x or '')
     if tool == 'Bash':
-        return 'Rodando: ' + (inp.get('description') or inp.get('command') or '')[:90]
+        return status_comando(inp.get('command') or '', inp.get('description') or '')
     if tool == 'Read':
         return 'Lendo ' + nome(inp.get('file_path'))
     if tool in ('Edit', 'MultiEdit', 'NotebookEdit'):
@@ -1310,7 +1357,8 @@ def descrever(tool, inp):
     if tool == 'WebFetch':
         return 'Abrindo ' + (urllib.parse.urlparse(str(inp.get('url') or '')).netloc or 'página')
     if tool in ('Agent', 'Task'):
-        return 'Chamando ajudante: ' + str(inp.get('description') or '')[:80]
+        d = ' '.join(str(inp.get('description') or '').split())[:80]
+        return 'Chamando um ajudante' + (': ' + d if d and not _INGLES.search(d) else '')
     if tool == 'Skill':
         return 'Usando a habilidade ' + str(inp.get('skill') or '')
     if tool.startswith('mcp__'):
@@ -1318,7 +1366,8 @@ def descrever(tool, inp):
         app = pt[1].replace('claude_ai_', '')
         app = app[5:] if app.startswith('gota_') else app   # integração do painel (gota_<id>)
         return 'Usando ' + app.replace('_', ' ') + ' (' + pt[-1].replace('_', ' ') + ')'
-    return 'Usando ' + tool
+    return {'TodoWrite': 'Organizando as etapas', 'ExitPlanMode': 'Montando um plano', 'ToolSearch': 'Procurando ferramentas',
+            'LS': 'Olhando as pastas', 'BashOutput': 'Acompanhando um programa', 'KillShell': 'Parando um programa'}.get(tool, 'Trabalhando')
 
 
 def ultima_fala(caminho):
