@@ -5605,16 +5605,26 @@ def cofre_sincronizar(quieto=False):
         if ap.get('este') or not ap.get('online') or int(ap.get('v') or 1) < 2 or ap.get('trancado') or ap.get('app') == 'web':
             continue
         try:
-            p = REDE.rpc(ap['id'], 'cofre', {'acao': 'pacote'}, timeout=40)
+            p = REDE.rpc(ap['id'], 'cofre', {'acao': 'pacote', 'tem_pin': COFRE.tem_pin()}, timeout=40)
             r1 = COFRE.mesclar(p, eu=eu, de=ap['id']) if p.get('itens') or p.get('apagados') else {'novos': 0, 'mudados': 0, 'saiu': 0}
-            pk = COFRE.pacote(para=ap['id'], eu=eu)
+            # com PIN aqui, os itens só vão para um cofre com PIN (lá vai só o aviso, sem valores, para apagar cópias antigas)
+            sem_pin = COFRE.tem_pin() and not p.get('tem_pin')
+            pk = COFRE.pacote(para=ap['id'], eu=eu, sem_segredos=sem_pin)
+            if sem_pin:
+                _cofre_sem_pin[ap['id']] = ap['nome']
+                if pk['itens']:
+                    erros.append(f'{ap["nome"]}: o cofre de lá não tem PIN, e o daqui tem. Os itens compartilhados com ele só vão '
+                                 'quando ele tiver um PIN (Cofre › Ajustes de lá).')
+            else:
+                _cofre_sem_pin.pop(ap['id'], None)
             marca = hashlib.sha256(json.dumps(pk, sort_keys=True).encode()).hexdigest()
             enviados = 0
             if (pk['itens'] or pk['apagados']) and (not quieto or _ultimo_envio.get(ap['id']) != marca):
                 r2 = REDE.rpc(ap['id'], 'cofre', {'acao': 'mesclar', 'pacote': pk}, timeout=40)
-                COFRE.marcar_enviado(ap['id'], {x['id'] for x in pk['itens']})
+                if not sem_pin:
+                    COFRE.marcar_enviado(ap['id'], {x['id'] for x in pk['itens']})
+                    enviados = len(pk['itens'])
                 _ultimo_envio[ap['id']] = marca
-                enviados = len(pk['itens'])
             if r1['novos'] or r1['mudados'] or r1.get('saiu') or enviados or not quieto:
                 feitos.append(f'{ap["nome"]} (recebi {r1["novos"]} novos e {r1["mudados"]} atualizados'
                               + (f', {r1["saiu"]} deixaram de ser compartilhados' if r1.get('saiu') else '') + f'; mandei {enviados})')
@@ -5625,7 +5635,34 @@ def cofre_sincronizar(quieto=False):
     return {'feitos': feitos, 'erros': erros}
 
 
-_COFRE_SEMPRE_AQUI = ('gerar', 'forca', 'modo', 'modo_receber', 'central_receber', 'pacote', 'mesclar')
+_COFRE_SEMPRE_AQUI = ('gerar', 'forca', 'modo', 'modo_receber', 'modo_confirmar', 'tem_pin', 'visto_longe', 'central_receber', 'pacote', 'mesclar')
+_cofre_sem_pin = {}   # aparelho -> nome: servidores sem PIN que não recebem os itens daqui (este tem PIN)
+
+
+def _cofre_pin_em(sid):
+    """O cofre do servidor sid tem PIN? None = não deu para saber (desligado ou versão antiga: vale como "não")."""
+    if not sid or sid in ('local', cofre_eu()):
+        return COFRE.tem_pin()
+    try:
+        return bool(REDE.rpc(sid, 'cofre', {'acao': 'tem_pin'}, timeout=12).get('tem_pin'))
+    except Exception:
+        return None
+
+
+def _cofre_avisar_origem(r, motivo):
+    """Cópia de um item que veio de um servidor com PIN foi vista aqui: a Atividade de lá também registra (se der)."""
+    de = r.get('pin_de') or ''
+    if not de or de in ('local', cofre_eu()) or REDE is None or not REDE.cfg:
+        return
+    threading.Thread(target=lambda: _rpc_quieto(de, 'cofre', {'acao': 'visto_longe', 'id': r['id'], 'nome': r['nome'], 'motivo': motivo}),
+                     daemon=True).start()
+
+
+def _cofre_protegido_aqui(r):
+    """Sem PIN aqui, a cópia de um item de um cofre com PIN não é mostrada (o PIN de lá vale para ela também)."""
+    if r.get('pin_de') and r['pin_de'] not in ('local', cofre_eu()) and not COFRE.tem_pin():
+        raise RuntimeError('Este item veio de um servidor com PIN no cofre e só pode ser visto num cofre com PIN. '
+                           'Ligue um PIN aqui (Cofre › Ajustes) ou veja no servidor de onde ele veio.')
 
 
 def _extra_cofre(a, m):
@@ -5636,11 +5673,27 @@ def _extra_cofre(a, m):
     acao = str(a.get('acao') or 'estado')
     remoto = bool(m.get('de_aparelho'))
     if acao == 'modo':
-        return cofre_modo_definir(a.get('modo'), a.get('casa'), origem=str(m.get('de_nome') or 'este aparelho'))
+        return cofre_modo_definir(a.get('modo'), a.get('casa'), origem=('remoto:' + str(m.get('de_nome'))[:60]) if remoto else 'este aparelho',
+                                  pin=a.get('pin'), confirmar=bool(a.get('confirmar')))
     if acao == 'modo_receber':
         if not remoto:
             raise RuntimeError('só outro servidor da conta manda isto')
-        return {'mudou': cofre_modo_adotar(a.get('modo'), a.get('casa'), a.get('t'))}
+        r = cofre_modo_adotar(a.get('modo'), a.get('casa'), a.get('t'), de=str(m.get('de_aparelho') or ''), de_nome=str(m.get('de_nome') or ''))
+        return {'mudou': r is True, 'pendente': r == 'pendente'}
+    if acao == 'modo_confirmar':
+        return cofre_modo_confirmar(bool(a.get('aceitar')), a.get('pin'), ('remoto:' + str(m.get('de_nome'))[:60]) if remoto else 'este aparelho')
+    if acao == 'tem_pin':
+        return {'tem_pin': COFRE.tem_pin()}
+    if acao == 'visto_longe':   # uma cópia de item daqui foi vista em outro servidor: registra na Atividade daqui
+        if not remoto:
+            raise RuntimeError('só outro servidor da conta manda isto')
+        if not COFRE.trancado():
+            x = next((i for i in COFRE.listar() if i['id'] == str(a.get('id') or '')), None)
+            if x:
+                quem = str(m.get('de_nome') or 'outro servidor')[:60]
+                COFRE.auditar(acao='revelar', gota='', itens=[x['nome']], origem='remoto:' + quem,
+                              motivo=f'{str(a.get("motivo") or "ver")[:20]} (cópia compartilhada, no {quem})')
+        return {'ok': True}
     casa = cofre_casa_remota()
     if casa and acao not in _COFRE_SEMPRE_AQUI:
         if a.get('_encaminhado'):   # nunca repassa duas vezes (dois servidores achando que o outro é a casa)
@@ -5652,7 +5705,8 @@ def _extra_cofre(a, m):
             except Exception as ex:
                 e = {'existe': False, 'tem_pin': False, 'trancado': False, 'bloqueado': 0, 'tipos': {k: v[0] for k, v in CF.TIPOS.items()},
                      'erro_central': str(ex), 'pedidos': [], 'remoto': True}
-            return dict(e, central=cofre_central_info(), aqui_esperando=_cofre_esperando_mudar())   # 'remoto' de lá: PIN e "ver" só lá
+            return dict(e, central=cofre_central_info(), aqui_esperando=_cofre_esperando_mudar(), aqui_locais=_cofre_locais_aqui(),
+                        modo_pedido=ler_json(CONFIG, {}).get('cofre_modo_pedido'))   # 'remoto' de lá: PIN e "ver" só lá
         return cofre_rpc('cofre', dict(a, _encaminhado=True), espera)
     origem = ('remoto:' + str(m.get('de_nome') or 'outro aparelho')[:60]) if remoto else 'este aparelho'
     cfg = ler_json(CONFIG, {})
@@ -5664,7 +5718,11 @@ def _extra_cofre(a, m):
         if acao == 'central_receber':
             if cofre_modo()[0] != 'central' or cofre_modo()[1] != cofre_eu():
                 raise RuntimeError(f'o {nome_local()} não é o cofre central')
-            r = COFRE.mesclar(a.get('pacote') if isinstance(a.get('pacote'), dict) else {})
+            pk = a.get('pacote') if isinstance(a.get('pacote'), dict) else {}
+            if not COFRE.tem_pin() and any(isinstance(x, dict) and x.get('pin_de') for x in pk.get('itens') or []):
+                raise RuntimeError(f'O cofre central ({nome_local()}) não tem PIN, e o cofre do {origem[7:]} tem. '
+                                   f'Ligue um PIN no cofre do {nome_local()} antes de trazer os itens para cá.')
+            r = COFRE.mesclar(pk)
             COFRE.auditar(acao='importar', gota='', itens=[], motivo=f'cofre central: {r["novos"]} itens vieram de {origem[7:]}', origem=origem)
             return r
         if cfg.get('cofre_receber') is False:
@@ -5672,13 +5730,18 @@ def _extra_cofre(a, m):
         if cofre_modo()[0] == 'central':
             return {'itens': [], 'apagados': {}} if acao == 'pacote' else {'novos': 0, 'mudados': 0, 'saiu': 0}
         if acao == 'pacote':
+            if COFRE.tem_pin() and not a.get('tem_pin'):   # quem pede não tem PIN: só o aviso para apagar cópias antigas
+                _cofre_sem_pin[de] = origem[7:]
+                return dict(COFRE.pacote(para=de, eu=cofre_eu(), sem_segredos=True), tem_pin=True)
+            _cofre_sem_pin.pop(de, None)
             pk = COFRE.pacote(para=de, eu=cofre_eu())
             COFRE.marcar_enviado(de, {x['id'] for x in pk['itens']})
-            return pk
+            return dict(pk, tem_pin=COFRE.tem_pin())
         r = COFRE.mesclar(a.get('pacote') if isinstance(a.get('pacote'), dict) else {}, eu=cofre_eu(), de=de)
-        if r['novos'] or r['mudados'] or r.get('saiu'):
+        if r['novos'] or r['mudados'] or r.get('saiu') or r.get('recusados'):
             COFRE.auditar(acao='sincronizar', gota='', itens=[], motivo=f'recebido de {origem[7:]}: {r["novos"]} novos, {r["mudados"]} atualizados'
-                          + (f', {r["saiu"]} deixaram de ser compartilhados com este aparelho' if r.get('saiu') else ''))
+                          + (f', {r["saiu"]} deixaram de ser compartilhados com este aparelho' if r.get('saiu') else '')
+                          + (f', {r["recusados"]} recusados (vêm de um cofre com PIN e este não tem PIN)' if r.get('recusados') else ''))
         return r
     try:
         if acao == 'estado':
@@ -5688,9 +5751,9 @@ def _extra_cofre(a, m):
                 pass
             return dict(COFRE.estado(), detectar=cfg.get('cofre_detectar') is not False, auto_trancar=int(cfg.get('cofre_auto_trancar') or 0),
                         revelar_remoto=cfg.get('cofre_revelar_remoto') is not False, receber=cfg.get('cofre_receber') is not False,
-                        pedidos=_pedidos(), remoto=remoto, central=cofre_central_info())
+                        pedidos=_pedidos(), remoto=remoto, central=cofre_central_info(), modo_pedido=cfg.get('cofre_modo_pedido'))
         if acao == 'destrancar':
-            COFRE.destrancar(str(a.get('pin') or ''))
+            COFRE.destrancar(str(a.get('pin') or ''), origem=origem)
             COFRE.auditar(acao='destrancar', gota='', itens=[], origem=origem)
             return {'ok': True}
         if acao == 'trancar':
@@ -5701,7 +5764,14 @@ def _extra_cofre(a, m):
                 raise RuntimeError('o PIN do cofre só muda no próprio aparelho')
             COFRE.definir_pin(str(a.get('atual') or ''), str(a.get('novo') or ''))
             COFRE.auditar(acao='pin', gota='', itens=[], motivo='PIN ' + ('definido' if a.get('novo') else 'removido'), origem=origem)
-            return {'ok': True}
+            saiu = 0
+            if not a.get('novo'):   # sem PIN aqui, as cópias de itens de cofres com PIN saem (continuam no servidor de origem)
+                ids = COFRE.protegidos_de_fora(cofre_eu())
+                if ids:
+                    saiu = COFRE.retirar(ids)
+                    COFRE.auditar(acao='mudar', gota='', itens=[], origem=origem,
+                                  motivo=f'{saiu} itens compartilhados por servidores com PIN saíram daqui (este cofre ficou sem PIN)')
+            return {'ok': True, 'saiu': saiu}
         if acao == 'config':
             c2 = ler_json(CONFIG, {})
             if 'detectar' in a:
@@ -5720,19 +5790,30 @@ def _extra_cofre(a, m):
             return {'forca': CF.forca(a.get('senha'))}
         if acao == 'listar':
             return {'itens': COFRE.listar(str(a.get('q') or ''), str(a.get('tipo') or ''), eu=cofre_eu()), 'gotas': cofre_gotas_conta(),
-                    'servidores': cofre_servidores_conta(), 'eu': cofre_eu() or 'local', 'eu_nome': nome_local()}
+                    'servidores': cofre_servidores_conta(), 'eu': cofre_eu() or 'local', 'eu_nome': nome_local(), 'tem_pin': COFRE.tem_pin()}
         if acao == 'item':
             if a.get('revelar'):
                 if remoto and cfg.get('cofre_revelar_remoto') is False:
                     raise RuntimeError(f'ver senhas de outro aparelho está desligado no {nome_local()} (Cofre › Ajustes de lá)')
                 if COFRE.tem_pin():
-                    COFRE.destrancar(str(a.get('pin') or ''))
+                    COFRE.destrancar(str(a.get('pin') or ''), origem=origem)
+                _cofre_protegido_aqui(COFRE.pegar(str(a.get('id') or '')))
                 r = COFRE.pegar(str(a.get('id') or ''), revelar=True)
                 COFRE.auditar(acao='revelar', gota='', itens=[r['nome']], origem=origem, motivo=str(a.get('motivo') or 'ver')[:40])
+                _cofre_avisar_origem(r, str(a.get('motivo') or 'ver')[:20])
                 return r
             return COFRE.pegar(str(a.get('id') or ''))
-        if acao == 'totp':
-            cod, resta = COFRE.totp_de(str(a.get('id') or ''))
+        if acao == 'totp':   # o código 2FA é um segredo como a senha: com PIN, pede o PIN
+            if remoto and cfg.get('cofre_revelar_remoto') is False:
+                raise RuntimeError(f'ver códigos de outro aparelho está desligado no {nome_local()} (Cofre › Ajustes de lá)')
+            if COFRE.tem_pin():
+                COFRE.destrancar(str(a.get('pin') or ''), origem=origem)
+            x = COFRE.pegar(str(a.get('id') or ''))
+            _cofre_protegido_aqui(x)
+            cod, resta = COFRE.totp_de(x['id'])
+            if not a.get('repetir'):
+                COFRE.auditar(acao='revelar', gota='', itens=[x['nome']], origem=origem, motivo='código 2FA')
+                _cofre_avisar_origem(x, 'código 2FA')
             return {'codigo': cod, 'resta': resta}
         if acao == 'salvar':
             item = dict(a.get('item')) if isinstance(a.get('item'), dict) else {}
@@ -5780,11 +5861,14 @@ def _extra_cofre(a, m):
         if acao == 'exportar':   # exportar = revelar tudo: as mesmas travas de "ver senha"
             if remoto and cfg.get('cofre_revelar_remoto') is False:
                 raise RuntimeError(f'exportar de outro aparelho está desligado no {nome_local()} (Cofre › Ajustes de lá)')
+            if len(str(a.get('senha') or '')) < 8:   # antes do PIN: não gasta tentativa à toa
+                raise RuntimeError('Use uma senha de exportação com pelo menos 8 caracteres.')
             if COFRE.tem_pin():
-                COFRE.destrancar(str(a.get('pin') or ''))
-            arq = COFRE.exportar(str(a.get('senha') or ''))
+                COFRE.destrancar(str(a.get('pin') or ''), origem=origem)
+            fora = 0 if COFRE.tem_pin() else len(COFRE.protegidos_de_fora(cofre_eu()))
+            arq = COFRE.exportar(str(a.get('senha') or ''), sem_protegidos=bool(fora))
             COFRE.auditar(acao='exportar', gota='', itens=[], origem=origem)
-            return {'arquivo': arq, 'nome': f'cofre-gota-{time.strftime("%Y%m%d")}.gotacofre'}
+            return {'arquivo': arq, 'nome': f'cofre-gota-{time.strftime("%Y%m%d")}.gotacofre', 'fora': fora}
         if acao == 'pedido':
             return cofre_responder_pedido(str(a.get('id') or ''), None if a.get('recusar') else (a.get('campos') or {}),
                                           bool(a.get('todas')), origem)
@@ -5882,7 +5966,7 @@ def cofre_servidores_conta():
                     continue
                 l.append({'id': a['id'], 'nome': a.get('nome') or 'Servidor', 'online': bool(a.get('online')), 'este': False,
                           'plataforma': (a.get('servidor') or {}).get('plataforma', ''),
-                          'cofre': bool((a.get('servidor') or {}).get('cofre_modo'))})
+                          'cofre': bool((a.get('servidor') or {}).get('cofre_modo')), 'sem_pin': a['id'] in _cofre_sem_pin})
         except Exception as ex:
             log(f'cofre: servidores: {str(ex)[:120]}')
     return l
@@ -5933,36 +6017,69 @@ def _cofre_esperando_mudar():
     try:
         if COFRE is None or COFRE.trancado():
             return 0
-        return len([x for x in COFRE.listar() if x['nome'] not in COFRE.fixos])
+        return len([x for x in COFRE.listar() if x['nome'] not in COFRE.fixos and not x['pendente'] and x['onde'] != 'local'])
     except Exception:
         return 0
 
 
-def cofre_modo_definir(modo, casa, origem=''):
-    """A pessoa escolheu onde fica o cofre (vale para a conta toda: avisa os outros servidores agora e pela presença)."""
+def _cofre_locais_aqui():
+    """Itens "só neste servidor" que ficaram aqui no modo cofre central (nunca saem: voltam a aparecer em "cada um tem o seu")."""
+    try:
+        return 0 if COFRE is None or COFRE.trancado() else COFRE.locais()
+    except Exception:
+        return 0
+
+
+def cofre_modo_definir(modo, casa, origem='', pin=None, confirmar=False):
+    """A pessoa escolheu onde fica o cofre (vale para a conta toda: avisa os outros servidores agora e pela presença).
+    Este servidor com PIN: só muda com o PIN daqui e a confirmação (a tela pergunta quando volta precisa_pin).
+    Cofre central: se algum servidor com PIN vai mandar itens para ele, ele também precisa ter PIN. Os outros servidores com
+    PIN não mudam sozinhos: cada um pede o PIN e a confirmação na tela de lá (cofre_modo_confirmar)."""
     modo = str(modo or 'cada')
     if modo not in ('cada', 'central'):
         raise RuntimeError('modo inválido')
     eu = cofre_eu()
     casa = str(casa or '')
+    servs = cofre_servidores_conta()
     if modo == 'central':
         if not eu:
             raise RuntimeError('o cofre central precisa da Conta Gota (é por ela que os outros servidores pedem)')
         if casa in ('', 'local'):
             casa = eu
-        s = next((x for x in cofre_servidores_conta() if x['id'] == casa), None)
+        s = next((x for x in servs if x['id'] == casa), None)
         if not s:
             raise RuntimeError('escolha um servidor da sua conta para guardar o cofre')
     else:
         casa = ''
+    if COFRE is not None and COFRE.tem_pin():
+        if not confirmar or pin is None:
+            return {'precisa_pin': True, 'texto': (f'O cofre deste servidor tem PIN. Para os itens compartilhados daqui irem para o cofre central '
+                                                   f'no {s["nome"]}, confirme com o PIN. Os itens "só neste servidor" ficam aqui.'
+                                                   if modo == 'central' and casa != eu else 'O cofre deste servidor tem PIN: confirme com o PIN para mudar onde fica o cofre.')}
+        try:
+            COFRE.destrancar(str(pin or ''), origem=origem)
+        except CF.Erro as ex:
+            raise RuntimeError(str(ex))
+    if modo == 'central':
+        casa_pin = _cofre_pin_em(casa)
+        if not casa_pin:
+            com_pin = [x['nome'] for x in servs if x['id'] != casa and x['online'] and _cofre_pin_em(x['id'])]
+            if com_pin:
+                quem = ', '.join(com_pin)
+                raise RuntimeError(f'O cofre {"deste servidor" if com_pin == [nome_local()] else "do " + quem} tem PIN, e o do {s["nome"]} não'
+                                   + (' (ou ele não respondeu)' if casa_pin is None else '') + f'. Ligue um PIN no cofre do {s["nome"]} '
+                                   'antes de fazer dele o cofre central.')
     t = time.time()
     cofre_modo_adotar(modo, casa, t, forcar=True)
     feitos, erros = [], []
     if REDE is not None and REDE.cfg:
         for ap in [x for x in cofre_servidores_conta() if not x['este'] and x['online']]:
             try:
-                REDE.rpc(ap['id'], 'cofre', {'acao': 'modo_receber', 'modo': modo, 'casa': casa, 't': t}, timeout=25)
-                feitos.append(ap['nome'])
+                r = REDE.rpc(ap['id'], 'cofre', {'acao': 'modo_receber', 'modo': modo, 'casa': casa, 't': t}, timeout=25)
+                if isinstance(r, dict) and r.get('pendente'):   # lá tem PIN: a pessoa confirma com o PIN na tela de lá
+                    erros.append(f'{ap["nome"]}: o cofre de lá tem PIN. Confirme a mudança com o PIN em Cofre, no {ap["nome"]}')
+                else:
+                    feitos.append(ap['nome'])
             except Exception as ex:
                 erros.append(f'{ap["nome"]}: {str(ex)[:100]}')
     if COFRE is not None and not COFRE.trancado():
@@ -5971,9 +6088,12 @@ def cofre_modo_definir(modo, casa, origem=''):
     return {'ok': True, 'avisados': feitos, 'erros': erros, 'central': cofre_central_info()}
 
 
-def cofre_modo_adotar(modo, casa, t, forcar=False):
+def cofre_modo_adotar(modo, casa, t, forcar=False, de='', de_nome='', confirmado=False):
     """Guarda o modo se for mais novo que o daqui. Quem deixa de ser a casa (ou passa a usar o cofre central de outro)
-    manda os itens para a casa e apaga a cópia daqui (no laço do cofre, que tenta de novo se a casa estiver desligada)."""
+    manda os itens compartilhados para a casa e apaga a cópia daqui (no laço do cofre, que tenta de novo se a casa estiver
+    desligada). Os itens "só neste servidor" nunca saem.
+    Com PIN aqui, passar a usar o cofre central de OUTRO servidor não acontece sozinho: fica como pedido (devolve 'pendente')
+    até a pessoa confirmar com o PIN daqui (cofre_modo_confirmar)."""
     if modo not in ('cada', 'central'):
         return False
     try:
@@ -5984,7 +6104,22 @@ def cofre_modo_adotar(modo, casa, t, forcar=False):
         c = ler_json(CONFIG, {})
         if not forcar and t <= float(c.get('cofre_modo_t') or 0):
             return False
+        sai_daqui = modo == 'central' and casa and str(casa) != cofre_eu()
+        if sai_daqui and not forcar and not confirmado and COFRE is not None and COFRE.tem_pin():
+            if t <= float(c.get('cofre_modo_recusado_t') or 0):
+                return False
+            novo_pedido = (c.get('cofre_modo_pedido') or {}).get('t') != t
+            if novo_pedido:
+                ap = _aparelho(str(casa)) or {}
+                c['cofre_modo_pedido'] = {'modo': modo, 'casa': str(casa)[:80], 't': t, 'de': str(de)[:80], 'de_nome': str(de_nome or ap.get('nome') or '')[:60],
+                                          'casa_nome': str(ap.get('nome') or de_nome or 'outro servidor')[:60]}
+                gravar_json(CONFIG, c)
+                log(f'cofre: pedido para usar o cofre central de {str(casa)[:12]}: espera o PIN daqui')
+                publicar('cofre_modo', central=cofre_central_info(), pedido=True)
+            return 'pendente'
         c.update(cofre_modo=modo, cofre_casa=str(casa or '')[:80] if modo == 'central' else '', cofre_modo_t=t)
+        if float((c.get('cofre_modo_pedido') or {}).get('t') or 0) <= t:
+            c.pop('cofre_modo_pedido', None)
         gravar_json(CONFIG, c)
     log(f'cofre: modo {modo}' + (f' (casa {str(casa)[:12]})' if modo == 'central' else ''))
     _ultimo_envio.clear()
@@ -5995,9 +6130,41 @@ def cofre_modo_adotar(modo, casa, t, forcar=False):
     return True
 
 
+def cofre_modo_confirmar(aceitar, pin, origem=''):
+    """A pessoa respondeu, NESTE servidor (que tem PIN), ao pedido de usar o cofre central de outro servidor."""
+    c = ler_json(CONFIG, {})
+    p = c.get('cofre_modo_pedido')
+    if not isinstance(p, dict):
+        raise RuntimeError('Nenhuma mudança esperando confirmação.')
+    if not aceitar:
+        c['cofre_modo_recusado_t'] = float(p.get('t') or 0)
+        c.pop('cofre_modo_pedido', None)
+        gravar_json(CONFIG, c)
+        if not COFRE.trancado():
+            COFRE.auditar(acao='modo', gota='', itens=[], origem=origem, motivo=f'recusou levar o cofre para o {p.get("casa_nome") or "outro servidor"}')
+        return {'ok': True, 'mudou': False}
+    try:
+        COFRE.destrancar(str(pin or ''), origem=origem)
+    except CF.Erro as ex:
+        raise RuntimeError(str(ex))
+    casa_pin = _cofre_pin_em(p.get('casa'))
+    if not casa_pin:
+        raise RuntimeError(f'O cofre do {p.get("casa_nome") or "servidor central"} ' + ('não respondeu agora' if casa_pin is None else 'não tem PIN')
+                           + '. O cofre daqui tem PIN e só vai para um cofre com PIN: ligue um PIN lá e confirme de novo.')
+    r = cofre_modo_adotar(p.get('modo'), p.get('casa'), p.get('t'), confirmado=True)
+    c = ler_json(CONFIG, {})
+    if c.get('cofre_modo_pedido', {}).get('t') == p.get('t'):
+        c.pop('cofre_modo_pedido', None)
+        gravar_json(CONFIG, c)
+    COFRE.auditar(acao='modo', gota='', itens=[], origem=origem, motivo=f'confirmou com o PIN: cofre central no {p.get("casa_nome") or "?"}'
+                  + (f' ({COFRE.locais()} itens "só neste servidor" ficam aqui)' if COFRE.locais() else ''))
+    return {'ok': True, 'mudou': r is True, 'central': cofre_central_info()}
+
+
 def cofre_mudar_para_central():
-    """Este servidor usa o cofre central de outro: manda os itens daqui para lá e apaga daqui (os fixos, como o token do
-    Telegram, ficam). Devolve quantos foram."""
+    """Este servidor usa o cofre central de outro: manda os itens compartilhados daqui para lá e apaga daqui. Os itens
+    "só neste servidor" e os fixos (como o token do Telegram) ficam. Com PIN aqui, só manda se o central tiver PIN.
+    Devolve quantos foram."""
     casa = cofre_casa_remota()
     if not casa or COFRE is None:
         return 0
@@ -6008,7 +6175,12 @@ def cofre_mudar_para_central():
         return 0
     pk = COFRE.pacote(None, cofre_eu())
     if not pk['itens']:
-        n = COFRE.retirar()   # só sobraram pendentes do chat
+        pend = {x['id'] for x in COFRE.listar() if x['pendente']}
+        if pend:
+            COFRE.retirar(pend)   # sugestões velhas do chat (as novas já vão direto para o cofre central)
+        return 0
+    if COFRE.tem_pin() and not _cofre_pin_em(casa):
+        log('cofre: o cofre central não tem PIN (ou não respondeu): os itens daqui, que tem PIN, não vão para lá')
         return 0
     r = cofre_rpc('cofre', {'acao': 'central_receber', 'pacote': pk}, 60)
     n = COFRE.retirar({x['id'] for x in pk['itens']})

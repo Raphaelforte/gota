@@ -45,7 +45,7 @@ NOME_RE = re.compile(r'[a-z0-9][a-z0-9_-]{0,47}')
 ONDE = ('local', 'todos', 'escolhidos')
 USO = ('todas', 'escolhidas', 'nenhuma')
 CAMPOS_VIAJAM = ('id', 'nome', 'tipo', 'titulo', 'campos', 'gotas', 'aprovar', 'tags', 'criado', 'mudado', 'usado', 'usos', 'origem',
-                 'onde', 'servidores', 'so_eu')
+                 'onde', 'servidores', 'so_eu', 'pin_de')
 MARCADOR = re.compile(r'\{\{\s*cofre:([A-Za-z0-9_-]{1,48})(?:\.([a-z_]{1,20}))?\s*\}\}')
 
 # tipo -> (nome, [(campo, rótulo, segredo)], campo principal)
@@ -248,8 +248,12 @@ PADROES = [
     ('jwt', 'token', r'\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}'),
     ('chave-ssh', 'ssh', r'-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]+?-----END [A-Z ]*PRIVATE KEY-----'),
 ]
+# "a senha do meu banco é X", "minha senha do gmail: X", "senha do wifi da casa é X", "senha do banco Xk9#pL2$" (sem "é" só
+# quando o valor tem cara de senha: número e símbolo). Grupos: 1 rótulo, 3 de quê (até 3 palavras), 4 valor.
 _ROTULO = re.compile(r'(?i)\b(senha|password|passwd|pin|token|api[ _-]?key|chave(?: de api| da api| secreta)?|secret|segredo)'
-                     r'((?:\s+(?:do|da|de|no|na)\s+[\w.@-]{2,30})?)\s*(?:é|eh|e|:|=)\s*["\'“]?([^\s"\'”]{6,200})')
+                     r'((?:\s+(?:do|da|de|dos|das|no|na|pro|pra|para(?:\s+[oa])?)(?:\s+(?:meu|minha|meus|minhas|seu|sua|nosso|nossa|o|a))?'
+                     r'((?:\s+[\w.@-]{2,30}){1,3}?))?)'
+                     r'(?:\s+(?:é|eh|e)\s+|\s*[:=]\s*|\s+(?=\S*\d)(?=\S*[^\w\s]))["\'“]?([^\s"\'”]{6,200})')
 _CARTAO = re.compile(r'(?<![\d-])(?:[3-6]\d{3})(?:[ -]?\d{4}){2}[ -]?\d{1,7}(?![\d-])')
 
 
@@ -266,16 +270,16 @@ def detectar(texto):
         for m in re.finditer(p, t):
             add(m.start(), m.end(), m.group(0), tipo, nome)
     for m in _ROTULO.finditer(t):
-        v = m.group(3).rstrip('.,;:!?)')
+        v = m.group(4).rstrip('.,;:?)')   # '!' fica: é comum no fim de senha
         if len(v) < 6 or v.startswith(('{{', 'http://', 'https://')) or v.lower() in ('fraca', 'forte', 'errada', 'correta', 'segura'):
             continue
         if not (re.search(r'[\d\W_]', v) or len(v) >= 12):   # "a senha é ótima" não é senha
             continue
         rot = normalizar(m.group(1))
         tipo = 'login' if rot in ('senha', 'password', 'passwd', 'pin') else 'api' if 'api' in rot or 'chave' in rot else 'token'
-        onde = nome_de(m.group(2).split()[-1]) if m.group(2).strip() else ''
+        onde = nome_de(m.group(3).split()[0]) if (m.group(3) or '').strip() else ''
         base = {'login': 'senha', 'api': 'chave', 'token': 'token'}[tipo]
-        ini = m.start(3)
+        ini = m.start(4)
         add(ini, ini + len(v), v, tipo, f'{base}-{onde}' if onde else base)
     for m in _CARTAO.finditer(t):
         if luhn(m.group(0)):
@@ -451,7 +455,9 @@ class Cofre:
             self._carregar(chaves_de(k))
             return True
 
-    def destrancar(self, pin):
+    def destrancar(self, pin, origem=''):
+        """Confere o PIN e abre. PIN errado entra na Atividade: na hora, se o cofre já está aberto (ver, copiar, exportar);
+        senão fica anotado em meta.json (só a hora e de onde, nada secreto) e entra na Atividade quando o PIN certo abrir."""
         with self._trava:
             self._garantir()
             m = self._meta()
@@ -467,12 +473,19 @@ class Cofre:
                 m['falhas'] = int(m.get('falhas') or 0) + 1
                 if m['falhas'] >= TENTATIVAS_LIVRES:
                     m['bloqueado_ate'] = time.time() + min(30 * 2 ** (m['falhas'] - TENTATIVAS_LIVRES), 3600)
+                if self._chaves is None:
+                    m['erros_pin'] = (list(m.get('erros_pin') or []) + [[round(time.time(), 3), str(origem or '')[:80]]])[-50:]
                 self._gravar_meta(m)
                 self.log(f'cofre: PIN errado ({m["falhas"]}ª vez)')
-                raise Erro('PIN errado')
+                if self._chaves is not None:
+                    self.auditar(acao='pin_errado', gota='', itens=[], origem=origem, motivo=f'{m["falhas"]}ª tentativa errada seguida')
+                raise Erro('PIN errado.')
+            erros = m.pop('erros_pin', None) or []
             m['falhas'], m['bloqueado_ate'] = 0, 0
             self._gravar_meta(m)
             self._carregar(chaves_de(k))
+            for t, de in erros:
+                self.auditar(acao='pin_errado', gota='', itens=[], origem=de, motivo='com o cofre trancado', t=t)
             return True
 
     def trancar(self):
@@ -581,7 +594,7 @@ class Cofre:
                 'aprovar': bool(x.get('aprovar')), 'tags': x.get('tags') or [], 'criado': x.get('criado'), 'mudado': x.get('mudado'),
                 'usado': x.get('usado'), 'usos': x.get('usos') or 0, 'forca': forca(c.get('senha')) if x['tipo'] == 'login' and c.get('senha') else None,
                 'pendente': bool(x.get('pendente')), 'origem': x.get('origem') or '', 'onde': x.get('onde') or 'local',
-                'servidores': x.get('servidores') or [], 'uso': uso_de(x), 'ja_em': x.get('ja_em') or []}
+                'servidores': x.get('servidores') or [], 'uso': uso_de(x), 'ja_em': x.get('ja_em') or [], 'pin_de': x.get('pin_de') or ''}
 
     def listar(self, q='', tipo='', eu=''):
         d = self._exigir()
@@ -782,7 +795,7 @@ class Cofre:
         with self._trava:
             if self._chaves is None:
                 return
-            e = dict(e, t=round(time.time(), 3))
+            e = dict(e, t=round(float(e.get('t') or time.time()), 3))
             cam = self._cam('auditoria.dat')
             with open(cam, 'a') as f:
                 f.write(cifrar(self._chaves, e, b'auditoria') + '\n')
@@ -830,14 +843,16 @@ class Cofre:
                     rep += 1
             return {'formato': fmt, 'importados': ok, 'pulados': rep}
 
-    def exportar(self, senha):
-        """Arquivo cifrado com uma senha escolhida na hora (abre em outra Gota com importar_exportacao)."""
+    def exportar(self, senha, sem_protegidos=False):
+        """Arquivo cifrado com uma senha escolhida na hora (abre em outra Gota com importar_exportacao).
+        sem_protegidos: deixa de fora as cópias que vieram de um servidor com PIN."""
         if len(str(senha or '')) < 8:
-            raise Erro('use uma senha de exportação com pelo menos 8 caracteres')
+            raise Erro('Use uma senha de exportação com pelo menos 8 caracteres.')
         d = self._exigir()
         sal = secrets.token_bytes(16)
         k = hashlib.pbkdf2_hmac('sha256', str(senha).encode(), sal, ITERACOES_EXPORT)
-        corpo = {'itens': [{k2: v for k2, v in x.items() if k2 not in ('pendente', 'expira', 'ja_em')} for x in d['itens'] if not x.get('pendente')]}
+        corpo = {'itens': [{k2: v for k2, v in x.items() if k2 not in ('pendente', 'expira', 'ja_em')} for x in d['itens']
+                           if not x.get('pendente') and not (sem_protegidos and x.get('pin_de'))]}
         return json.dumps({'formato': 'gota-cofre', 'versao': 1, 'sal': _b64(sal), 'it': ITERACOES_EXPORT,
                            'itens': len(corpo['itens']), 'blob': cifrar(chaves_de(k), corpo, b'exportacao')})
 
@@ -854,20 +869,42 @@ class Cofre:
             raise Erro('senha de exportação errada')
         return self.mesclar(corpo)
 
-    def pacote(self, para=None, eu=''):
-        """Itens (com segredos) para outro aparelho da conta, pelo canal trancado da rede. para=None: tudo (mudança para
-        o cofre central). Com para: só o que deve ficar lá, mais o que já estava lá e saiu do destino (lá ele é apagado)."""
+    def pacote(self, para=None, eu='', sem_segredos=False):
+        """Itens (com segredos) para outro aparelho da conta, pelo canal trancado da rede. para=None: mudança para o cofre
+        central (tudo, MENOS os itens "só neste servidor", que nunca saem daqui). Com para: só o que deve ficar lá, mais o que
+        já estava lá e saiu do destino (lá ele é apagado).
+        Com PIN aqui, cada item leva pin_de (este servidor): lá ele só fica num cofre com PIN.
+        sem_segredos (destino sem PIN): vai só um aviso sem valores para lá apagar as cópias que já tinha."""
         d = self._exigir()
+        pin = self.tem_pin()
         l = []
         for x in d['itens']:
             if x.get('pendente') or x.get('nome') in self.fixos:
                 continue
+            if para is None and (x.get('onde') or 'local') == 'local':
+                continue
             if para is not None and not (destino(x, para) or para in (x.get('ja_em') or [])):
+                continue
+            if sem_segredos:
+                l.append({'id': x['id'], 'nome': x['nome'], 'tipo': x['tipo'], 'titulo': x.get('titulo') or x['nome'], 'campos': {},
+                          'onde': 'local', 'servidores': [], 'mudado': round(float(x.get('mudado') or 0) + 0.001, 3)})
                 continue
             y = {k: x[k] for k in CAMPOS_VIAJAM if k in x}
             y['gotas'] = qualificar(y.get('gotas'), eu)
+            if pin and not y.get('pin_de'):
+                y['pin_de'] = eu or 'local'
             l.append(y)
         return {'itens': l, 'apagados': d['apagados'] if para is not None else {}}
+
+    def locais(self):
+        """Quantos itens "só neste servidor" ficam aqui (não vão para o cofre central)."""
+        d = self._exigir()
+        return len([x for x in d['itens'] if not x.get('pendente') and x.get('nome') not in self.fixos and (x.get('onde') or 'local') == 'local'])
+
+    def protegidos_de_fora(self, eu=''):
+        """Ids das cópias que vieram de um servidor com PIN (saem daqui quando este cofre fica sem PIN)."""
+        d = self._exigir()
+        return {x['id'] for x in d['itens'] if x.get('pin_de') and x.get('pin_de') != (eu or 'local')}
 
     def tem_compartilhados(self):
         d = self._exigir()
@@ -919,8 +956,9 @@ class Cofre:
         de: quem mandou (passa a constar em ja_em: as mudanças daqui voltam para lá)."""
         with self._trava:
             d = self._exigir()
-            novos = mudados = 0
+            novos = mudados = recusados = 0
             vindos = set()
+            sem_pin = de is not None and not self.tem_pin()
             apag = p.get('apagados') if isinstance(p.get('apagados'), dict) else {}
             por_id = {x['id']: x for x in d['itens']}
             for iid, t in apag.items():
@@ -933,6 +971,9 @@ class Cofre:
                 if not isinstance(x, dict) or x.get('tipo') not in TIPOS or not isinstance(x.get('id'), str) or not NOME_RE.fullmatch(str(x.get('nome') or '')):
                     continue
                 if float(d['apagados'].get(x['id']) or 0) >= float(x.get('mudado') or 0):
+                    continue
+                if sem_pin and x.get('pin_de') and x.get('campos'):   # veio de um cofre com PIN: só fica num cofre com PIN
+                    recusados += 1
                     continue
                 atual = next((y for y in d['itens'] if y['id'] == x['id']), None)
                 limpo = {k: x[k] for k in CAMPOS_VIAJAM if k in x}
@@ -964,7 +1005,7 @@ class Cofre:
                     elif de:
                         x['ja_em'] = sorted(set(x.get('ja_em') or []) | {de})
             self._salvar()
-            return {'novos': novos, 'mudados': mudados, 'saiu': saiu}
+            return {'novos': novos, 'mudados': mudados, 'saiu': saiu, 'recusados': recusados}
 
     def estado(self):
         m = self._meta()
@@ -1080,6 +1121,22 @@ def _testes():
             l = detectar(t)
             self.assertEqual([x['nome'] for x in l], ['anthropic', 'senha-gmail'])
             self.assertEqual(l[1]['valor'], 'Gato#2024')
+            # QA #3: frases comuns (possessivo, até 3 palavras, sem "é" quando o valor tem cara de senha)
+            for frase, nome, valor in (('a senha do meu banco é Xk9#pL2$qR7!wZ', 'senha-banco', 'Xk9#pL2$qR7!wZ'),
+                                       ('minha senha do gmail: Abc!12345', 'senha-gmail', 'Abc!12345'),
+                                       ('Minha senha do Gmail é gato2024', 'senha-gmail', 'gato2024'),
+                                       ('a senha do wifi da casa é casa2024!', 'senha-wifi', 'casa2024!'),
+                                       ('a senha da minha conta do nubank é Nu#2024pass', 'senha-conta', 'Nu#2024pass'),
+                                       ('senha do banco Xk9#pL2$qR7', 'senha-banco', 'Xk9#pL2$qR7'),
+                                       ('minha senha é segredo123.', 'senha', 'segredo123'),
+                                       ('o token da api: abcdef123456', 'token-api', 'abcdef123456')):
+                l = detectar(frase)
+                self.assertEqual([(x['nome'], x['valor']) for x in l], [(nome, valor)], frase)
+                self.assertEqual(frase[l[0]['inicio']:l[0]['fim']], valor)
+            for frase in ('qual é a senha do wifi?', 'a senha do wifi é fraca', 'minha senha do banco é muito difícil de lembrar',
+                          'a senha é diferente', 'o pin do cartão é 1234', 'esqueci a senha do banco de novo', 'a senha do wifi mudou ontem',
+                          'troque a senha do gmail amanhã', 'senha do e-mail da empresa?'):
+                self.assertEqual(detectar(frase), [], frase)
             self.assertEqual(detectar('cartão 4111 1111 1111 1111')[0]['tipo'], 'cartao')
             self.assertEqual(detectar('número 4111 1111 1111 1112'), [])
             self.assertEqual(detectar('use {{cofre:openai}} no comando'), [])
@@ -1203,7 +1260,7 @@ def _testes():
             self.assertEqual(A.pegar(esc['id'])['ja_em'], [])
             self.assertEqual(A.pacote('B', 'A')['itens'][0]['titulo'], 'Todos')
             # uma cópia velha (ainda "todos") chegando de outro lado não apaga o item que ficou só aqui
-            velho = next(x for x in A.pacote(None, 'A')['itens'] if x['id'] == esc['id'])
+            velho = {k: v for k, v in A._achar(esc['id']).items() if k in CAMPOS_VIAJAM}
             C = Cofre(tempfile.mkdtemp()); C.abrir()
             C.mesclar({'itens': [dict(velho, onde='todos', servidores=[], mudado=1.0)], 'apagados': {}})
             A.mesclar(C.pacote('A', 'C'), eu='A', de='C')
@@ -1221,16 +1278,62 @@ def _testes():
             casa = Cofre(tempfile.mkdtemp()); casa.abrir()
             self.c.fixos = {'telegram-bot'}
             self.c.salvar({'tipo': 'token', 'titulo': 'Bot', 'nome': 'telegram-bot', 'gotas': [], 'campos': {'token': 'tg-token-1'}})
-            self.c.salvar({'tipo': 'login', 'titulo': 'Banco', 'gotas': ['g'], 'campos': {'senha': 'banco-123'}})
+            self.c.salvar({'tipo': 'login', 'titulo': 'Banco', 'gotas': ['g'], 'onde': 'todos', 'campos': {'senha': 'banco-123'}})
+            self.c.salvar({'tipo': 'cartao', 'titulo': 'Visa', 'campos': {'numero': '4111 1111 1111 1111', 'cvv': '123'}})   # só aqui
             self.c.salvar({'tipo': 'api', 'titulo': 'tmp', 'pendente': True, 'campos': {'chave': 'zzzzzzzz'}})
             p = self.c.pacote(None, 'B')
-            self.assertEqual([x['titulo'] for x in p['itens']], ['Banco'])        # nem o fixo nem o pendente
+            self.assertEqual([x['titulo'] for x in p['itens']], ['Banco'])        # nem o fixo, nem o pendente, nem o "só aqui"
+            self.assertEqual(self.c.locais(), 1)
             self.assertEqual(casa.mesclar(p)['novos'], 1)
-            self.assertEqual(self.c.retirar(), 2)
-            self.assertEqual([x['nome'] for x in self.c.listar()], ['telegram-bot'])
+            self.assertEqual(self.c.retirar({x['id'] for x in p['itens']}), 1)
+            self.assertEqual(sorted(x['nome'] for x in self.c.listar()), ['telegram-bot', 'tmp', 'visa'])
             self.assertEqual(Cofre.permissao(casa.pegar('banco'), 'B/g', 'CASA'), 'sim')
             for n in os.listdir(self.c.dir):
                 self.assertNotIn(b'banco-123', open(os.path.join(self.c.dir, n), 'rb').read())
+            for n in os.listdir(casa.dir):
+                self.assertNotIn(b'4111', open(os.path.join(casa.dir, n), 'rb').read())
+
+        def test_com_pin_nao_vai_para_cofre_sem_pin(self):   # QA #1 e #2
+            A, B, C = self.c, Cofre(tempfile.mkdtemp()), Cofre(tempfile.mkdtemp())
+            B.abrir(); C.abrir()
+            A.salvar({'tipo': 'login', 'titulo': 'Gmail', 'onde': 'todos', 'campos': {'senha': 'gmail-123', 'totp': 'JBSWY3DPEHPK3PXP'}})
+            A.salvar({'tipo': 'cartao', 'titulo': 'Visa', 'campos': {'numero': '4111111111111111', 'cvv': '123'}})
+            A.definir_pin('', '9876')
+            p = A.pacote(None, 'A')
+            self.assertEqual([(x['titulo'], x['pin_de']) for x in p['itens']], [('Gmail', 'A')])   # o local não sai; leva a regra do PIN
+            r = B.mesclar(A.pacote('B', 'A'), eu='B', de='A')                    # B sem PIN recusa a cópia protegida
+            self.assertEqual((r['novos'], r['recusados'], B.listar()), (0, 1, []))
+            C.definir_pin('', '5555')
+            self.assertEqual(C.mesclar(A.pacote('C', 'A'), eu='C', de='A')['novos'], 1)   # C com PIN aceita
+            g = C.listar()[0]
+            self.assertEqual(g['pin_de'], 'A')
+            self.assertEqual(C.protegidos_de_fora('C'), {g['id']})
+            D = Cofre(tempfile.mkdtemp()); D.abrir()                               # exportar sem PIN aqui não leva a cópia protegida
+            self.assertEqual(D.importar_exportacao(C.exportar('exp-senha-1', sem_protegidos=True), 'exp-senha-1')['novos'], 0)
+            self.assertEqual(D.importar_exportacao(C.exportar('exp-senha-1'), 'exp-senha-1')['novos'], 1)
+            # cópia antiga (de antes da regra) num servidor sem PIN: o aviso sem valores apaga a cópia de lá
+            B.mesclar({'itens': [dict(A.pacote('B', 'A')['itens'][0], pin_de='')], 'apagados': {}})
+            self.assertEqual(len(B.listar()), 1)
+            aviso = A.pacote('B', 'A', sem_segredos=True)
+            self.assertNotIn('gmail-123', json.dumps(aviso))
+            self.assertEqual(B.mesclar(aviso, eu='B', de='A')['saiu'], 1)
+            self.assertEqual(B.listar(), [])
+            self.assertNotIn(aviso['itens'][0]['id'], B._dados['apagados'])        # sem lápide: no A o item continua
+            self.assertEqual(A.valor('gmail', 'senha'), 'gmail-123')
+
+        def test_pin_errado_na_atividade(self):   # QA #6
+            self.c.definir_pin('', '2468')
+            with self.assertRaises(Erro):
+                self.c.destrancar('0000', origem='este aparelho')                 # aberto: entra na hora
+            self.assertEqual(self.c.auditoria()[0]['acao'], 'pin_errado')
+            c2 = Cofre(self.d)
+            self.assertFalse(c2.abrir())
+            with self.assertRaises(Erro):
+                c2.destrancar('1111', origem='remoto:VPS')                       # trancado: anota e entra depois
+            c2.destrancar('2468')
+            l = [e for e in c2.auditoria() if e['acao'] == 'pin_errado']
+            self.assertEqual([e['origem'] for e in l], ['remoto:VPS', 'este aparelho'])
+            self.assertNotIn('erros_pin', c2._meta())
 
     s = unittest.defaultTestLoader.loadTestsFromTestCase(T)
     return unittest.TextTestRunner(verbosity=1).run(s).wasSuccessful()
