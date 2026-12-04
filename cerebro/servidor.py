@@ -835,7 +835,7 @@ def manter_logins(avisar=True):
         gravar_json(AGENDA, cfg)
         if novos:
             try:
-                publicar_mensagem(gota_terminal(), '🔑 ' + '\n\n'.join(a['texto'] for a in novos), titulo='Renovar login')
+                publicar_mensagem(gota_terminal(), '\n\n'.join(a['texto'] for a in novos), titulo='Renovar login')
             except Exception as ex:
                 log(f'aviso de login: {ex}')
     return avisos
@@ -1913,7 +1913,7 @@ def rodar_tarefa(l):
     try:
         g = gota(gid)
         if not gota_pronta(g):
-            publicar_mensagem(gid, f'⏰ {l["texto"]}\n\n(Não consegui fazer a rotina: conecte uma conta de IA.)', 'Rotina')
+            publicar_mensagem(gid, f'{l["texto"]}\n\n(Não consegui fazer a rotina: conecte uma conta de IA.)', 'Rotina')
             return
         g = efetivo(g)
         publicar('trabalho', gota=gid, origem='rotina', texto='Fazendo a rotina: ' + l['texto'][:60])
@@ -1923,13 +1923,13 @@ def rodar_tarefa(l):
         with trava(g['id']):
             resp = (responder_claude(g, pedido) if g['provedor'] == 'claude'
                     else responder_codex(g, pedido) if g['provedor'] == 'codex' else responder_api(g, pedido))
-        publicar_mensagem(gid, f'⏰ {l["texto"]}\n\n{resp}', 'Rotina')
+        publicar_mensagem(gid, f'{l["texto"]}\n\n{resp}', 'Rotina')
     except Parado:
         log(f'rotina parada: {gid}')
-        publicar_mensagem(gid, f'⏰ {l["texto"]}\n\n(Rotina interrompida.)', 'Rotina')
+        publicar_mensagem(gid, f'{l["texto"]}\n\n(Rotina interrompida.)', 'Rotina')
     except Exception as ex:
         log(f'rotina erro: {ex}')
-        publicar_mensagem(gid, f'⏰ {l["texto"]}\n\n(A rotina falhou: {erro_amigavel(str(ex))})', 'Rotina')
+        publicar_mensagem(gid, f'{l["texto"]}\n\n(A rotina falhou: {erro_amigavel(str(ex))})', 'Rotina')
     finally:
         publicar('pronto', gota=gid, origem='rotina', texto='')
 
@@ -1957,7 +1957,7 @@ def verificar_lembretes():
         if l.get('tarefa'):
             threading.Thread(target=rodar_tarefa, args=(l,), daemon=True).start()
         else:
-            publicar_mensagem(l.get('gota') or 'gota', '⏰ ' + l['texto'], 'Lembrete')
+            publicar_mensagem(l.get('gota') or 'gota', l['texto'], 'Lembrete')
 
 
 GOTA_CLI = r'''#!/usr/bin/env python3
@@ -2379,7 +2379,7 @@ def executar_pedido_rede(m):
     log(f'rede: pedido de {de_ap}/{de_g} para {gid}')
     if not gota_pronta(g0):
         resp = f'A gota {g0["nome"]} do aparelho de lá não tem uma conta de IA conectada, então não conseguiu responder.'
-        publicar_mensagem(gid, f'📨 Pedido da gota {de_g} do aparelho {de_ap}:\n{texto}\n\n(Não respondi: conecte uma conta de IA.)', 'Rede de gotas')
+        publicar_mensagem(gid, f'Pedido da gota {de_g} do aparelho {de_ap}:\n{texto}\n\n(Não respondi: conecte uma conta de IA.)', 'Rede de gotas')
         return resp
     g = efetivo(g0)
     publicar('trabalho', gota=gid, origem='rede', texto=f'Pedido do aparelho {de_ap}…')
@@ -2399,7 +2399,7 @@ def executar_pedido_rede(m):
         resp = f'(Não consegui fazer o pedido: {erro_amigavel(str(ex))})'
     finally:
         publicar('pronto', gota=gid, origem='rede', texto='')
-    publicar_mensagem(gid, f'📨 Pedido da gota {de_g} do aparelho {de_ap}:\n{texto}\n\nRespondi:\n{resp}', 'Rede de gotas')
+    publicar_mensagem(gid, f'Pedido da gota {de_g} do aparelho {de_ap}:\n{texto}\n\nRespondi:\n{resp}', 'Rede de gotas')
     return resp
 
 
@@ -2408,14 +2408,14 @@ def resposta_rede_chegou(m, info):
     gid = info.get('de_gota') or ''
     rem = next((x for x in remotas() if x['id'] == gid), None)
     if rem:   # conversa direta com uma gota puxada de outro aparelho: a resposta entra no chat dela
-        icone = '⚠️ ' if m.get('tipo') == 'erro' else ''
+        icone = 'Erro: ' if m.get('tipo') == 'erro' else ''
         publicar_mensagem(gid, icone + str(m.get('texto') or ''), 'Resposta que chegou depois')
         return
     gid = gid if any(x['id'] == gid for x in gotas()) else gota_principal()['id']
     quem = f'{info.get("para_gota") or "a gota"} no {m.get("de_nome") or info.get("para_nome") or "outro aparelho"}'
     pedido = str(info.get('texto') or '')[:300]
-    icone = '⚠️' if m.get('tipo') == 'erro' else '📨'
-    publicar_mensagem(gid, f'{icone} Resposta de {quem}\n(você pediu: {pedido})\n\n{m.get("texto") or ""}', 'Rede de gotas')
+    icone = 'Erro na resposta' if m.get('tipo') == 'erro' else 'Resposta'
+    publicar_mensagem(gid, f'{icone} de {quem}\n(você pediu: {pedido})\n\n{m.get("texto") or ""}', 'Rede de gotas')
 
 
 REDE = R.Rede(PASTA, executar=executar_pedido_rede, ao_responder=resposta_rede_chegou, gotas=gotas_rede,
@@ -2540,9 +2540,9 @@ def remota_chat(d):
     resp = REDE.esperar_resposta(mid, 240)
     publicar('pronto', gota=r['id'], origem='rede', texto='')
     if resp is None:
-        return {'resposta': f'⏳ O {r["aparelho_nome"]} ainda não respondeu. A mensagem fica na fila (até 7 dias) e a resposta '
+        return {'resposta': f'O {r["aparelho_nome"]} ainda não respondeu. A mensagem fica na fila (até 7 dias) e a resposta '
                             'aparece aqui quando chegar.', 'pendente': True}
-    return {'resposta': ('⚠️ ' if resp.get('tipo') == 'erro' else '') + (resp.get('texto') or '(sem resposta)')}
+    return {'resposta': ('Erro: ' if resp.get('tipo') == 'erro' else '') + (resp.get('texto') or '(sem resposta)')}
 
 
 # ----- Conta Gota no computador (no celular quem entra é o app; aqui é o próprio cérebro) -----
@@ -2910,7 +2910,7 @@ def conversar(d, origem='app'):
                 if not g2:
                     raise
                 log(f'reserva {g["id"]}: {g["provedor"]} no limite; usando {g2["provedor"]} {g2.get("conta") or "principal"}')
-                aviso_reserva = f'🔁 O limite do plano {nome_conta(g)} acabou por agora; respondi usando {nome_conta(g2)}.\n\n'
+                aviso_reserva = f'O limite do plano {nome_conta(g)} acabou por agora; respondi usando {nome_conta(g2)}.\n\n'
                 publicar('trabalho', gota=gid0, origem='gota', texto=f'Plano no limite: usando {nome_conta(g2)}…')
                 resp = responder_com(g2, texto, anexos)
         except Parado:
@@ -4086,7 +4086,7 @@ def _extra_rotina_para_fluxo(a, m):
     else:
         dias = {'diario': list(range(7)), 'dias_uteis': [0, 1, 2, 3, 4], 'semanal': [lt.tm_wday]}.get(l.get('repetir'), list(range(7)))
         gat = {'tipo': 'horario', 'hora': time.strftime('%H:%M', lt), 'dias': dias}
-    r = _extra_fluxo_salvar({'fluxo': {'nome': l['texto'][:60], 'icone': '⏰', 'gota': l.get('gota') or 'gota',
+    r = _extra_fluxo_salvar({'fluxo': {'nome': l['texto'][:60], 'icone': 'ic:relogio:ambar', 'gota': l.get('gota') or 'gota',
                                        'gatilho': gat,
                                        'etapas': [{'tipo': 'gota', 'pedido': l['tarefa']}, {'tipo': 'avisar', 'titulo': l['texto'][:60]}]}}, m)
     apagar_lembrete(l['id'])
@@ -4287,7 +4287,7 @@ def rodar_fluxo(f, motivo='horario'):
                 cam, erro = _gerar_imagem(desc, f['nome'])
                 _anotar_arquivo_fluxo(cam, f, gid)
                 if cam:
-                    out = (entrada[:m_.start()].rstrip() if m_ else entrada) + f'\n\n🖼️ Imagem: {cam}'
+                    out = (entrada[:m_.start()].rstrip() if m_ else entrada) + f'\n\nImagem: {cam}'
                 else:
                     out = entrada + f'\n\n(Imagem não criada: {erro}.)'
             elif t == 'esperar':
@@ -5913,7 +5913,7 @@ def cofre_no_chat(texto, mostrar):
 def cartao_cofre(guardados):
     if not guardados:
         return ''
-    return ('\n\n🔐 Guardei no cofre, por enquanto, o que parecia ' + ('segredos' if len(guardados) > 1 else 'um segredo')
+    return ('\n\nGuardei no cofre, por enquanto, o que parecia ' + ('segredos' if len(guardados) > 1 else 'um segredo')
             + ' na sua mensagem (' + ', '.join(x['titulo'] for x in guardados) + '). Nem a gota nem o histórico veem o valor. '
             'Se você não escolher, ele some em 24 horas.'
             + ''.join(f'\n[[opções: Guardar no cofre {x["id"][:4]} | Apagar do cofre {x["id"][:4]}]]' for x in guardados[:3]))
@@ -7074,10 +7074,13 @@ class H(BaseHTTPRequestHandler):
             log(f'integração conectada: {nome}')
             publicar('aviso', texto=f'{nome} conectado. As gotas liberadas já podem usar.')
         import html as _h
+        _tr = '<svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="%s" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">%s</svg>'
+        _SVG_GOTA = _tr % ('#60a5fa', '<path d="M12 3c3.5 4.2 6 7.6 6 10.6a6 6 0 0 1-12 0C6 10.6 8.5 7.2 12 3z"/>')   # ícone de traço, não emoji
+        _SVG_ALERTA = _tr % ('#fbbf24', '<path d="M12 4 2.5 20h19z"/><path d="M12 10v4"/><path d="M12 17.2v.1"/>')
         b = (f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
              f'<title>Gota</title><body style="font-family:sans-serif;background:#0f111b;color:#e2e8f0;display:flex;'
              f'align-items:center;justify-content:center;height:90vh;text-align:center;padding:16px"><div><div style="font-size:64px">'
-             f'{"💧" if ok else "⚠️"}</div><h2>{_h.escape(nome + ": " if nome else "")}{_h.escape(msg)}</h2>'
+             f'{_SVG_GOTA if ok else _SVG_ALERTA}</div><h2>{_h.escape(nome + ": " if nome else "")}{_h.escape(msg)}</h2>'
              f'<p>Pode fechar esta aba e voltar para o app da Gota.</p></div></body>').encode()
         self.send_response(200); self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)

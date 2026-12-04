@@ -432,10 +432,10 @@ const COR_NO = { gatilho: '#f5b544', texto: '#f5b544', gota: '#a78bfa', web: '#2
   condicao: '#fb923c', aprovacao: '#4ade80', avisar: '#60a5fa', arquivo: '#60a5fa' };
 const LARG_NO = 280, PORTA_Y = 23, MAX_NOS = 40;
 const URL_OK = /^https?:\/\/[^/\s]+\.[^/\s]+/;   // mesma regra do cérebro para o nó "Ler página"
-const EST_EXEC = { rodando: ['⏳', 'Rodando', 'azul'], esperando: ['✋', 'Esperando aprovação', 'ambar'], ok: ['✓', 'Concluído', 'verde'],
-  erro: ['⚠', 'Erro', 'vermelho'], negado: ['🚫', 'Não aprovado', 'vermelho'], parado: ['⏹', 'Parado', 'cinza'], 'sem-novidade': ['💤', 'Sem novidade', 'cinza'] };
-const EST_PASSO = { ok: ['✓', 'ok', 'verde'], erro: ['⚠', 'erro', 'vermelho'], pulado: ['⏭', 'pulado', 'cinza'], esperando: ['✋', 'esperando', 'ambar'],
-  rodando: ['⏳', 'rodando', 'azul'], parado: ['⏹', 'parado', 'cinza'], negado: ['🚫', 'negado', 'vermelho'], parou: ['⏸', 'parou aqui', 'cinza'] };
+const EST_EXEC = { rodando: ['relogio', 'Rodando', 'azul'], esperando: ['aprovar', 'Esperando aprovação', 'ambar'], ok: ['check', 'Concluído', 'verde'],
+  erro: ['alerta', 'Erro', 'vermelho'], negado: ['fechar', 'Não aprovado', 'vermelho'], parado: ['parar', 'Parado', 'cinza'], 'sem-novidade': ['menos', 'Sem novidade', 'cinza'] };
+const EST_PASSO = { ok: ['check', 'ok', 'verde'], erro: ['alerta', 'erro', 'vermelho'], pulado: ['seta', 'pulado', 'cinza'], esperando: ['aprovar', 'esperando', 'ambar'],
+  rodando: ['relogio', 'rodando', 'azul'], parado: ['parar', 'parado', 'cinza'], negado: ['fechar', 'negado', 'vermelho'], parou: ['parar', 'parou aqui', 'cinza'] };
 const SVGNS = 'http://www.w3.org/2000/svg';
 
 function sv(tag, a = {}, ...filhos) {
@@ -453,8 +453,8 @@ function botaoIc(ic, txt, fn, cls = 'secundario') {
 }
 
 function chip(est, tabela = EST_EXEC, extra = '') {
-  const [ic, nome, cor] = tabela[est] || ['•', est || '?', 'cinza'];
-  return h('span', { class: 'fx-chip ' + cor }, ic + ' ' + nome + (extra ? ' · ' + extra : ''));
+  const [ic, nome, cor] = tabela[est] || ['menos', est || '?', 'cinza'];
+  return h('span', { class: 'fx-chip ' + cor }, C.icone(ic, 11), ' ' + nome + (extra ? ' · ' + extra : ''));
 }
 
 function duracao(a, b) {
@@ -464,11 +464,11 @@ function duracao(a, b) {
 }
 
 function descGatilho(g) {
-  if (!g || g.tipo === 'manual') return '▶️ Quando você mandar';
-  if (g.tipo === 'mensal') return `📅 Todo dia ${g.dia || 1} · ${g.hora}`;
-  if (g.tipo === 'intervalo') return `🔁 A cada ${g.minutos >= 60 ? (g.minutos / 60).toLocaleString('pt-BR') + ' h' : g.minutos + ' min'}`;
+  if (!g || g.tipo === 'manual') return 'Quando você mandar';
+  if (g.tipo === 'mensal') return `Todo dia ${g.dia || 1} · ${g.hora}`;
+  if (g.tipo === 'intervalo') return `A cada ${g.minutos >= 60 ? (g.minutos / 60).toLocaleString('pt-BR') + ' h' : g.minutos + ' min'}`;
   const d = g.dias || [];
-  return `⏰ ${g.hora} · ` + (d.length === 7 ? 'todo dia' : d.join() === '0,1,2,3,4' ? 'dias úteis' : d.map(x => DIAS[x]).join(', '));
+  return `${g.hora} · ` + (d.length === 7 ? 'todo dia' : d.join() === '0,1,2,3,4' ? 'dias úteis' : d.map(x => DIAS[x]).join(', '));
 }
 
 // ícone do fluxo: "ic:nome:cor" (ícone de traço do app) ou, nos fluxos antigos, um emoji (mostrado como texto)
@@ -579,7 +579,7 @@ async function telaFluxos() {
           h('p', { class: 'pequeno fraco' }, descGatilho(f.gatilho) + (f.ativo ? '' : ' · desligado') + (k => k === 1 ? ' · 1 nó' : ` · ${k} nós`)(grafo(f).nos.length - 1)),
           ult ? h('p', { class: 'pequeno fx-ult' }, chip(ult.estado), h('span', { class: 'fraco' }, ' ' + dataCurta(ult.inicio))) : h('p', { class: 'pequeno fraco' }, 'Ainda não rodou.'),
           h('div', { class: 'linha fx-cartao-bts' },
-            rodando ? botao('⏹ Parar', async () => { await op('fluxo_parar', { id: f.id }); C.aviso('Parando…'); setTimeout(C.recarregar, 800); }, 'perigo')
+            rodando ? botao('Parar', async () => { await op('fluxo_parar', { id: f.id }); C.aviso('Parando…'); setTimeout(C.recarregar, 800); }, 'perigo')
               : botao('▶ Rodar', async () => { await op('fluxo_rodar', { id: f.id }); C.aviso('Fluxo iniciado.'); setTimeout(C.recarregar, 800); }, 'principal'),
             botao('Editar', abrir),
             botao(f.ativo ? 'Desligar' : 'Ligar', async () => {
@@ -598,7 +598,7 @@ async function telaFluxos() {
   }
   if ((r.rotinas || []).length) {
     nos.push(h('div', { class: 'secao' }, h('h3', {}, 'Rotinas antigas'), h('p', { class: 'fraco pequeno' }, 'Rotinas criadas pelo chat ("todo dia às 8…"). Transforme em fluxo para editar as etapas.'),
-      ...r.rotinas.map(l => h('div', { class: 'cartao linha-entre', style: 'margin-top:8px' }, h('span', {}, '⏰ ', h('b', {}, l.texto), h('small', { class: 'fraco' }, ' · ' + l.descricao)),
+      ...r.rotinas.map(l => h('div', { class: 'cartao linha-entre', style: 'margin-top:8px' }, h('span', {}, C.icone('relogio', 14), ' ', h('b', {}, l.texto), h('small', { class: 'fraco' }, ' · ' + l.descricao)),
         botao('Transformar em fluxo', async () => { await op('rotina_para_fluxo', { id: l.id }); C.aviso('Pronto: agora é um fluxo.'); C.recarregar(); })))));
   }
   return nos;
@@ -1056,7 +1056,7 @@ async function editorFluxo() {
       if (g.tipo === 'intervalo') g.minutos = g.minutos || 60;
       if (g.tipo === 'mensal') { g.hora = g.hora || '08:00'; g.dia = g.dia || 1; }
       mudou(); trocarCartao(n);
-    } }, ...[['manual', '▶️ Quando eu mandar'], ['horario', '⏰ Num horário'], ['mensal', '📅 Todo mês, num dia'], ['intervalo', '🔁 A cada X minutos']].map(([v, t]) => h('option', { value: v, selected: g.tipo === v }, t)));
+    } }, ...[['manual', 'Quando eu mandar'], ['horario', 'Num horário'], ['mensal', 'Todo mês, num dia'], ['intervalo', 'A cada X minutos']].map(([v, t]) => h('option', { value: v, selected: g.tipo === v }, t)));
     const out = [rot('Quando começa', tipo)];
     if (g.tipo === 'horario') {
       out.push(h('div', { class: 'fx-linha' }, h('input', { type: 'time', value: g.hora, class: 'fx-hora', onchange: ev => { g.hora = ev.target.value; mudou(); } })),
@@ -1614,7 +1614,7 @@ async function abrirEmail(m, r, box) {
         conta.modo === 'agir' ? botao('Enviar', async () => {
           if (!confirm('Enviar esta resposta agora?')) return;
           const s = await op('email_responder', { id: m.id, texto: ta.value, enviar: true });
-          C.aviso('Enviado!' + (s.aviso || '')); resposta.replaceChildren(h('p', { class: 'bom-txt' }, '✅ Resposta enviada.'));
+          C.aviso('Enviado!' + (s.aviso || '')); resposta.replaceChildren(h('p', { class: 'bom-txt' }, 'Resposta enviada.'));
         }, 'principal') : h('small', { class: 'fraco' }, 'Conta só de leitura: copie o texto e envie pelo seu programa de e-mail.'),
         botao('Copiar', async () => { await navigator.clipboard.writeText(ta.value); C.aviso('Copiado.'); }),
         botao('Escrever de novo', responder, 'link')));
@@ -2026,7 +2026,7 @@ async function telaLoja() {
     if (r.habilidades_ok === false || !r.habilidades_instaladas) nos.push(h('p', { class: 'fraco' }, 'Este servidor ainda não instala habilidades de fora (atualize a Gota lá). Dá para ligar as do catálogo:'));
     else {
       nos.push(h('div', { class: 'loja-barra' }, h('span', { class: 'fraco pequeno', style: 'flex:1 1 240px' }, 'Instale de um link (GitHub, .zip, SKILL.md), de um arquivo ou criando a partir de uma conversa.'),
-        botao('✨ Criar de uma conversa', () => habDaConversa(r.gotas), 'secundario'), botao('＋ Instalar habilidade', () => instalarHab(r.gotas), 'principal')));
+        botao('Criar de uma conversa', () => habDaConversa(r.gotas), 'secundario'), botao('＋ Instalar habilidade', () => instalarHab(r.gotas), 'principal')));
       const inst = r.habilidades_instaladas.filter(x => !x.embutida);
       nos.push(h('div', { class: 'cat-cab' }, h('h3', {}, 'Instaladas', h('span', { class: 'fraco' }, String(inst.length)))),
         inst.length ? h('div', { class: 'lista-seus' }, ...inst.map(x => linhaHab(x, r.gotas)))
@@ -2034,7 +2034,7 @@ async function telaLoja() {
     }
     nos.push(h('div', { class: 'cat-cab' }, h('h3', {}, 'Jeitos de responder', h('span', { class: 'fraco' }, String(r.habilidades.length)))),
       h('p', { class: 'fraco pequeno' }, 'Vêm com a Gota e valem em toda resposta da gota onde estiverem ligados.'),
-      h('div', { class: 'grade' }, ...r.habilidades.map(hb => h('div', { class: 'cartao' }, h('h4', {}, (hb.icone ? hb.icone + ' ' : '') + hb.nome), h('p', { class: 'fraco pequeno' }, hb.descricao),
+      h('div', { class: 'grade' }, ...r.habilidades.map(hb => h('div', { class: 'cartao' }, h('h4', {}, hb.nome), h('p', { class: 'fraco pequeno' }, hb.descricao),
         h('div', { class: 'abas-tela' }, ...r.gotas.map(g => h('button', { class: 'chip-op' + (hb.em.includes(g.id) ? ' sel' : ''), title: hb.em.includes(g.id) ? 'Tirar desta gota' : 'Ligar nesta gota',
           onclick: async () => { try { await op('loja_instalar', { tipo: 'habilidade', id: hb.id, gota: g.id }); C.aviso(`"${hb.nome}" ${hb.em.includes(g.id) ? 'desligado' : 'ligado'} na ${g.nome}.`); C.recarregar(); } catch (e) { C.aviso(e.message); } } }, (hb.em.includes(g.id) ? '✓ ' : '') + g.nome)))))));
   }

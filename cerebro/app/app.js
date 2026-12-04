@@ -14,7 +14,6 @@ const est = { token: '', servidores: [], erroServ: '', conta: false, abas: [], a
   provedores: [], aba: 'geral', versao: '', computador: '', modelos: {}, cfgConv: {} };
 const chave = (s, g) => s + '/' + g;
 const nGotas = n => n === 1 ? '1 gota' : n + ' gotas';
-const PLAT = { android: '📱', linux: '💻', vps: '☁️' };
 const ICONE_PLAT = { android: 'celular', linux: 'computador', vps: 'nuvem' };
 const Reconhecedor = window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -91,16 +90,24 @@ function opcoesDe(s) {
 
 function rotulo(a, remoto) {
   switch (a.acao) {
-    case 'link': return '🔗 Abrir';
-    case 'email': return '✉️ Abrir no programa de e-mail';
-    case 'whatsapp': return '💬 Abrir no WhatsApp Web';
-    case 'mapa': return a.navegar ? '🧭 Ver rota' : '🗺️ Ver no mapa';
-    case 'copiar': return '📋 Copiar';
-    case 'arquivo': return a.caminho ? (remoto ? '⬇️ Baixar ' : '📄 Abrir ') + a.caminho.split('/').pop().slice(0, 40) : null;
+    case 'link': return 'Abrir';
+    case 'email': return 'Abrir no programa de e-mail';
+    case 'whatsapp': return 'Abrir no WhatsApp Web';
+    case 'mapa': return a.navegar ? 'Ver rota' : 'Ver no mapa';
+    case 'copiar': return 'Copiar';
+    case 'arquivo': return a.caminho ? (remoto ? 'Baixar ' : 'Abrir ') + a.caminho.split('/').pop().slice(0, 40) : null;
     case 'lembrete': return remoto ? 'Só no aparelho da gota' : a.tarefa ? 'Criar rotina' : 'Criar lembrete';
-    case 'sms': case 'ligar': case 'alarme': case 'timer': case 'app': case 'agenda': case 'compartilhar': return '📱 Só no celular';
+    case 'sms': case 'ligar': case 'alarme': case 'timer': case 'app': case 'agenda': case 'compartilhar': return 'Só no celular';
     default: return null;
   }
+}
+
+// ícone de traço de cada botão de ação (no lugar dos emojis)
+const SO_CELULAR = ['sms', 'ligar', 'alarme', 'timer', 'app', 'agenda', 'compartilhar'];
+function iconeAcao(a, remoto) {
+  if (SO_CELULAR.includes(a.acao)) return 'celular';
+  return { link: 'encaminhar', email: 'email', whatsapp: 'responder', mapa: 'seta', copiar: 'copiar', lembrete: 'relogio',
+    arquivo: remoto ? 'baixar' : 'documento' }[a.acao] || 'raio';
 }
 
 function detalhe(a) {
@@ -489,7 +496,7 @@ function desenharMensagens(rolarFim) {
     if (m.de === 'sistema') { box.append(el('div', { class: 'sistema' }, '— ' + m.texto + ' —')); return; }
     if (m.de === 'eu') {
       box.append(el('div', { class: 'msg eu' + (m.fixada ? ' fixada' : ''), 'data-id': m.id }, acoesMsg(m, c, l, i), textoRico(m.texto),
-        (m.anexos || []).length ? el('div', { class: 'pequeno' }, m.anexos.map(n => '📎 ' + n).join('  ')) : null,
+        (m.anexos || []).length ? el('div', { class: 'pequeno' }, icone('clipe', 12), ' ', m.anexos.join(' · ')) : null,
         el('span', { class: 'hora' }, m.fixada ? icone('fixar', 11) : null, hora(m.t) + (m.origem && m.origem.startsWith('remoto:') ? ' · pelo ' + m.origem.slice(7) : ''))),
         ...[reacoesMsg(m, c)].filter(Boolean));
       return;
@@ -498,11 +505,11 @@ function desenharMensagens(rolarFim) {
       textoRico(semMarcas(m.texto) || '(sem texto)'), el('span', { class: 'hora' }, m.fixada ? icone('fixar', 11) : null, hora(m.t))), ...[reacoesMsg(m, c)].filter(Boolean));
     for (const a of acoesDe(m.texto)) {
       const r = rotulo(a, !c.local); if (!r) continue;
-      const so = r.startsWith('📱');
+      const so = SO_CELULAR.includes(a.acao);
       box.append(el('button', { class: 'acao' + (so ? ' so-celular' : ''), disabled: so, onclick: async ev => {
         const b = ev.currentTarget; b.disabled = true;
         try { await executar(a, c); } catch (e) { aviso(e.message); } finally { setTimeout(() => { b.disabled = false; }, 1200); }
-      } }, el('b', {}, r), el('small', {}, detalhe(a))));
+      } }, el('b', {}, icone(iconeAcao(a, !c.local), 14), ' ', r), el('small', {}, detalhe(a))));
     }
     const ops = ultima ? opcoesDe(m.texto) : [];
     if (ops.length) {
@@ -693,7 +700,7 @@ async function anexar(arquivos) {
 
 function desenharAnexos() {
   const box = $('#anexos'); box.replaceChildren();
-  est.anexos.forEach((a, i) => box.append(el('span', { class: 'chip' }, '📎 ' + a.nome,
+  est.anexos.forEach((a, i) => box.append(el('span', { class: 'chip' }, icone('clipe', 12), ' ' + a.nome,
     el('button', { title: 'Tirar', onclick: () => { est.anexos.splice(i, 1); desenharAnexos(); } }, '✕'))));
   prontoParaEnviar();
 }
@@ -724,7 +731,7 @@ function tratarEvento(s, e) {
       break;
     }
     case 'trabalho':
-      if (c && e.texto) { est.estado[k] = (e.origem === 'terminal' ? '🖥️ Terminal: ' : '') + e.texto; if (e.origem !== 'terminal') est.ocupada[k] = true; }
+      if (c && e.texto) { est.estado[k] = (e.origem === 'terminal' ? 'Terminal: ' : '') + e.texto; if (e.origem !== 'terminal') est.ocupada[k] = true; }
       break;
     case 'parcial': if (c && e.texto) est.estado[k] = String(e.texto).slice(-140); break;
     case 'pronto': if (c) { delete est.estado[k]; if (e.origem === 'remoto' || e.origem === 'rotina' || e.origem === 'rede') est.ocupada[k] = false; } break;
@@ -767,8 +774,8 @@ function desenharAprovacoes() {
         if (!res.ok) aviso('Já tinha sido respondido em outro aparelho.');
       } catch (e) { aviso(e.message); }
     };
-    box.append(el('div', { class: 'aprovar' }, el('b', {}, a.fluxo ? `Fluxo pede aprovação${a.servidor !== 'local' && s ? ' (' + s.nome + ')' : ''}` : a.cofre ? el('span', {}, icone('cadeado', 14), ` Cofre${a.servidor !== 'local' && s ? ' (' + s.nome + ')' : ''}: pedido de uso`) : `🔐 ${a.servidor === 'local' ? 'O Claude do Terminal' : (s ? s.nome : 'Um servidor')} pede permissão`), el('div', {}, a.texto || ''),
-      a.detalhe ? el('div', { class: 'det' }, a.detalhe) : null,
+    box.append(el('div', { class: 'aprovar' }, el('b', {}, icone(a.fluxo ? 'fluxos' : a.cofre ? 'cadeado' : 'aprovar', 14), a.fluxo ? ` Fluxo pede aprovação${a.servidor !== 'local' && s ? ' (' + s.nome + ')' : ''}` : a.cofre ? ` Cofre${a.servidor !== 'local' && s ? ' (' + s.nome + ')' : ''}: pedido de uso` : ` ${a.servidor === 'local' ? 'O Claude do Terminal' : (s ? s.nome : 'Um servidor')} pede permissão`), el('div', {}, a.texto || ''),
+      a.detalhe ? el('div', { class: 'det' + (a.fluxo ? ' previa' : '') }, a.detalhe) : null,
       el('div', { class: 'linha' }, el('button', { class: 'principal', onclick: () => responder('permitir') }, 'Permitir'),
         el('button', { class: 'perigo', onclick: () => responder('negar') }, 'Negar'),
         a.servidor === 'local' && !a.fluxo && !a.cofre ? el('button', { class: 'link', onclick: () => responder('terminal') }, 'Responder no Terminal') : null)));
@@ -962,7 +969,7 @@ function mostrarVista(v) {
 
 const ctx = ctxTelas({ Desenho, api, apiOk, aviso, abrir, bolinha, hora, el, icone, textoRico, conversas, servidores: () => est.servidores,
   servidorFiltro: () => est.filtroServ, abrirConversa, recarregar: () => mostrarVista(est.vista), acoes: () => $('#vista-acoes'),
-  enviarPara: (s, g, texto) => { abrirConversa(s, g); return enviar(texto); }, PLAT, atualizarServidores: () => carregarServidores() });
+  enviarPara: (s, g, texto) => { abrirConversa(s, g); return enviar(texto); }, PLAT: ICONE_PLAT, atualizarServidores: () => carregarServidores() });
 
 // ---------- configurações: página com navegação lateral, busca e linhas "título + descrição | controle" ----------
 

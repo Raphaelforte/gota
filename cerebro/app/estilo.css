@@ -283,6 +283,7 @@ input.curto { width:auto; margin:0; }
 #aprovacoes { display:flex; flex-direction:column; gap:8px; }
 .aprovar { margin-top:10px; background:linear-gradient(135deg, rgba(234,88,12,.22), rgba(234,88,12,.08)); border:1px solid rgba(253,186,116,.5); border-radius:18px; padding:12px 14px; }
 .aprovar .det { font-family:ui-monospace, monospace; font-size:12px; color:var(--fraco); max-height:90px; overflow:auto; white-space:pre-wrap; word-break:break-all; margin:6px 0; }
+.aprovar .det.previa { font-family:inherit; font-size:13px; word-break:normal; overflow-wrap:anywhere; max-height:120px; }   /* prévia do fluxo: texto normal, não código */
 
 .linha { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:12px; }
 .principal { background:linear-gradient(135deg, var(--c1e), var(--c2)); color:#fff; border:0; border-radius:18px; padding:9px 18px; font-weight:500; }

@@ -482,8 +482,8 @@ function desenharAprovacoes() {
       try { const res = await rpc(x.servidor, 'aprovar', { id: x.id, resposta: r }); if (!res.ok) aviso('Já tinha sido respondido em outro aparelho.'); }
       catch (e) { aviso(e.message); }
     };
-    box.append(el('div', { class: 'aprovar' }, el('b', {}, icone(x.cofre ? 'cadeado' : 'aprovar', 15), x.cofre ? ` Cofre (${a ? a.nome : 'servidor'}): pedido de uso` : ` ${a ? a.nome : 'Servidor'} pede permissão`), el('div', {}, x.texto || ''),
-      x.detalhe ? el('div', { class: 'det' }, x.detalhe) : null,
+    box.append(el('div', { class: 'aprovar' }, el('b', {}, icone(x.fluxo ? 'fluxos' : x.cofre ? 'cadeado' : 'aprovar', 15), x.fluxo ? ` Fluxo pede aprovação (${a ? a.nome : 'servidor'})` : x.cofre ? ` Cofre (${a ? a.nome : 'servidor'}): pedido de uso` : ` ${a ? a.nome : 'Servidor'} pede permissão`), el('div', {}, x.texto || ''),
+      x.detalhe ? el('div', { class: 'det' + (x.fluxo ? ' previa' : '') }, x.detalhe) : null,
       el('div', { class: 'linha' }, el('button', { class: 'principal', onclick: () => responder('permitir') }, 'Permitir'),
         el('button', { class: 'perigo', onclick: () => responder('negar') }, 'Negar'))));
   }
