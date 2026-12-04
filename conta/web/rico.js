@@ -35,12 +35,13 @@ function linkEl(texto, url) {
 
 export function inline(s) {
   const frag = document.createDocumentFragment();
-  const re = /(\*\*[^*\n]+\*\*|(?<![\w*])\*[^*\s][^*\n]*\*(?!\w)|`[^`\n]+`|\[[^\]\n]+\]\((?:https?:\/\/|mailto:)[^)\s]+\)|(?:https?:\/\/)[^\s<>()]+[^\s<>().,;:!?'"])/g;
+  const re = /(\*\*[^*\n]+\*\*|~~[^~\n]+~~|(?<![\w*])\*[^*\s][^*\n]*\*(?!\w)|`[^`\n]+`|\[[^\]\n]+\]\((?:https?:\/\/|mailto:)[^)\s]+\)|(?:https?:\/\/)[^\s<>()]+[^\s<>().,;:!?'"])/g;
   let i = 0;
   for (const m of s.matchAll(re)) {
     if (m.index > i) frag.append(s.slice(i, m.index));
     const p = m[0];
     if (p.startsWith('**')) frag.append(el('strong', {}, p.slice(2, -2)));
+    else if (p.startsWith('~~')) frag.append(el('del', {}, p.slice(2, -2)));
     else if (p.startsWith('*')) frag.append(el('em', {}, p.slice(1, -1)));
     else if (p.startsWith('`')) frag.append(el('code', {}, p.slice(1, -1)));
     else if (p.startsWith('[')) { const mm = p.match(/^\[([^\]]+)\]\(([^)]+)\)$/); frag.append(linkEl(mm[1], mm[2])); }
@@ -307,7 +308,7 @@ export function textoRico(s) {
       }
       const ln = linhas[j];
       const t = ln.replace(/^#{1,6}\s+/, '');
-      if (t !== ln) frag.append(el('strong', { class: 'rico-titulo' }, inline(t)));
+      if (t !== ln) frag.append(el('strong', { class: 'rico-titulo n' + Math.min(3, ln.match(/^#+/)[0].length) }, inline(t)));   // # > ## > ###
       else if (/^\s*[-*_]{3,}\s*$/.test(ln)) frag.append(el('hr', { class: 'rico-hr' }));
       else if (/^\s*>\s?/.test(ln)) frag.append(el('span', { class: 'rico-citacao' }, inline(ln.replace(/^\s*>\s?/, ''))));
       else frag.append(inline(ln.replace(/^(\s*)[-*]\s+/, '$1• ')));

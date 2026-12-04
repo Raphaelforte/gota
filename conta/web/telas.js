@@ -11,6 +11,7 @@ export function ctxTelas(o) { C = o; return o; }
 
 const op = (nome, args = {}) => C.apiOk('/servidores/op', { servidor: T.serv, op: nome, args });
 const h = (...a) => C.el(...a);
+const dolares = v => 'US$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const reais = v => 'R$ ' + Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const tamanho = b => b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : b > 1e3 ? Math.round(b / 1e3) + ' KB' : b + ' B';
 const dataCurta = t => { const d = new Date(t * 1000); return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }); };
@@ -49,7 +50,10 @@ function vazio(txt, sub, forma = 'gota', cor = 'azul') {
 /** Janela simples por cima (formulários). Devolve uma função para fechar. */
 function dialogo(titulo, corpo, botoes = []) {
   const fundo = h('div', { class: 'fundo-modal' });
-  const fechar = () => fundo.remove();
+  // Esc fecha só o diálogo de cima (o último aberto)
+  const tecla = ev => { if (ev.key === 'Escape' && !ev.defaultPrevented && [...document.querySelectorAll('.fundo-modal')].pop() === fundo) { ev.preventDefault(); fechar(); } };
+  const fechar = () => { fundo.remove(); document.removeEventListener('keydown', tecla); };
+  document.addEventListener('keydown', tecla);
   fundo.append(h('div', { class: 'modal modal-auto' },
     h('header', { class: 'modal-cab' }, h('button', { class: 'redondo', title: 'Fechar', onclick: fechar }, C.icone('fechar', 18)), h('b', {}, titulo)),
     h('div', { class: 'modal-corpo' }, ...[].concat(corpo)),
@@ -58,6 +62,9 @@ function dialogo(titulo, corpo, botoes = []) {
   document.body.append(fundo);
   return fechar;
 }
+
+/** Busca enquanto digita: espera 300 ms sem tecla antes de chamar fn. */
+function aoDigitar(fn, ms = 300) { let t = 0; return () => { clearTimeout(t); t = setTimeout(fn, ms); }; }
 
 function campo(rotulo, entrada) { return h('label', {}, rotulo, entrada); }
 function selGotas(atual, todas = gotasDoServ()) {
@@ -90,7 +97,7 @@ async function telaTopicos() {
       h('p', {}, 'As gotas trabalham em tópicos em paralelo, separados do chat. Cada resposta espera você aqui.')),
     gs.length ? h('div', { class: 'compositor-central' }, sel, campoT, h('button', { class: 'enviar pronto', title: 'Delegar', onclick: delegar }, C.icone('enviar', 18))) : null];
   if (!l.length) return nos;
-  const grupos = [['precisa', 'erro'], ['trabalhando'], ['espera'], ['pronto'], ['concluido']];
+  const grupos = [['precisa'], ['erro'], ['trabalhando'], ['espera'], ['pronto'], ['concluido']];
   const lista = h('div', { class: 'grupo-top' });
   for (const g of grupos) {
     const itens = l.filter(t => g.includes(t.estado));
@@ -99,9 +106,9 @@ async function telaTopicos() {
     lista.append(h('h5', {}, nome, h('span', {}, String(itens.length))));
     for (const t of itens.slice(0, g[0] === 'concluido' ? 12 : 60)) {
       const estado = t.estado === 'trabalhando' ? (t.ultima || 'Trabalhando…') : t.estado === 'espera' ? 'Na fila' : (EST_TOP[t.estado] || [t.estado])[0];
-      lista.append(h('button', { class: 'linha-top', onclick: () => { T.topico = t.id; C.recarregar(); } },
-        h('span', { class: 'etiqueta ' + cor, style: 'margin:0' }, t.lido ? '·' : '●'),
-        h('span', { class: 't' }, t.titulo), h('span', { class: 'e corta', style: 'max-width:220px' }, estado),
+      lista.append(h('button', { class: 'linha-top' + (t.lido ? '' : ' nao-lido'), onclick: () => { T.topico = t.id; C.recarregar(); } },
+        h('span', { class: 'top-ponto ' + cor, title: t.lido ? null : 'Resposta nova', 'aria-label': t.lido ? null : 'Resposta nova' }),
+        h('span', { class: 't' }, t.titulo), h('span', { class: 'e corta' + (t.estado === 'erro' ? ' erro' : ''), style: 'max-width:220px' }, estado),
         C.bolinha(t.cor, 22, 'auto', t.forma)));
     }
   }
@@ -137,20 +144,21 @@ async function detalheTopico(id) {
   if (t.estado === 'trabalhando' || t.estado === 'espera') msgs.append(h('div', { class: 'digitando' }, h('i'), h('i'), h('i'), h('span', {}, t.estado === 'espera' ? 'Na fila: começa quando outro tópico terminar' : 'Trabalhando…')));
   const resp = h('textarea', { rows: 2, placeholder: 'Responder ou pedir um ajuste…', oninput: ev => { T.rascunho = ev.target.value; } }, T.rascunho);
   const ocupado = t.estado === 'trabalhando' || t.estado === 'espera';
+  // "Levar para o chat" leva a última resposta de verdade da gota (nunca uma mensagem de erro)
+  const resultado = [...(t.mensagens || [])].reverse().find(m => m.de === 'ela' && !m.erro && String(m.texto || '').trim());
   return [
     h('div', { class: 'linha', style: 'margin-top:0' }, h('button', { class: 'link', onclick: () => { T.topico = null; T.rascunho = ''; C.recarregar(); } }, '← Todos os tópicos'),
       h('span', { class: 'etiqueta ' + cor }, nome)),
     h('h3', { class: 'topico-tit' }, C.bolinha(g.cor, 26, g.roupa, g.forma), ' ', t.titulo),
-    h('p', { class: 'fraco pequeno' }, `${g.nome} · começou ${dataCurta(t.criado)}` + (t.de ? ` · pedido de ${t.de}` : '')),
+    h('p', { class: 'fraco pequeno' }, `${g.nome} · começou ${dataCurta(t.criado)}` + (!t.de ? '' : t.de === 'este aparelho' ? ' · pedido deste aparelho' : ` · pedido de ${t.de}`)),
     msgs,
     h('div', { class: 'responder-topico' }, resp, h('div', { class: 'linha' },
       botao('Enviar', async () => { if (!resp.value.trim()) return; await op('topico_responder', { id, texto: resp.value }); T.rascunho = ''; C.recarregar(); }, 'principal'),
       ocupado ? botao('Parar', async () => { await op('topico_parar', { id }); C.recarregar(); }, 'perigo') : null,
       !ocupado && t.estado !== 'concluido' ? botao('✓ Concluir', async () => { await op('topico_concluir', { id }); T.topico = null; C.recarregar(); }) : null,
-      botao('Levar para o chat', async () => {
-        const ult = [...(t.mensagens || [])].reverse().find(m => m.de === 'ela');
-        await C.enviarPara(T.serv, t.gota, `Sobre o tópico "${t.titulo}", que você fez separado, o resultado foi:\n\n${(ult || {}).texto || ''}\n\nGuarde isso no contexto desta conversa.`);
-      }, 'link'),
+      resultado ? botao('Levar para o chat', async () => {
+        await C.enviarPara(T.serv, t.gota, `Sobre o tópico "${t.titulo}", que você fez separado, o resultado foi:\n\n${resultado.texto}\n\nGuarde isso no contexto desta conversa.`);
+      }, 'link') : null,
       botao('Apagar', async () => { if (!confirm('Apagar este tópico?')) return; await op('topico_apagar', { id }); T.topico = null; C.recarregar(); }, 'link perigo-txt')))];
 }
 
@@ -161,7 +169,7 @@ async function telaUso() {
   const r = await op('uso', { sem_planos: true });
   const nos = [];
   // limites dos planos (janela de 5 horas e semanal): vêm dos provedores, carregam depois
-  const planos = h('div', { class: 'grade' }, h('p', { class: 'fraco pequeno' }, 'Lendo os limites dos planos…'));
+  const planos = h('div', { class: 'grade grade-planos' }, h('p', { class: 'fraco pequeno' }, 'Lendo os limites dos planos…'));
   const secPlanos = h('div', { class: 'secao' }, h('h3', {}, 'Limites das assinaturas'), planos);
   op('uso', { so_planos: true }).then(x => desenharPlanos(planos, x.planos || [])).catch(e => planos.replaceChildren(h('p', { class: 'erro-txt pequeno' }, e.message)));
   return usoDiario(r).concat(nos, [secPlanos]);
@@ -194,12 +202,16 @@ function usoDiario(r) {
   const cor = {}; provs.forEach((p, i) => { cor[p.provedor] = CORES_PROV[i % CORES_PROV.length]; });
   const max = Math.max(1, ...dias.map(d => d.msgs));
   const esquerda = h('div', {},
-    h('div', { class: 'uso-total' }, custo ? 'US$ ' + custo.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : tot.toLocaleString('pt-BR')),
-    h('small', { class: 'fraco' }, custo ? `${tot} respostas · custo informado pelas APIs · 30 dias` : 'respostas nos últimos 30 dias (assinaturas não informam custo)'),
+    h('div', { class: 'uso-total' }, custo ? dolares(custo) : tot.toLocaleString('pt-BR')),
+    h('small', { class: 'fraco' }, custo ? `custo das chaves de API em 30 dias (assinaturas não entram) · ${tot.toLocaleString('pt-BR')} ${tot === 1 ? 'resposta' : 'respostas'}`
+      : 'respostas nos últimos 30 dias (as assinaturas não informam custo)'),
     h('div', { class: 'uso-prov' }, ...provs.map(p => h('div', { class: 'p' }, h('i', { style: 'background:' + cor[p.provedor] }), h('span', {}, p.nome),
-      h('b', {}, p.custo ? 'US$ ' + p.custo.toFixed(2) : String(p.msgs)),
+      h('b', {}, p.custo ? dolares(p.custo) : String(p.msgs)),
       h('small', {}, `${Math.round(p.msgs / tot * 100)}% das respostas · ${numCurto(p.tin + p.tout)} tokens`)))));
-  const barras = h('div', { class: 'barras-emp' }, ...dias.map(d => h('div', { class: 'col', style: `height:${d.msgs / max * 100}%`, 'data-v': `${d.dia.slice(8)}/${d.dia.slice(5, 7)}: ${d.msgs} resposta(s)` },
+  // valor de cada dia: com o mouse por cima ou com um toque (celular)
+  const tocar = ev => { const c = ev.currentTarget, v = c.classList.contains('ver'); barras.querySelectorAll('.col.ver').forEach(x => x.classList.remove('ver')); if (!v) c.classList.add('ver'); };
+  const barras = h('div', { class: 'barras-emp' }, ...dias.map(d => h('div', { class: 'col', style: `height:${d.msgs / max * 100}%`, onclick: tocar,
+    'data-v': `${d.dia.slice(8)}/${d.dia.slice(5, 7)}: ${d.msgs === 1 ? '1 resposta' : d.msgs + ' respostas'}` + (d.custo ? ' · ' + dolares(d.custo) : '') },
     ...Object.entries(d.por || {}).map(([pv, n]) => h('i', { style: `display:block;height:${n / d.msgs * 100}%;background:${cor[pv] || '#888'}` })))));
   const direita = h('div', {}, h('div', { class: 'linha-entre' }, h('b', {}, 'Respostas por dia'), h('small', { class: 'fraco' }, 'últimos 30 dias')), barras,
     h('div', { class: 'eixo' }, ...dias.map((d, i) => h('span', {}, i % 6 === 0 ? d.dia.slice(8) + '/' + d.dia.slice(5, 7) : ''))));
@@ -208,7 +220,7 @@ function usoDiario(r) {
       h('div', {}, h('small', {}, 'Respostas'), h('b', {}, tot.toLocaleString('pt-BR'))),
       h('div', {}, h('small', {}, 'Tokens de entrada'), h('b', {}, numCurto(tin))),
       h('div', {}, h('small', {}, 'Tokens de saída'), h('b', {}, numCurto(tout))),
-      h('div', {}, h('small', {}, 'Custo informado'), h('b', {}, 'US$ ' + custo.toFixed(2)))))];
+      h('div', {}, h('small', {}, 'Custo das chaves de API'), h('b', {}, dolares(custo)))))];
   if ((r.gotas || []).length) {
     nos.push(h('div', { class: 'secao' }, h('h3', {}, 'Detalhamento por gota'), h('table', { class: 'tabela' },
       h('tr', {}, h('th', {}, 'Gota'), h('th', {}, 'Respostas'), h('th', {}, 'Participação')),
@@ -257,8 +269,9 @@ const rotuloExt = a => (a.ext || '?').slice(0, 4).toUpperCase();
 
 async function telaBiblioteca() {
   const busca = h('input', { type: 'search', placeholder: 'Buscar arquivo…', value: T.bibBusca, class: 'busca-tela' });
-  busca.addEventListener('change', () => { T.bibBusca = busca.value; C.recarregar(); });
+  busca.addEventListener('input', aoDigitar(() => { if (busca.value === T.bibBusca) return; T.bibBusca = busca.value; T.bibFoco = true; C.recarregar(); }));
   acoes(seletorServidor(), busca);
+  if (T.bibFoco) { T.bibFoco = false; busca.focus(); busca.setSelectionRange(busca.value.length, busca.value.length); }   // a tela redesenha enquanto a pessoa digita
   let r = await op('biblioteca', { tipo: T.bib, busca: T.bibBusca, escopo: T.bibEsc });
   if (T.bibEsc && !r.total && !T.bib && !T.bibBusca) { T.bibEsc = ''; r = await op('biblioteca', { tipo: T.bib, busca: T.bibBusca }); }   // a gota/o fluxo sumiu
   const nav = r.nav || { total: r.total, recentes: 0, sem_gota: 0, por_gota: {}, por_fluxo: [] };   // servidor antigo: só "Todos"
@@ -325,13 +338,77 @@ function proximaMini() {
   while (miniAtivas < 3 && filaMini.length) { miniAtivas++; filaMini.shift()().finally(() => { miniAtivas--; proximaMini(); }); }
 }
 
+// Na web não existe o servidor "local" (a página fala com os servidores pela conta).
+const naWeb = () => !C.servidores().some(s => s.id === 'local');
+const EXT_TEXTO = /^(txt|md|markdown|csv|tsv|json|log|xml|ya?ml|ini|toml|py|js|ts|sh|css|html?|sql)$/i;
+
+/** Clicar num arquivo: neste computador com tela abre no programa padrão; num servidor sem tela ou pela web, abre a
+ *  janela com prévia (imagem, texto, PDF, áudio e vídeo) e "Baixar". */
 async function abrirArquivo(a) {
   try {
-    if (T.serv === 'local') return C.abrir({ caminho: a.caminho });
-    C.aviso('Baixando do servidor…');
-    const r = await C.apiOk('/servidores/arquivo', { servidor: T.serv, caminho: a.caminho });
-    await C.abrir({ caminho: r.caminho });
+    if (!naWeb()) {
+      let r = null;
+      try {
+        if (T.serv === 'local') r = await C.api('/abrir', { caminho: a.caminho });
+        else {
+          C.aviso('Baixando do servidor…');
+          const x = await C.apiOk('/servidores/arquivo', { servidor: T.serv, caminho: a.caminho });
+          r = await C.api('/abrir', { caminho: x.caminho });
+        }
+      } catch (e) { r = { erro: e.message }; }
+      if (!r || !r.erro) return;
+      if (!/tela/i.test(r.erro)) return C.aviso(r.erro);   // sem tela (servidor numa VPS): segue para a prévia com Baixar
+    }
+    await janelaArquivo(a);
   } catch (e) { C.aviso(e.message); }
+}
+
+const bytesDe64 = b64 => { const s = atob(b64), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u; };
+
+async function janelaArquivo(a) {
+  const previa = h('div', { class: 'arq-previa' }, h('p', { class: 'fraco pequeno', style: 'padding:10px 12px;margin:0' }, 'Carregando a prévia…'));
+  const urls = [];
+  let blob = null;
+  // o conteúdo vem pelo /servidores/op; pela web (rede da conta) só arquivos pequenos, os grandes baixam trancados
+  const pegar = async () => {
+    if (blob) return blob;
+    const r = await op('biblioteca_arquivo', { caminho: a.caminho });
+    if (r.grande) return null;
+    return (blob = new Blob([bytesDe64(r.dados)], { type: r.mime || 'application/octet-stream' }));
+  };
+  const urlDe = b => { const u = URL.createObjectURL(b); urls.push(u); return u; };
+  const baixar = async () => {
+    let b = await pegar();
+    if (!b && naWeb()) return C.apiOk('/servidores/arquivo', { servidor: T.serv, caminho: a.caminho });   // a web baixa o blob trancado
+    if (!b && T.serv !== 'local') {   // janela deste computador, arquivo grande de outro servidor: traz para cá primeiro
+      const x = await C.apiOk('/servidores/arquivo', { servidor: T.serv, caminho: a.caminho });
+      const r = await C.apiOk('/servidores/op', { servidor: 'local', op: 'biblioteca_arquivo', args: { caminho: x.caminho } });
+      if (r.dados) b = new Blob([bytesDe64(r.dados)], { type: r.mime });
+    }
+    if (!b) throw new Error('Esse arquivo é grande demais para baixar por aqui (máximo 40 MB).');
+    const l = h('a', { href: urlDe(b), download: a.nome });
+    document.body.append(l); l.click(); l.remove();
+  };
+  const fechar = dialogo(a.nome, [previa, h('p', { class: 'fraco pequeno' }, [tamanho(a.tamanho), dataCurta(a.t)].join(' · '))],
+    [botao('Baixar', baixar, 'principal')]);
+  const fundo = [...document.querySelectorAll('.fundo-modal')].pop();
+  new MutationObserver((_, ob) => { if (!fundo.isConnected) { ob.disconnect(); setTimeout(() => urls.forEach(u => URL.revokeObjectURL(u)), 60000); } }).observe(document.body, { childList: true });
+  const ext = (a.ext || '').toLowerCase(), cabe = a.tamanho <= (naWeb() ? 120000 : 15000000);
+  const nada = txt => previa.replaceChildren(h('p', { class: 'fraco pequeno', style: 'padding:10px 12px;margin:0' }, txt));
+  const tipoPrevia = a.tipo === 'imagem' ? 'imagem' : ext === 'pdf' ? 'pdf' : EXT_TEXTO.test(ext) ? 'texto' : ['audio', 'video'].includes(a.tipo) ? a.tipo : '';
+  if (!tipoPrevia) return nada('Sem prévia para este tipo de arquivo. Use "Baixar".');
+  if (!cabe) return nada('Arquivo grande demais para a prévia. Use "Baixar".');
+  try {
+    const b = await pegar();
+    if (!b) return nada('Arquivo grande demais para a prévia. Use "Baixar".');
+    if (tipoPrevia === 'texto') {
+      const t = await b.slice(0, 200000).text();
+      previa.replaceChildren(ext === 'md' && C.textoRico ? h('div', { style: 'padding:10px 12px' }, C.textoRico(t)) : h('pre', {}, t));
+    } else if (tipoPrevia === 'imagem') previa.replaceChildren(h('img', { src: urlDe(b), alt: a.nome }));
+    else if (tipoPrevia === 'pdf') previa.replaceChildren(h('iframe', { src: urlDe(new Blob([b], { type: 'application/pdf' })), title: a.nome }));
+    else previa.replaceChildren(h(tipoPrevia, { src: urlDe(b), controls: true, style: 'display:block;width:100%' }));
+  } catch (e) { nada(e.message); }
+  return fechar;
 }
 
 // ---------- Fluxos: editor visual em grafo (nós ligados por setas), modelos com miniatura e histórico por nó ----------
@@ -352,6 +429,7 @@ const GRUPOS_NO = ['Entradas', 'Etapas', 'Fluxo', 'Saídas'];
 const COR_NO = { gatilho: '#f5b544', texto: '#f5b544', gota: '#a78bfa', web: '#22d3ee', imagem: '#f472b6', esperar: '#94a3b8',
   condicao: '#fb923c', aprovacao: '#4ade80', avisar: '#60a5fa', arquivo: '#60a5fa' };
 const LARG_NO = 280, PORTA_Y = 23, MAX_NOS = 40;
+const URL_OK = /^https?:\/\/[^/\s]+\.[^/\s]+/;   // mesma regra do cérebro para o nó "Ler página"
 const EST_EXEC = { rodando: ['⏳', 'Rodando', 'azul'], esperando: ['✋', 'Esperando aprovação', 'ambar'], ok: ['✓', 'Concluído', 'verde'],
   erro: ['⚠', 'Erro', 'vermelho'], negado: ['🚫', 'Não aprovado', 'vermelho'], parado: ['⏹', 'Parado', 'cinza'], 'sem-novidade': ['💤', 'Sem novidade', 'cinza'] };
 const EST_PASSO = { ok: ['✓', 'ok', 'verde'], erro: ['⚠', 'erro', 'vermelho'], pulado: ['⏭', 'pulado', 'cinza'], esperando: ['✋', 'esperando', 'ambar'],
@@ -496,13 +574,18 @@ async function telaFluxos() {
         h('button', { class: 'fx-cartao-mini', title: 'Abrir no editor', onclick: abrir }, miniGrafo(f)),
         h('div', { class: 'fx-cartao-txt' },
           h('div', { class: 'linha-topo' }, h('span', { class: 'fluxo-ic' }, iconeFluxo(f.icone, 17)), h('h4', {}, f.nome)),
-          h('p', { class: 'pequeno fraco' }, descGatilho(f.gatilho) + (f.ativo ? '' : ' · desligado') + ` · ${grafo(f).nos.length - 1} nó(s)`),
+          h('p', { class: 'pequeno fraco' }, descGatilho(f.gatilho) + (f.ativo ? '' : ' · desligado') + (k => k === 1 ? ' · 1 nó' : ` · ${k} nós`)(grafo(f).nos.length - 1)),
           ult ? h('p', { class: 'pequeno fx-ult' }, chip(ult.estado), h('span', { class: 'fraco' }, ' ' + dataCurta(ult.inicio))) : h('p', { class: 'pequeno fraco' }, 'Ainda não rodou.'),
           h('div', { class: 'linha fx-cartao-bts' },
             rodando ? botao('⏹ Parar', async () => { await op('fluxo_parar', { id: f.id }); C.aviso('Parando…'); setTimeout(C.recarregar, 800); }, 'perigo')
               : botao('▶ Rodar', async () => { await op('fluxo_rodar', { id: f.id }); C.aviso('Fluxo iniciado.'); setTimeout(C.recarregar, 800); }, 'principal'),
             botao('Editar', abrir),
-            botao(f.ativo ? 'Desligar' : 'Ligar', async () => { await op('fluxo_salvar', { fluxo: Object.assign({}, f, { ativo: !f.ativo }) }); C.recarregar(); }, 'link'),
+            botao(f.ativo ? 'Desligar' : 'Ligar', async () => {
+              const x = await op('fluxo_salvar', { fluxo: Object.assign({}, f, { ativo: !f.ativo }) });
+              const falta = (x.falta || []).map(y => y.texto);
+              if (falta.length) C.aviso(`Não deu para ligar: falta ${falta.length < 2 ? falta[0] : falta.slice(0, -1).join(', ') + ' e ' + falta[falta.length - 1]}. Abra o fluxo e complete.`);
+              C.recarregar();
+            }, 'link'),
             botao('Apagar', async () => { if (!confirm(`Apagar o fluxo "${f.nome}"?`)) return; await op('fluxo_apagar', { id: f.id }); C.recarregar(); }, 'link perigo-txt')))));
     }
     nos.push(grade);
@@ -542,7 +625,7 @@ function execDetalhe(x, f, aberto) {
 function abrirEditor(f) {
   const c = JSON.parse(JSON.stringify(f));
   Object.assign(c, JSON.parse(JSON.stringify(grafo(c))));
-  T.editor = { f: c, sel: null, vista: null, hist: false, exec: null, execs: [], rodando: false, sujo: false };
+  T.editor = { f: c, sel: null, vista: null, hist: false, exec: null, execs: [], rodando: false, sujo: false, novo: !c.id };
   C.recarregar();
 }
 
@@ -552,7 +635,7 @@ function gradeModelos(modelos, aoEscolher) {
     const branco = m.modelo === 'branco';
     return h('button', { class: 'fx-modelo' + (branco ? ' branco' : ''), onclick: () => {
       if (aoEscolher) aoEscolher();
-      abrirEditor({ nome: branco ? 'Novo fluxo' : m.nome, icone: ICONE_MODELO[m.modelo] || m.icone, gatilho: m.gatilho, nos: m.nos, arestas: m.arestas, ativo: true, modelo: m.modelo, gota: g0 });
+      abrirEditor({ nome: branco ? 'Novo fluxo' : m.nome, icone: ICONE_MODELO[m.modelo] || m.icone, gatilho: m.gatilho, nos: m.nos, arestas: m.arestas, ativo: m.ativo !== false, modelo: m.modelo, gota: g0 });
     } }, branco ? h('div', { class: 'fx-mini fx-mini-branco' }, h('span', {}, '＋')) : miniGrafo(m),
     h('h4', {}, iconeFluxo(ICONE_MODELO[m.modelo] || m.icone, 15), ' ' + m.nome), h('p', { class: 'fraco pequeno' }, m.descricao));
   }));
@@ -563,6 +646,9 @@ function escolherModelo() {
   const m = [...document.querySelectorAll('.fundo-modal .modal')].pop();
   if (m) m.classList.add('fx-modal-largo');
 }
+
+// F5 ou fechar a janela com mudanças não salvas no editor de fluxos: o navegador pergunta antes de perder tudo
+addEventListener('beforeunload', ev => { if (T.editor && T.editor.sujo) { ev.preventDefault(); ev.returnValue = ''; } });
 
 /** Editor visual: canvas com grade de pontos, nós arrastáveis, setas entre as portas, zoom e histórico por nó. */
 async function editorFluxo() {
@@ -619,30 +705,72 @@ async function editorFluxo() {
   desenharBtExec();
   const btIcone = h('button', { class: 'fx-icone', title: 'Ícone do fluxo', 'aria-label': 'Escolher o ícone do fluxo',
     onclick: ev => { ev.stopPropagation(); escolherIcone(btIcone, f.icone, v => { f.icone = v; btIcone.replaceChildren(iconeFluxo(v, 18)); E.sujo = true; }); } }, iconeFluxo(f.icone, 18));
+  const chkLigado = h('input', { type: 'checkbox', checked: f.ativo !== false, onchange: ev => { f.ativo = ev.target.checked; mudou(); } });
   acoes(btIcone,
     h('input', { class: 'fx-nome', value: f.nome || '', maxlength: 60, placeholder: 'Nome do fluxo', oninput: ev => { f.nome = ev.target.value; mudou(); } }),
-    h('label', { class: 'fx-ligado', title: 'Ligado: roda sozinho conforme o gatilho' }, h('input', { type: 'checkbox', checked: f.ativo !== false, onchange: ev => { f.ativo = ev.target.checked; mudou(); } }), h('i'), h('span', {}, 'Ligado')),
-    botaoIc('historico', 'Histórico', () => { E.hist = !E.hist; hist.hidden = !E.hist; desenharExec(); }),
+    h('label', { class: 'fx-ligado', title: 'Ligado: roda sozinho conforme o gatilho' }, chkLigado, h('i'), h('span', {}, 'Ligado')),
+    botaoIc('historico', 'Histórico', () => { E.hist = !E.hist; hist.hidden = !E.hist; desenharExec(); if (E.hist) naoCobrir(); }),
     btExec,
-    botao('Salvar', async () => { await salvar(); T.editor = null; C.aviso('Fluxo salvo.'); C.recarregar(); }, 'principal fx-salvar'),
-    botao('Cancelar', () => { if (E.sujo && !confirm('Sair sem salvar as mudanças?')) return; T.editor = null; C.recarregar(); }, 'link fx-cancelar'));
+    botao('Salvar', async () => {
+      const r = await salvar();
+      if (r.falta.some(x => x.no)) return;   // fica no editor com o campo marcado
+      T.editor = null; if (!r.falta.length) C.aviso('Fluxo salvo.'); C.recarregar();
+    }, 'principal fx-salvar'),
+    botao('Cancelar', cancelar, 'link fx-cancelar'));
 
-  async function salvar() {
+  const juntar = l => l.length < 2 ? (l[0] || '') : l.slice(0, -1).join(', ') + ' e ' + l[l.length - 1];
+  /** Campos que faltam e a tela sabe conferir sozinha (endereço da página). */
+  const faltaLocal = () => f.nos.filter(n => n.tipo === 'web' && !URL_OK.test(String(n.url || '').trim()))
+    .map(n => ({ no: n.id, campo: 'url', texto: 'o endereço da página no nó "Ler página"' }));
+  function marcarFalta(l) {
+    for (const x of l) {
+      const c = x.no && cartoes.get(x.no), e = c && c.querySelector(`[data-campo="${x.campo}"]`);
+      if (e) { e.classList.add('fx-falta'); e.setAttribute('aria-invalid', 'true'); }
+    }
+    const pri = l.find(x => x.no && no(x.no));
+    if (pri) { visivel(no(pri.no)); const c = cartoes.get(pri.no), e = c && c.querySelector(`[data-campo="${pri.campo}"]`); if (e) e.focus({ preventScroll: true }); }
+  }
+
+  async function salvar(rodando) {
     if (!String(f.nome || '').trim()) throw new Error('Dê um nome ao fluxo.');
     const r = await op('fluxo_salvar', { fluxo: f });
     Object.assign(f, r.fluxo);
+    chkLigado.checked = f.ativo !== false;
     E.sujo = false;
     clearTimeout(tReg); tReg = 0; E.foto = foto();
     montarTudo();
-    return r.fluxo;
+    const falta = r.falta || [], locais = faltaLocal();
+    const todas = falta.concat(locais.filter(x => !falta.some(y => y.no === x.no && y.campo === x.campo)));
+    if (todas.length && !rodando) {
+      marcarFalta(todas);
+      C.aviso(falta.length ? `Fluxo salvo, mas desligado até completar: falta ${juntar(falta.map(x => x.texto))}.`
+        : `Fluxo salvo. Para ele funcionar, falta ${juntar(locais.map(x => x.texto))}.`);
+    }
+    return { fluxo: r.fluxo, falta: todas };
+  }
+
+  function sair() { T.editor = null; C.recarregar(); }
+  async function cancelar() {
+    if (E.sujo && !confirm('Sair sem salvar as mudanças?')) return;
+    if (!(E.novo && f.id)) return sair();
+    // fluxo novo que foi salvo só porque você clicou em Executar: manter ou apagar
+    const fechar = dialogo('Manter este fluxo?', [h('p', {}, `O fluxo "${f.nome}" foi salvo quando você clicou em Executar fluxo` + (f.ativo !== false ? ' e está ligado.' : '.') + ' Quer manter ou apagar?')], [
+      botao('Apagar o fluxo', async () => {
+        if (E.rodando) await op('fluxo_parar', { id: f.id }).catch(() => {});
+        await op('fluxo_apagar', { id: f.id }); fechar(); C.aviso('Fluxo apagado.'); sair();
+      }, 'perigo'),
+      botao('Manter', () => { fechar(); sair(); }, 'principal')]);
   }
 
   async function executar() {
-    await salvar();
+    const locais = faltaLocal();
+    if (locais.length) { marcarFalta(locais); throw new Error(`Antes de executar, preencha ${juntar(locais.map(x => x.texto))}.`); }
+    await salvar(true);
     await op('fluxo_rodar', { id: f.id });
     E.esperaNovo = Date.now() / 1000 - 3; E.rodando = true; E.hist = true; hist.hidden = false;
     desenharBtExec();
     C.aviso('Fluxo iniciado.');
+    naoCobrir();
     await lerExecs(); desenharExec();
   }
 
@@ -667,7 +795,7 @@ async function editorFluxo() {
   const barra = h('div', { class: 'fx-barra' }, btDesf, btRef, btSel, h('span', { class: 'fx-sep' }),
     icBt('menos', 'Diminuir (Ctrl + rolar)', () => zoomEm(null, null, E.vista.z / 1.2), 'fx-zoom'), pct,
     icBt('mais', 'Aumentar (Ctrl + rolar)', () => zoomEm(null, null, E.vista.z * 1.2), 'fx-zoom'),
-    icBt('ajustar', 'Ajustar à tela (mostrar tudo)', () => ajustar(true)), h('span', { class: 'fx-sep' }), btAdd);
+    icBt('ajustar', 'Ajustar à tela', () => ajustar()), h('span', { class: 'fx-sep' }), btAdd);
   const hist = h('aside', { class: 'fx-hist', hidden: !E.hist });
   const vendo = h('div', { class: 'fx-vendo', hidden: true });   // execução mostrada no canvas (com o histórico fechado)
   const avisoSel = h('div', { class: 'fx-avisosel', hidden: true });
@@ -683,7 +811,7 @@ async function editorFluxo() {
     const n = E.sel.nos.size;
     avisoSel.hidden = !E.ferramenta && n < 2;
     if (avisoSel.hidden) return;
-    avisoSel.replaceChildren(h('span', {}, n ? `${n} selecionado(s)` : 'Arraste para marcar nós'),
+    avisoSel.replaceChildren(h('span', {}, n ? (n === 1 ? '1 selecionado' : `${n} selecionados`) : 'Arraste para marcar nós'),
       n ? h('button', { class: 'fx-ic-bt', title: 'Apagar seleção', 'aria-label': 'Apagar seleção', onclick: () => tirarNos(selNos()) }, C.icone('lixo', 14)) : null,
       n ? h('button', { class: 'fx-ic-bt', title: 'Duplicar seleção', 'aria-label': 'Duplicar seleção', onclick: () => duplicar(selNos()) }, C.icone('copiar', 14)) : null,
       h('button', { class: 'fx-ic-bt', title: 'Sair da seleção (Esc)', 'aria-label': 'Sair da seleção', onclick: () => { selecionar(); ferramenta(false); } }, C.icone('fechar', 13)));
@@ -707,21 +835,34 @@ async function editorFluxo() {
     E.vista = { z, x: cx - r.left - wx * z, y: cy - r.top - wy * z };
     aplicarVista();
   }
-  function ajustar(todo) {
-    const W = palco.clientWidth - (E.hist ? 330 : 0), H = palco.clientHeight - 64;
-    if (W <= 0 || H <= 0) return;
+  /** Largura do canvas que fica à mostra (o painel Histórico, aberto ao lado, cobre a direita). */
+  const largLivre = () => palco.clientWidth - (E.hist && !hist.hidden && !raiz.classList.contains('estreito') ? (hist.offsetWidth || 310) + 20 : 0);
+  const caixaNos = () => {
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
     for (const n of f.nos) {
       const c = cartoes.get(n.id), hh = (c && c.offsetHeight) || 140;
       x1 = Math.min(x1, n.x); y1 = Math.min(y1, n.y); x2 = Math.max(x2, n.x + LARG_NO); y2 = Math.max(y2, n.y + hh);
     }
-    // cabe tudo se der; senão fica legível (mínimo 60%) e começa pelo gatilho, à esquerda
+    return { x1, y1, x2, y2 };
+  };
+  const Z_LEGIVEL = 0.75;   // abaixo disso o texto dos nós fica pequeno demais para ler
+  function ajustar() {
+    const W = largLivre(), H = palco.clientHeight - 64;
+    if (W <= 0 || H <= 0) return;
+    const { x1, y1, x2, y2 } = caixaNos();
+    // cabe tudo se der; senão fica legível (mínimo 75%) e começa pelo gatilho, à esquerda
     const caber = Math.min(1, (W - 80) / (x2 - x1), (H - 60) / (y2 - y1));
-    const z = todo ? Math.max(0.25, caber) : Math.max(0.6, caber);
+    const z = Math.max(Z_LEGIVEL, caber);
     const x = (x2 - x1) * z <= W - 80 ? (W - (x2 - x1) * z) / 2 - x1 * z : 40 - x1 * z;
     const y = (y2 - y1) * z <= H - 60 ? (H - (y2 - y1) * z) / 2 - y1 * z + 8 : 30 - y1 * z;
     E.vista = { z, x, y };
     aplicarVista();
+  }
+  /** O Histórico abriu: se ele cobre algum nó, reajusta a vista para a parte que sobra. */
+  function naoCobrir() {
+    if (!E.vista || raiz.classList.contains('estreito')) return;
+    const { x2 } = caixaNos();
+    if (x2 * E.vista.z + E.vista.x > largLivre() - 10) ajustar();
   }
   const mundo = ev => { const r = palco.getBoundingClientRect(); return { x: (ev.clientX - r.left - E.vista.x) / E.vista.z, y: (ev.clientY - r.top - E.vista.y) / E.vista.z }; };
 
@@ -806,6 +947,7 @@ async function editorFluxo() {
   const alcanca = (de, ate) => { const vis = new Set(), p = [de]; while (p.length) { const x = p.pop(); if (x === ate) return true; if (vis.has(x)) continue; vis.add(x); for (const a of f.arestas) if (a.de === x) p.push(a.para); } return false; };
   const podeLigar = (de, para) => para !== 'gatilho' && de !== para && !f.arestas.some(a => a.de === de && a.para === para) && !alcanca(para, de);
   function ligar(de, para) {
+    if (para === 'gatilho') return C.aviso('O Gatilho é o começo: ele não recebe setas.');
     if (f.arestas.some(a => a.de === de && a.para === para)) return;
     if (alcanca(para, de)) return C.aviso('Essa ligação faria um ciclo: o fluxo precisa sempre andar para a frente.');
     if (f.arestas.length >= 80) return C.aviso('No máximo 80 ligações por fluxo.');
@@ -874,9 +1016,10 @@ async function editorFluxo() {
 
   // ----- cartões dos nós -----
   function campos(n) {
+    const editou = (k, ev) => { n[k] = ev.target.value; ev.target.classList.remove('fx-falta'); ev.target.removeAttribute('aria-invalid'); mudou(); };
     const txt = (k, ph, rows) => rows
-      ? h('textarea', { rows, placeholder: ph, spellcheck: 'false', oninput: ev => { n[k] = ev.target.value; mudou(); } }, n[k] || '')
-      : h('input', { value: n[k] || '', placeholder: ph, oninput: ev => { n[k] = ev.target.value; mudou(); } });
+      ? h('textarea', { rows, placeholder: ph, spellcheck: 'false', 'data-campo': k, oninput: ev => editou(k, ev) }, n[k] || '')
+      : h('input', { value: n[k] || '', placeholder: ph, 'data-campo': k, oninput: ev => editou(k, ev) });
     const rot = (r, e) => h('label', { class: 'fx-campo' }, h('span', {}, r), e);
     const nota = t => h('p', { class: 'fx-nota' }, t);
     const selG = (atual, fn) => { const s = selGotas(atual, gs.length ? gs : [{ id: atual || 'gota', nome: atual || 'gota' }]); s.addEventListener('change', () => { fn(s.value); mudou(); }); return s; };
@@ -884,17 +1027,21 @@ async function editorFluxo() {
       case 'gatilho': return camposGatilho(n, rot, selG);
       case 'texto': return [txt('texto', 'Escreva o texto (tema, instruções, lista…)', 4), nota('{data} vira a data e hora de agora.')];
       case 'gota': return [rot('Gota', selG(n.gota || f.gota, v => { n.gota = v; })), rot('Pedido', txt('pedido', 'O que a gota deve fazer? {anterior} = o que chega pelas setas.', 5))];
-      case 'web': return [rot('Endereço da página', txt('url', 'https://…'))];
+      case 'web': {
+        const e = txt('url', 'https://…');
+        e.addEventListener('blur', () => { if (!URL_OK.test(String(n.url || '').trim())) { e.classList.add('fx-falta'); e.setAttribute('aria-invalid', 'true'); } });
+        return [rot('Endereço da página', e)];
+      }
       case 'imagem': return [nota('Usa a linha “IMAGEM: …” do texto que chega (ou o fim dele). A imagem fica na Biblioteca, em Gota › Fluxos.')];
       case 'esperar': return [rot('Esperar', h('div', { class: 'fx-linha' }, h('input', { type: 'number', min: 1, max: 1440, value: n.minutos || 10, class: 'fx-num',
         onchange: ev => { n.minutos = Math.max(1, Math.min(1440, Math.round(+ev.target.value) || 1)); ev.target.value = n.minutos; mudou(); } }), h('span', { class: 'fraco' }, 'minutos (até 24 h)')))];
       case 'condicao': return [rot('Segue se o texto tiver', txt('contem', 'Ex.: ALERTA')), rot('…e não tiver (opcional)', txt('nao_contem', '')),
         nota('Se não bater, só este caminho para; os outros seguem.')];
       case 'aprovacao': return [rot('Pergunta', txt('texto', 'Pode continuar?')), nota('Aparece em todos os seus aparelhos com o resultado até aqui (espera até 12 h).')];
-      case 'avisar': return [rot('Título do aviso', txt('titulo', f.nome || 'Fluxo')), rot('Gota que avisa', selG(n.gota || f.gota, v => { n.gota = v; }))];
+      case 'avisar': return [rot('Título do aviso', txt('titulo', 'Vazio: o nome do fluxo')), rot('Gota que avisa', selG(n.gota || f.gota, v => { n.gota = v; }))];
       case 'arquivo': return [rot('Nome do arquivo', txt('arquivo', 'Ex.: Resumo {data}')),
         rot('Formato', h('select', { onchange: ev => { n.formato = ev.target.value; mudou(); } }, h('option', { value: 'md', selected: n.formato !== 'txt' }, 'Markdown (.md)'), h('option', { value: 'txt', selected: n.formato === 'txt' }, 'Texto (.txt)'))),
-        nota('Fica na Biblioteca, em Gota › Fluxos.')];
+        nota('{fluxo} vira o nome do fluxo e {data}, a data de hoje. Fica na Biblioteca, em Gota › Fluxos.')];
     }
     return [];
   }
@@ -1082,7 +1229,7 @@ async function editorFluxo() {
         item('colar', 'Colar aqui', 'Ctrl+V', () => colar(null, pos), !clipe),
         item('mais', 'Adicionar nó aqui', '', () => { E.posAdd = { x: Math.round(pos.x / 10) * 10, y: Math.round(pos.y / 10) * 10 }; abrirMenu(); }),
         item('selecao', 'Selecionar tudo', 'Ctrl+A', () => selecionar(f.nos.map(n => n.id))),
-        item('ajustar', 'Mostrar tudo', '', () => ajustar(true))];
+        item('ajustar', 'Ajustar à tela', '', () => ajustar())];
     }
     ctxMenu.replaceChildren(...itens);
     ctxMenu.style.left = ''; ctxMenu.style.top = '';
@@ -1117,7 +1264,7 @@ async function editorFluxo() {
     let x, y;
     if (aqui) { x = aqui.x; y = aqui.y; }
     else if (base) { x = base.x + 340; y = base.y; }
-    else { const W = palco.clientWidth - (E.hist ? 330 : 0); x = (W / 2 - E.vista.x) / E.vista.z - LARG_NO / 2; y = (palco.clientHeight / 2 - E.vista.y) / E.vista.z - 90; }
+    else { const W = largLivre(); x = (W / 2 - E.vista.x) / E.vista.z - LARG_NO / 2; y = (palco.clientHeight / 2 - E.vista.y) / E.vista.z - 90; }
     x = Math.round(x / 10) * 10; y = Math.round(y / 10) * 10;
     const alt = m => ((cartoes.get(m.id) || {}).offsetHeight || 160);
     for (let i = 0; i < 40; i++) {   // não cair em cima de outro nó: desce até achar lugar livre
@@ -1129,7 +1276,7 @@ async function editorFluxo() {
     do id = 'n' + Math.random().toString(36).slice(2, 7); while (no(id));
     const n = Object.assign({ id, tipo, x, y }, {
       texto: { texto: '' }, gota: { gota: f.gota, pedido: '' }, web: { url: 'https://' }, esperar: { minutos: 10 }, condicao: { contem: '' },
-      aprovacao: { texto: 'Pode continuar?' }, avisar: { titulo: f.nome || '' }, arquivo: { arquivo: (f.nome || 'Fluxo') + ' {data}', formato: 'md' },
+      aprovacao: { texto: 'Pode continuar?' }, avisar: { titulo: '' }, arquivo: { arquivo: '{fluxo} {data}', formato: 'md' },
     }[tipo] || {});
     f.nos.push(n);
     if (base) f.arestas.push({ de: base.id, para: n.id });
@@ -1139,15 +1286,32 @@ async function editorFluxo() {
     requestAnimationFrame(() => visivel(n));
   }
   function centrar(n) {
-    const c = cartoes.get(n.id), W = palco.clientWidth - (E.hist ? 330 : 0);
+    const c = cartoes.get(n.id), W = largLivre();
     E.vista.x = W / 2 - (n.x + LARG_NO / 2) * E.vista.z;
     E.vista.y = (palco.clientHeight - 64) / 2 - (n.y + ((c && c.offsetHeight) || 140) / 2) * E.vista.z;
     aplicarVista();
   }
+  /** Traz o nó para a vista sem jogar os outros para fora: se tudo cabe (mesmo a 75%), enquadra tudo;
+   *  senão anda só o necessário para o nó aparecer. */
   function visivel(n) {
-    const v = E.vista, W = palco.clientWidth - (E.hist ? 330 : 0), H = palco.clientHeight - 64;
-    const x = n.x * v.z + v.x, y = n.y * v.z + v.y;
-    if (x < 10 || y < 10 || x + LARG_NO * v.z > W - 10 || y + 160 * v.z > H) centrar(n);
+    const v = E.vista, W = largLivre(), H = palco.clientHeight - 64;
+    const c = cartoes.get(n.id), hh = ((c && c.offsetHeight) || 160) * v.z;
+    const x = n.x * v.z + v.x, y = n.y * v.z + v.y, w = LARG_NO * v.z;
+    if (x >= 10 && y >= 10 && x + w <= W - 10 && y + hh <= H) return;
+    const { x1, y1, x2, y2 } = caixaNos();
+    const z = Math.min(v.z, (W - 80) / (x2 - x1), (H - 60) / (y2 - y1));
+    if (z >= Math.min(v.z, Z_LEGIVEL)) {   // tudo cabe sem ficar pequeno demais
+      E.vista = { z, x: (W - (x2 - x1) * z) / 2 - x1 * z, y: (H - (y2 - y1) * z) / 2 - y1 * z + 8 };
+      return aplicarVista();
+    }
+    if (v.z > Z_LEGIVEL) {   // não cabe: afasta até o mínimo legível (mantendo a ponta esquerda no lugar) para mostrar mais
+      const ex = Math.max(40, x1 * v.z + v.x);
+      v.y = v.y + (y1 * v.z) - y1 * Z_LEGIVEL; v.x = ex - x1 * Z_LEGIVEL; v.z = Z_LEGIVEL;
+      return visivel(n);
+    }
+    if (x + w > W - 10) v.x -= x + w - (W - 40); else if (x < 10) v.x += 40 - x;
+    if (y + hh > H) v.y -= y + hh - (H - 20); else if (y < 10) v.y += 30 - y;
+    aplicarVista();
   }
 
   // ----- arrastar o fundo (mover a vista), pinça com dois dedos, rodinha, seleção por área e toque longo -----
@@ -1264,7 +1428,7 @@ async function editorFluxo() {
       if (n && n.tipo === 'aprovacao' && p.estado === 'esperando') {
         box.append(p.aprovacao
           ? h('div', { class: 'fx-aprovar' }, h('span', {}, 'Esperando a sua aprovação'),
-            botao('Aprovar', async () => { const r = await op('fluxo_aprovar', { id: p.aprovacao, resposta: 'permitir' }); if (!r.ok) C.aviso('Já tinha sido respondido.'); await lerExecs(); desenharExec(); }, 'principal'),
+            botao('Permitir', async () => { const r = await op('fluxo_aprovar', { id: p.aprovacao, resposta: 'permitir' }); if (!r.ok) C.aviso('Já tinha sido respondido.'); await lerExecs(); desenharExec(); }, 'principal'),
             botao('Negar', async () => { const r = await op('fluxo_aprovar', { id: p.aprovacao, resposta: 'negar' }); if (!r.ok) C.aviso('Já tinha sido respondido.'); await lerExecs(); desenharExec(); }, 'perigo'))
           : h('p', { class: 'fx-nota' }, 'Esperando sua aprovação: responda no cartão do chat.'));
       }
@@ -1316,6 +1480,52 @@ async function editorFluxo() {
 
 // ---------- E-mail ----------
 
+/** Conectar uma conta de e-mail neste computador (senha de app; o cérebro testa a leitura e o envio antes de salvar). */
+async function formEmail(box) {
+  let provs = [];
+  try { provs = (await C.apiOk('/email', {})).provedores || []; } catch (e) { C.aviso(e.message); return; }
+  const prov = h('select', { class: 'sel-cfg' }, ...provs.map(p => h('option', { value: p.id }, p.nome)));
+  const email = h('input', { type: 'email', placeholder: 'nome@gmail.com', autocomplete: 'off' });
+  const senha = h('input', { type: 'password', placeholder: 'Senha de app', autocomplete: 'new-password' });
+  const modo = h('select', { class: 'sel-cfg' }, h('option', { value: 'ler' }, 'Só ler'), h('option', { value: 'agir' }, 'Ler e preparar envios'));
+  const outro = { imap_host: h('input', { placeholder: 'imap.exemplo.com' }), imap_porta: h('input', { value: '993', inputmode: 'numeric' }),
+    smtp_host: h('input', { placeholder: 'smtp.exemplo.com' }), smtp_porta: h('input', { value: '465', inputmode: 'numeric' }) };
+  const caixaOutro = h('div', { class: 'email-form-outro', style: 'display:grid;grid-template-columns:1fr 90px;gap:8px' }, h('label', {}, 'Servidor IMAP', outro.imap_host), h('label', {}, 'Porta IMAP', outro.imap_porta),
+    h('label', {}, 'Servidor SMTP', outro.smtp_host), h('label', {}, 'Porta SMTP', outro.smtp_porta));
+  const passos = h('div', { class: 'pequeno' });
+  const msg = h('p', { class: 'pequeno' });
+  const mostrar = () => {
+    const p = provs.find(x => x.id === prov.value) || {};
+    caixaOutro.hidden = p.id !== 'outro';
+    passos.replaceChildren(h('ol', {}, ...(p.passos || []).map(t => h('li', {}, t))),
+      h('div', { class: 'linha' }, ...(p.links || []).map(([t, u]) => h('button', { class: 'link', type: 'button', onclick: () => C.abrir({ url: u }) }, t))));
+  };
+  prov.addEventListener('change', mostrar);
+  email.addEventListener('change', () => {   // adivinha o provedor pelo domínio
+    const dom = (email.value.split('@')[1] || '').toLowerCase();
+    const p = provs.find(x => (x.dominios || []).includes(dom));
+    if (p && p.id !== prov.value) { prov.value = p.id; mostrar(); }
+  });
+  const bt = h('button', { class: 'principal', type: 'submit' }, 'Conectar');
+  const form = h('form', { class: 'email-form cartao2', style: 'display:flex;flex-direction:column;gap:10px;max-width:460px;width:100%;margin:0 auto;padding:16px;text-align:left' }, h('h3', {}, 'Conectar e-mail'),
+    h('label', {}, 'Provedor', prov), passos, h('label', {}, 'E-mail', email), h('label', {}, 'Senha de app', senha), caixaOutro,
+    h('label', {}, 'O que a Gota pode fazer', modo), msg,
+    h('div', { class: 'linha', style: 'justify-content:flex-end' }, h('button', { class: 'secundario', type: 'button', onclick: () => C.recarregar() }, 'Cancelar'), bt));
+  for (const l of form.querySelectorAll('label')) l.style.cssText = 'display:flex;flex-direction:column;gap:4px';
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    bt.disabled = true; msg.className = 'fraco pequeno'; msg.textContent = 'Conectando e testando a leitura e o envio…';
+    const d = { provedor: prov.value, email: email.value, senha: senha.value, modo: modo.value };
+    if (prov.value === 'outro') for (const [k, i] of Object.entries(outro)) d[k] = i.value;
+    try { const r = await C.apiOk('/email/adicionar', d); C.aviso('E-mail conectado: ' + ((r.conta || {}).email || email.value)); C.recarregar(); }
+    catch (e) { msg.className = 'erro-txt pequeno'; msg.textContent = e.message; }
+    finally { bt.disabled = false; senha.value = ''; }
+  });
+  mostrar();
+  box.replaceChildren(form);
+  email.focus();
+}
+
 async function telaEmail() {
   const E = T.email;
   const busca = h('input', { type: 'search', placeholder: 'Buscar e-mails…', value: E.busca, class: 'busca-tela' });
@@ -1324,7 +1534,15 @@ async function telaEmail() {
   let r;
   try { r = await op('email_caixa', { conta: E.conta, pasta: E.pasta, etiqueta: E.etiqueta, busca: E.busca }); }
   catch (e) { return [h('p', { class: 'erro-txt' }, e.message)]; }
-  if (!r.contas.length && !r.itens.length) return vazio('Nenhuma conta de e-mail neste servidor.', 'Conecte com senha de app (Gmail, Outlook, iCloud…) no app da Gota do celular, em Recursos extras › E-mail, ou peça para a gota: "conecte meu e-mail".');
+  if (!r.contas.length && !r.itens.length) {
+    if (T.serv === 'local' && C.api) {   // a janela deste computador conecta aqui mesmo (a senha fica só neste computador)
+      const v = vazio('Nenhuma conta de e-mail neste computador.', 'Conecte o Gmail, o Outlook, o iCloud ou outro com uma senha de app. A Gota lê a caixa de entrada e prepara respostas; só envia quando você mandar.');
+      v.append(h('button', { class: 'principal', onclick: () => formEmail(v) }, 'Conectar e-mail'));
+      return v;
+    }
+    const sv = C.servidores().find(x => x.id === T.serv);
+    return vazio(`Nenhuma conta de e-mail ${sv ? 'no ' + sv.nome : 'neste servidor'}.`, 'O e-mail se conecta no aparelho onde ele fica (a senha não sai de lá): no computador, abra a Gota › E-mail › Conectar e-mail; no celular, Recursos extras › E-mail. Ou peça para a gota de lá: "conecte meu e-mail".');
+  }
   E.conta = r.conta;
   const lado = h('div', { class: 'email-lado' });
   for (const c of r.contas) {
@@ -1409,7 +1627,7 @@ async function abrirEmail(m, r, box) {
 // ---------- CRM ----------
 
 const NOMES_ETAPA = { lead: 'Lead', conversa: 'Em conversa', proposta: 'Proposta', cliente: 'Cliente', perdido: 'Perdido' };
-const NOMES_EST = { pago: 'Pago', atrasado: 'Atrasado', pendente: 'Pendente', cancelado: 'Cancelado' };
+const NOMES_EST = { pago: 'Pago', atrasado: 'Atrasado', pendente: 'Pendente', cancelado: 'Cancelado', reembolsado: 'Reembolsado' };
 const COR_EST = { pago: 'verde', atrasado: 'vermelha', pendente: 'laranja' };
 const dataBr = d => (d || '').split('-').reverse().join('/');
 const dataT = t => t ? new Date(t * 1000).toLocaleDateString('pt-BR') : '';
@@ -1417,9 +1635,10 @@ const numBr = v => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigit
 
 /** Colunas das tabelas do CRM: k (chave), n (título), v (valor para ordenar/exportar), td (célula), num, oculta (padrão). */
 function colunasCrm(r, aba) {
-  const nomeCli = id => (r.clientes.find(c => c.id === id) || {}).nome || '';
+  const ix = indiceCrm(r);
+  const nomeCli = id => (ix.cli.get(id) || {}).nome || '';
   if (aba === 'clientes') {
-    const pags = id => r.pagamentos.filter(p => p.cliente === id);
+    const pags = id => ix.pags.get(id) || [];
     const soma = (id, f) => pags(id).filter(f).reduce((s, p) => s + +p.valor, 0);
     return [
       { k: 'nome', n: 'Nome', v: c => c.nome || '', td: c => h('b', {}, c.nome || '—') },
@@ -1448,9 +1667,35 @@ function colunasCrm(r, aba) {
   ];
 }
 
+/** Clientes por id e pagamentos por cliente (com milhares de registros, procurar na lista a cada célula travava a tela). */
+function indiceCrm(r) {
+  if (r._ix) return r._ix;
+  const cli = new Map(r.clientes.map(c => [c.id, c])), pags = new Map();
+  for (const p of r.pagamentos) { if (!pags.has(p.cliente)) pags.set(p.cliente, []); pags.get(p.cliente).push(p); }
+  return (r._ix = { cli, pags });
+}
+
+/** Pede o CRM em páginas: com milhares de registros, tudo de uma vez não cabe numa mensagem da rede. */
+async function carregarCrm() {
+  let r = null, ini = 0, lim = 400;
+  for (;;) {
+    let x;
+    try { x = await op('crm', { limite: lim, inicio: ini }); } catch (e) {
+      if (/página grande demais/i.test(e.message) && lim > 10) { lim = Math.floor(lim / 2); continue; }   // notas longas: menos itens nesse trecho
+      if (/grande demais/i.test(e.message)) throw new Error('O CRM deste servidor está grande demais para abrir daqui. Atualize a Gota nesse servidor e tente de novo.');
+      throw e;
+    }
+    if (!r) r = x; else { r.clientes.push(...x.clientes); r.pagamentos.push(...x.pagamentos); }
+    if (x.total_clientes == null) return r;   // servidor sem páginas (versão antiga) já manda tudo
+    ini += lim;
+    if (ini >= Math.max(x.total_clientes, x.total_pagamentos)) return r;
+    lim = Math.min(400, lim * 2);
+  }
+}
+
 async function telaCrm() {
   acoes(seletorServidor(), botao('＋ Cliente', () => editarCliente({})), botao('＋ Pagamento', () => editarPagamento({})), botao('Importar CSV', importarCsv, 'link'));
-  const r = await op('crm');
+  const r = await carregarCrm();
   T.crm = r;
   const s = r.resumo, aba = T.crmAba;
   T.crmFiltro = T.crmFiltro || { clientes: { q: '', est: '' }, pagamentos: { q: '', est: '' } };
@@ -1531,13 +1776,14 @@ async function telaCrm() {
       h('button', { class: 'link', onclick: ev => { ocultas = cols.filter(c => c.oculta).map(c => c.k); guardarPref(chaveOcultas, ocultas); desenhar(); ev.target.closest('.pop-tela')._fechar(); } }, 'Voltar ao padrão'));
   });
   btExp.addEventListener('click', () => {
-    const vs = ehTabela ? visiveis() : cols.filter(c => !c.oculta);
+    const vs = ehTabela ? visiveis() : cols.filter(c => !c.oculta), l = linhas();
+    if (!l.length) return C.aviso('Nenhuma linha para exportar com esse filtro.');
     const nome = `CRM ${aba} ${new Date().toISOString().slice(0, 10)}`;
-    const csv = csvDe(vs, linhas());
+    const csv = csvDe(vs, l);
     const local = servidoresV2().some(x => x.id === 'local');
     if (!local) return baixarCsv(csv, nome);   // na web: download do navegador
     // na janela do computador o download do navegador pode não funcionar: o cérebro grava em Downloads e abre
-    popover(btExp, h('div', { class: 'pop-tit' }, `Exportar ${linhas().length} linha(s) · ${vs.length} coluna(s)`),
+    popover(btExp, h('div', { class: 'pop-tit' }, `Exportar ${l.length === 1 ? '1 linha' : l.length.toLocaleString('pt-BR') + ' linhas'} · ${vs.length === 1 ? '1 coluna' : vs.length + ' colunas'}`),
       h('button', { class: 'menu-linha', onclick: async ev => { ev.target.closest('.pop-tela')._fechar(); try { const x = await C.apiOk('/servidores/op', { servidor: 'local', op: 'crm_exportar', args: { csv, nome } }); C.aviso('Salvo em ' + x.caminho); C.abrir({ caminho: x.caminho }); } catch (e) { C.aviso(e.message); } } },
         C.icone('pasta', 15), 'Salvar em Downloads e abrir'),
       h('button', { class: 'menu-linha', onclick: ev => { ev.target.closest('.pop-tela')._fechar(); baixarCsv(csv, nome); } }, C.icone('baixar', 15), 'Baixar pelo navegador'));
@@ -1548,7 +1794,11 @@ async function telaCrm() {
 
 /** CSV com ";" e vírgula decimal (abre direto no Excel em português e no Google Planilhas). */
 function csvDe(cols, linhas) {
-  const cel = v => { const t = typeof v === 'number' ? numBr(v) : String(v == null ? '' : v); return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  const cel = v => {
+    let t = typeof v === 'number' ? numBr(v) : String(v == null ? '' : v);
+    if (typeof v !== 'number' && /^[=+\-@\t\r]/.test(t)) t = "'" + t;   // o Excel não roda como fórmula um nome como =HYPERLINK(…)
+    return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+  };
   return [cols.map(c => cel(c.n)).join(';'), ...linhas.map(x => cols.map(c => cel(c.v(x))).join(';'))].join('\r\n') + '\r\n';
 }
 function baixarCsv(csv, nome) {
@@ -1558,23 +1808,52 @@ function baixarCsv(csv, nome) {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
+/** Quadro por etapa: arraste o cartão para outra coluna para mudar a etapa; até 50 cartões por coluna, com "Ver mais". */
 function kanbanCrm(r, clientes) {
+  const ix = indiceCrm(r);
+  T.crmKanbanMais = T.crmKanbanMais || {};
+  const cartao = c => {
+    const devido = (ix.pags.get(c.id) || []).filter(p => p.estado === 'pendente').reduce((s2, p) => s2 + +p.valor, 0);
+    return h('button', { class: 'cartao clicavel cli', draggable: 'true', title: 'Clique para abrir; arraste para outra etapa', onclick: () => editarCliente(c),
+      ondragstart: ev => { ev.dataTransfer.setData('text/plain', c.id); ev.dataTransfer.effectAllowed = 'move'; ev.currentTarget.classList.add('arrastando'); },
+      ondragend: ev => ev.currentTarget.classList.remove('arrastando') },
+    h('b', {}, c.nome || '(sem nome)'), c.empresa ? h('small', { class: 'fraco' }, ' · ' + c.empresa) : null,
+    c.email || c.telefone ? h('div', { class: 'fraco pequeno corta' }, [c.email, c.telefone].filter(Boolean).join(' · ')) : null,
+    devido ? h('div', { class: 'pequeno laranja-txt' }, 'a receber ' + reais(devido)) : null);
+  };
   return h('div', { class: 'kanban' }, ...r.etapas.map(et => {
     const cs = clientes.filter(c => (c.etapa || 'lead') === et);
-    return h('div', { class: 'coluna' }, h('div', { class: 'coluna-cab' }, NOMES_ETAPA[et], h('span', { class: 'etiqueta' }, String(cs.length))),
-      ...cs.map(c => {
-        const devido = r.pagamentos.filter(p => p.cliente === c.id && p.estado === 'pendente').reduce((s2, p) => s2 + +p.valor, 0);
-        return h('button', { class: 'cartao clicavel cli', onclick: () => editarCliente(c) }, h('b', {}, c.nome), c.empresa ? h('small', { class: 'fraco' }, ' · ' + c.empresa) : null,
-          c.email || c.telefone ? h('div', { class: 'fraco pequeno corta' }, [c.email, c.telefone].filter(Boolean).join(' · ')) : null,
-          devido ? h('div', { class: 'pequeno laranja-txt' }, 'a receber ' + reais(devido)) : null);
-      }));
+    let mostra = T.crmKanbanMais[et] || 50;
+    const lista = h('div', { class: 'coluna-lista' });
+    const desenhar = () => {
+      const resto = cs.length - mostra;
+      lista.replaceChildren(...cs.slice(0, mostra).map(cartao),
+        resto > 0 ? h('button', { class: 'link pequeno', onclick: () => { mostra += 50; T.crmKanbanMais[et] = mostra; desenhar(); } }, `Ver mais (${resto === 1 ? '1 restante' : resto.toLocaleString('pt-BR') + ' restantes'})`) : null);
+    };
+    desenhar();
+    const col = h('div', { class: 'coluna', 'data-etapa': et,
+      ondragover: ev => { if ([...ev.dataTransfer.types].includes('text/plain')) { ev.preventDefault(); col.classList.add('soltar'); } },
+      ondragleave: ev => { if (!col.contains(ev.relatedTarget)) col.classList.remove('soltar'); },
+      ondrop: async ev => {
+        ev.preventDefault(); col.classList.remove('soltar');
+        const c = ix.cli.get(ev.dataTransfer.getData('text/plain'));
+        if (!c || (c.etapa || 'lead') === et) return;
+        try { await op('crm_cliente', { cliente: { id: c.id, etapa: et } }); C.aviso(`${c.nome || 'Cliente'} agora está em ${NOMES_ETAPA[et]}.`); C.recarregar(); } catch (e) { C.aviso(e.message); }
+      } },
+    h('div', { class: 'coluna-cab' }, NOMES_ETAPA[et], h('span', { class: 'etiqueta' }, String(cs.length))), lista);
+    return col;
   }));
 }
 
+/** Resumo para "Perguntar à gota": no máximo 50 linhas de cada tipo (o CRM inteiro não cabe no pedido). */
 function resumoCrm(r) {
-  const nome = id => (r.clientes.find(c => c.id === id) || {}).nome || 'sem cliente';
-  return 'Clientes:\n' + r.clientes.map(c => `- ${c.nome} (${NOMES_ETAPA[c.etapa] || 'Lead'})${c.notas ? ': ' + c.notas.slice(0, 120) : ''}`).join('\n') +
-    '\n\nPagamentos pendentes:\n' + r.pagamentos.filter(p => p.estado === 'pendente').map(p => `- ${nome(p.cliente)}: ${reais(p.valor)} vence ${p.vencimento || '?'} (${p.descricao || ''})`).join('\n');
+  const ix = indiceCrm(r), MAX = 50;
+  const nome = id => (ix.cli.get(id) || {}).nome || 'sem cliente';
+  const ativos = r.clientes.filter(c => c.etapa !== 'perdido');
+  const pend = r.pagamentos.filter(p => p.estado === 'pendente').sort((a, b) => String(a.vencimento || '9').localeCompare(String(b.vencimento || '9')));
+  const mais = (n, tipo) => n > MAX ? `\n(e mais ${(n - MAX).toLocaleString('pt-BR')} ${tipo})` : '';
+  return 'Clientes:\n' + ativos.slice(0, MAX).map(c => `- ${c.nome} (${NOMES_ETAPA[c.etapa] || 'Lead'})${c.notas ? ': ' + c.notas.slice(0, 120) : ''}`).join('\n') + mais(ativos.length, 'clientes') +
+    '\n\nPagamentos pendentes (os que vencem primeiro):\n' + pend.slice(0, MAX).map(p => `- ${nome(p.cliente)}: ${reais(p.valor)} vence ${p.vencimento || '?'} (${p.descricao || ''})`).join('\n') + mais(pend.length, 'pagamentos pendentes');
 }
 
 function editarCliente(c) {
@@ -1583,7 +1862,7 @@ function editarCliente(c) {
   f.etapa = h('select', {}, ...Object.entries(NOMES_ETAPA).map(([k, n]) => h('option', { value: k, selected: (c.etapa || 'lead') === k }, n)));
   f.notas = h('textarea', { rows: 4 }, c.notas || '');
   const pags = c.id ? (T.crm.pagamentos || []).filter(p => p.cliente === c.id) : [];
-  const fechar = dialogo(c.id ? c.nome : 'Novo cliente', [inp('nome', 'Nome'), inp('empresa', 'Empresa'), inp('email', 'E-mail', 'email'), inp('telefone', 'Telefone'),
+  const fechar = dialogo(c.id ? c.nome || 'Cliente' : 'Novo cliente', [inp('nome', 'Nome'), inp('empresa', 'Empresa'), inp('email', 'E-mail', 'email'), inp('telefone', 'Telefone'),
     campo('Etapa', f.etapa), campo('Notas', f.notas),
     pags.length ? h('div', { class: 'pequeno', style: 'margin-top:10px' }, h('b', {}, 'Pagamentos'), ...pags.map(p => h('div', { class: 'fraco' }, `${(p.vencimento || '').split('-').reverse().join('/')} · ${reais(p.valor)} · ${p.estado}`))) : null], [
     botao('Salvar', async () => {
@@ -1592,6 +1871,7 @@ function editarCliente(c) {
     }, 'principal'),
     c.id ? botao('＋ Pagamento', () => { fechar(); editarPagamento({ cliente: c.id }); }) : null,
     c.id ? botao('Apagar', async () => { if (!confirm('Apagar este cliente?')) return; await op('crm_apagar', { tipo: 'cliente', id: c.id }); fechar(); C.recarregar(); }, 'link perigo-txt') : null].filter(Boolean));
+  f.nome.focus();
 }
 
 function editarPagamento(p) {
@@ -1600,7 +1880,7 @@ function editarPagamento(p) {
   const desc = h('input', { value: p.descricao || '', placeholder: 'Ex.: Mensalidade de dezembro' });
   const valor = h('input', { value: p.valor ? Number(p.valor).toFixed(2).replace('.', ',') : '', placeholder: '0,00', inputmode: 'decimal' });
   const venc = h('input', { type: 'date', value: p.vencimento || new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10) });
-  const estado = h('select', {}, ...[['pendente', 'Pendente'], ['pago', 'Pago'], ['cancelado', 'Cancelado']].map(([k, n]) => h('option', { value: k, selected: (p.estado || 'pendente') === k }, n)));
+  const estado = h('select', {}, ...[['pendente', 'Pendente'], ['pago', 'Pago'], ['cancelado', 'Cancelado'], ['reembolsado', 'Reembolsado']].map(([k, n]) => h('option', { value: k, selected: (p.estado || 'pendente') === k }, n)));
   const link = h('input', { value: p.link || '', placeholder: 'Link de pagamento (Mercado Pago, Hotmart…) opcional' });
   const fechar = dialogo(p.id ? 'Pagamento' : 'Novo pagamento', [campo('Cliente', cli), campo('Descrição', desc), campo('Valor (R$)', valor), campo('Vencimento', venc), campo('Situação', estado), campo('Link', link)], [
     botao('Salvar', async () => {
@@ -1609,6 +1889,7 @@ function editarPagamento(p) {
     }, 'principal'),
     p.link ? botao('Abrir link', () => C.abrir({ url: p.link })) : null,
     p.id ? botao('Apagar', async () => { if (!confirm('Apagar este pagamento?')) return; await op('crm_apagar', { tipo: 'pagamento', id: p.id }); fechar(); C.recarregar(); }, 'link perigo-txt') : null].filter(Boolean));
+  (p.cliente || p.id ? desc : cli).focus();
 }
 
 /** Divide um CSV em pedaços de até ~max caracteres, só em quebras de linha fora de aspas, repetindo o cabeçalho. */
@@ -1627,18 +1908,38 @@ function partesCsv(texto, max) {
   return out.length ? out : [texto];
 }
 
+/** Texto do arquivo CSV: UTF-8 quando for, senão Windows-1252 (o Excel e sistemas antigos gravam assim; "José" não vira "Jos�"). */
+async function textoCsv(f) {
+  const b = await f.arrayBuffer();
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return new TextDecoder('windows-1252').decode(b); }
+}
+
 function importarCsv() {
   const arq = h('input', { type: 'file', accept: '.csv,text/csv' });
-  const origem = h('select', {}, ...[['mercadopago', 'Mercado Pago'], ['hotmart', 'Hotmart'], ['csv', 'Planilha (CSV)']].map(([k, n]) => h('option', { value: k }, n)));
-  const fechar = dialogo('Importar pagamentos', [h('p', { class: 'fraco pequeno' }, 'Exporte o relatório de vendas/pagamentos em CSV (Mercado Pago › Relatórios, Hotmart › Vendas) e escolha o arquivo. A Gota acha as colunas de nome, valor, data e situação.'),
-    campo('De onde vem', origem), campo('Arquivo CSV', arq)], [
+  const origem = h('select', {}, ...[['mercadopago', 'Mercado Pago'], ['hotmart', 'Hotmart'], ['csv', 'Planilha de pagamentos (CSV)'], ['clientes', 'Lista de clientes (CSV)']].map(([k, n]) => h('option', { value: k }, n)));
+  const prog = h('p', { class: 'pequeno', hidden: true });
+  const fechar = dialogo('Importar CSV', [h('p', { class: 'fraco pequeno' }, 'Exporte o relatório de vendas/pagamentos em CSV (Mercado Pago › Relatórios, Hotmart › Vendas) e escolha o arquivo. A Gota acha as colunas de nome, valor, data e situação. Sem coluna de valor, o arquivo entra como lista de clientes (nome, e-mail, telefone, empresa).'),
+    campo('De onde vem', origem), campo('Arquivo CSV', arq), prog], [
     botao('Importar', async () => {
       const f = arq.files[0]; if (!f) throw new Error('Escolha o arquivo.');
-      // arquivo grande vai em partes (cada uma com o cabeçalho), para caber no limite de mensagem da rede
-      const partes = partesCsv(await f.text(), 150000);
-      let importados = 0, repetidos = 0;
-      for (const p of partes) { const r = await op('crm_importar', { csv: p, origem: origem.value }); importados += r.importados || 0; repetidos += r.repetidos || 0; }
-      fechar(); C.aviso(`${importados} pagamento(s) importado(s).` + (repetidos ? ` ${repetidos} já estavam no CRM e foram pulados.` : '')); T.crmAba = 'pagamentos'; C.recarregar();
+      // arquivo grande vai em partes pequenas (cada uma com o cabeçalho): cabe na mensagem da rede e dá para mostrar o progresso
+      const texto = await textoCsv(f);
+      const partes = partesCsv(texto, 40000);
+      const total = partes.reduce((s, p) => s + Math.max(0, p.split('\n').filter(l => l.trim()).length - 1), 0);
+      let importados = 0, novos = 0, repetidos = 0, invalidas = 0, feitas = 0, modo = 'pagamentos';
+      prog.hidden = false;
+      for (const p of partes) {
+        prog.textContent = `Importando… ${feitas.toLocaleString('pt-BR')}/${total.toLocaleString('pt-BR')}`;
+        const r = await op('crm_importar', { csv: p, origem: origem.value });
+        importados += r.importados || 0; novos += r.clientes_novos || 0; repetidos += r.repetidos || 0; invalidas += r.invalidas || 0; modo = r.modo || modo;
+        feitas += Math.max(0, p.split('\n').filter(l => l.trim()).length - 1);
+      }
+      fechar();
+      const n = x => x.toLocaleString('pt-BR'), cli = modo === 'clientes';
+      C.aviso((cli ? (novos === 1 ? '1 cliente importado.' : `${n(novos)} clientes importados.`) : (importados === 1 ? '1 pagamento importado.' : `${n(importados)} pagamentos importados.`)) +
+        (repetidos ? (repetidos === 1 ? ' 1 já estava no CRM e foi pulado.' : ` ${n(repetidos)} já estavam no CRM e foram pulados.`) : '') +
+        (invalidas ? ` ${invalidas === 1 ? '1 linha ficou' : n(invalidas) + ' linhas ficaram'} de fora (${cli ? 'sem nome nem e-mail' : 'valor ilegível'} ou aspas sem fechar).` : ''));
+      T.crmAba = cli ? 'clientes' : 'pagamentos'; C.recarregar();
     }, 'principal')]);
 }
 
@@ -1695,15 +1996,18 @@ async function telaLoja() {
             l.length > 6 ? h('button', { class: 'link ver-tudo', onclick: ir('apps', c) }, 'Ver tudo', C.icone('seta', 13)) : null),
           h('div', { class: 'lista-apps' }, ...l.slice(0, 6).map(linhaApp)))));
       };
-      busca.addEventListener('change', async () => {
+      let vez = 0;
+      busca.addEventListener('input', aoDigitar(async () => {
+        const minha = ++vez;   // respostas atrasadas de uma busca anterior não sobrescrevem a atual
         if (!busca.value.trim()) return secoes();
         corpo.replaceChildren(h('p', { class: 'fraco' }, 'Buscando…'));
         try {
           const itens = (await op('loja_buscar', { q: busca.value })).itens || [];
+          if (minha !== vez) return;
           corpo.replaceChildren(h('div', { class: 'cat-cab' }, h('h3', {}, 'Resultados', h('span', { class: 'fraco' }, String(itens.length)))),
             itens.length ? h('div', { class: 'lista-apps' }, ...itens.map(linhaApp)) : vazio('Nada no catálogo com esse nome.', 'Tente outra palavra ou adicione uma integração personalizada.'));
-        } catch (e) { corpo.replaceChildren(h('p', { class: 'erro-txt' }, e.message)); }
-      });
+        } catch (e) { if (minha === vez) corpo.replaceChildren(h('p', { class: 'erro-txt' }, e.message)); }
+      }));
       secoes();
       nos.push(h('div', { class: 'loja-barra' }, busca, h('button', { class: 'principal', onclick: ir('custom') }, '＋ Adicionar personalizado')), corpo);
     }
@@ -1730,7 +2034,7 @@ async function telaLoja() {
       h('p', { class: 'fraco pequeno' }, 'Vêm com a Gota e valem em toda resposta da gota onde estiverem ligados.'),
       h('div', { class: 'grade' }, ...r.habilidades.map(hb => h('div', { class: 'cartao' }, h('h4', {}, (hb.icone ? hb.icone + ' ' : '') + hb.nome), h('p', { class: 'fraco pequeno' }, hb.descricao),
         h('div', { class: 'abas-tela' }, ...r.gotas.map(g => h('button', { class: 'chip-op' + (hb.em.includes(g.id) ? ' sel' : ''), title: hb.em.includes(g.id) ? 'Tirar desta gota' : 'Ligar nesta gota',
-          onclick: async () => { try { await op('loja_instalar', { tipo: 'habilidade', id: hb.id, gota: g.id }); C.recarregar(); } catch (e) { C.aviso(e.message); } } }, (hb.em.includes(g.id) ? '✓ ' : '') + g.nome)))))));
+          onclick: async () => { try { await op('loja_instalar', { tipo: 'habilidade', id: hb.id, gota: g.id }); C.aviso(`"${hb.nome}" ${hb.em.includes(g.id) ? 'desligado' : 'ligado'} na ${g.nome}.`); C.recarregar(); } catch (e) { C.aviso(e.message); } } }, (hb.em.includes(g.id) ? '✓ ' : '') + g.nome)))))));
   }
   if (T.lojaAba === 'canais') {
     nos.push(tit('Canais', 'Fale com uma gota fora do app. As mensagens chegam e saem por este servidor; só os chats que você vincular são atendidos.'));
@@ -1777,11 +2081,18 @@ async function telaLoja() {
 /** Seus apps › Gerenciar: o que cada gota pode fazer, entrar de novo e desconectar. */
 // ----- Canais (Loja): Telegram -----
 
-const EST_TG = { ligado: ['Ligado', 'verde'], sem_token: ['Sem acesso ao token', 'laranja'], erro: ['Com erro', 'vermelha'], parado: ['Parado', 'laranja'], desligado: ['Desligado', ''] };
+const EST_TG = { ligado: ['Ligado', 'verde'], sem_token: ['Sem acesso ao token', 'laranja'], erro: ['Com erro', 'vermelha'], parado: ['Pausado', ''], desligado: ['Desligado', ''] };
 
 function cartaoTelegram(c) {
   const t = c.telegram, gs = c.gotas || [];
   const ctx = h('div', { class: 'canal-cartao' });
+  // muda o cartão na hora com a resposta do servidor (sem recarregar a Loja inteira), com "…" no botão enquanto espera
+  const agir = (txt, cls, rotuloEspera, args, antes) => botao(txt, async ev => {
+    if (antes && !antes()) return;
+    const b = ev.currentTarget; b.textContent = rotuloEspera; ctx.classList.add('esperando');
+    try { const r = await op('canais', args); ctx.replaceWith(cartaoTelegram(r)); }
+    finally { b.textContent = txt; ctx.classList.remove('esperando'); }
+  }, cls);
   const cab = h('div', { class: 'app-linha' }, h('span', { class: 'app-logo', style: 'background:#229ED9' }, 'T'),
     h('span', { class: 'app-txt' }, h('b', {}, 'Telegram', t.bot ? h('span', { class: 'fraco papel-loja' }, '@' + t.bot) : null),
       h('small', {}, t.bot ? 'Mensagens para o bot vão para a gota escolhida, e a resposta volta no Telegram (com os botões).' : 'Crie um bot no @BotFather (/newbot), copie o token e cole aqui.')),
@@ -1793,7 +2104,7 @@ function cartaoTelegram(c) {
     const sg = h('select', {}, ...gs.map(g => h('option', { value: g.id }, g.nome)));
     ctx.append(h('div', { class: 'canal-form' }, campo('Token do bot', tok), campo('Gota que responde', sg),
       h('p', { class: 'fraco pequeno' }, 'O token fica guardado no Cofre (nenhuma gota tem acesso a ele).'),
-      botao('Ligar o Telegram', async () => { const r = await op('canais', { acao: 'telegram_token', token: tok.value.trim(), gota: sg.value }); tok.value = ''; mostrarCodigoTg(r); }, 'principal')));
+      botao('Ligar o Telegram', async () => { if (!tok.value.trim()) throw new Error('Cole o token do bot.'); const r = await op('canais', { acao: 'telegram_token', token: tok.value.trim(), gota: sg.value }); tok.value = ''; mostrarCodigoTg(r); }, 'principal')));
     return ctx;
   }
   const sg = h('select', {}, ...gs.map(g => h('option', { value: g.id, selected: g.id === t.gota }, g.nome)));
@@ -1801,12 +2112,12 @@ function cartaoTelegram(c) {
   ctx.append(h('div', { class: 'canal-form' }, campo('Gota que responde', sg)),
     h('div', { class: 'cat-cab' }, h('h3', {}, 'Chats vinculados', h('span', { class: 'fraco' }, String(t.chats.length)))),
     t.chats.length ? h('div', { class: 'lista-seus' }, ...t.chats.map(x => h('div', { class: 'app-linha' }, h('span', { class: 'app-txt' }, h('b', {}, x.nome), h('small', { class: 'fraco' }, 'desde ' + dataCurta(x.t))),
-      botao('Desvincular', async () => { await op('canais', { acao: 'desvincular', chat: x.id }); C.recarregar(); }, 'secundario'))))
+      agir('Desvincular', 'secundario', 'Desvinculando…', { acao: 'desvincular', chat: x.id }))))
       : h('p', { class: 'fraco pequeno' }, 'Nenhum chat ainda. Toque em "Vincular meu Telegram".'),
     h('div', { class: 'linha' },
       botao('Vincular meu Telegram', async () => mostrarCodigoTg(await op('canais', { acao: 'codigo' })), 'principal'),
-      botao(t.ativo ? 'Pausar' : 'Ligar', async () => { await op('canais', { acao: 'ligar', ativo: !t.ativo }); C.recarregar(); }, 'secundario'),
-      botao('Remover', async () => { if (!confirm('Remover o canal do Telegram? O token sai do cofre e os chats são desvinculados.')) return; await op('canais', { acao: 'remover' }); C.recarregar(); }, 'secundario')));
+      agir(t.ativo ? 'Pausar' : 'Ligar', 'secundario', t.ativo ? 'Pausando…' : 'Ligando…', { acao: 'ligar', ativo: !t.ativo }),
+      agir('Remover', 'secundario', 'Removendo…', { acao: 'remover' }, () => confirm('Remover o canal do Telegram? O token sai do cofre e os chats são desvinculados.'))));
   return ctx;
 }
 
@@ -1830,27 +2141,36 @@ function chipsGotas(gotas, sel, aoMudar) {
 
 function linhaHab(x, gotas) {
   const origem = ORIGEM_HAB(x.origem) + (x.origem.valor && /^https?:/.test(x.origem.valor) ? ' · ' + dominio(x.origem.valor) : '');
-  const ligar = async (gid, sim) => { try { await op('habilidade', { acao: 'ligar', id: x.id, gota: gid, sim }); C.recarregar(); } catch (e) { C.aviso(e.message); } };
+  const ligar = async (gid, sim) => {
+    try {
+      await op('habilidade', { acao: 'ligar', id: x.id, gota: gid, sim });
+      const g = gotas.find(y => y.id === gid);
+      C.aviso(`"${x.titulo}" ${sim ? 'ligada' : 'desligada'} na ${g ? g.nome : 'gota'}.`);
+      C.recarregar();
+    } catch (e) { C.aviso(e.message); }
+  };
   const mais = ev => popover(ev.currentTarget,
     h('button', { class: 'menu-linha', onclick: ev => { ev.target.closest('.pop-tela')._fechar(); verHab(x).catch(e => C.aviso(e.message)); } }, C.icone('editar', 15), 'Ver e editar'),
     ['git', 'url', 'pasta', 'gota'].includes(x.origem.tipo) ? h('button', { class: 'menu-linha', onclick: ev => { ev.target.closest('.pop-tela')._fechar(); atualizarHab(x); } }, C.icone('reiniciar', 15), 'Procurar atualização') : null,
     x.tem_anterior ? h('button', { class: 'menu-linha', onclick: async ev => { ev.target.closest('.pop-tela')._fechar(); try { await op('habilidade', { acao: 'voltar', id: x.id }); C.aviso('Voltei para a versão anterior.'); C.recarregar(); } catch (e) { C.aviso(e.message); } } }, C.icone('voltar', 15), 'Voltar à versão anterior') : null,
     h('button', { class: 'menu-linha perigo', onclick: async ev => { ev.target.closest('.pop-tela')._fechar(); if (!confirm(`Remover a habilidade "${x.titulo}"? As gotas deixam de usá-la.`)) return; try { await op('habilidade', { acao: 'remover', id: x.id }); C.recarregar(); } catch (e) { C.aviso(e.message); } } }, C.icone('lixo', 15), 'Remover'));
   return h('div', { class: 'seu-app hab-linha' },
-    h('div', { class: 'app-linha' }, h('span', { class: 'app-logo hab-logo', style: 'background:' + tomApp(x.id) }, x.icone || x.titulo.slice(0, 1).toUpperCase()),
+    h('div', { class: 'app-linha' }, h('span', { class: 'app-logo hab-logo', style: 'background:' + tomApp(x.id) }, x.icone || C.icone('brilho', 18)),
       h('span', { class: 'app-txt' }, h('b', {}, x.titulo, x.versao ? h('span', { class: 'etiqueta' }, 'v' + x.versao) : null,
         x.scripts.length ? h('span', { class: 'etiqueta laranja', title: x.scripts.join('\n') }, x.scripts.length + ' script' + (x.scripts.length > 1 ? 's' : '')) : null),
         h('small', { title: x.descricao }, x.descricao), h('small', { class: 'fraco' }, `${origem} · revisão ${x.revisao}` + (x.commit ? ' · ' + x.commit.slice(0, 7) : '') + ' · ' + dataCurta(x.atualizada_em))),
-      h('button', { class: 'redondo', title: 'Mais', onclick: mais }, C.icone('menu', 18))),
+      h('button', { class: 'redondo', title: 'Mais opções', 'aria-label': 'Mais opções', onclick: mais }, C.icone('mais-h', 18))),
     chipsGotas(gotas, x.gotas, ligar));
 }
 
 async function verHab(x) {
   const r = await op('habilidade', { acao: 'ver', id: x.id });
   const txt = h('textarea', { class: 'hab-texto', spellcheck: 'false' }); txt.value = r.texto;
-  const fechar = dialogo(x.titulo, [h('p', { class: 'fraco pequeno' }, `Pasta: ${r.pasta}`),
+  const deFora = ['git', 'url', 'pasta'].includes((x.origem || {}).tipo);
+  const fechar = dialogo(x.titulo, [
     r.arquivos.length > 1 ? h('details', {}, h('summary', { class: 'pequeno' }, `${r.arquivos.length} arquivos`), h('pre', { class: 'pequeno hab-arqs' }, r.arquivos.join('\n'))) : null,
-    txt, h('p', { class: 'fraco pequeno' }, 'Salvar cria uma revisão nova; a anterior fica guardada para voltar.')], [
+    txt, h('p', { class: 'fraco pequeno' }, 'Salvar cria uma revisão nova; a anterior fica guardada para voltar.'),
+    deFora ? h('p', { class: 'fraco pequeno' }, 'Atenção: se depois você usar "Procurar atualização" e atualizar, a versão de quem fez a habilidade substitui as suas edições (a sua fica guardada em "Voltar à versão anterior").') : null], [
     botao('Salvar', async () => { await op('habilidade', { acao: 'editar', id: x.id, texto: txt.value }); fechar(); C.aviso('Habilidade salva.'); C.recarregar(); }, 'principal')]);
 }
 
@@ -1859,21 +2179,25 @@ async function atualizarHab(x) {
   const r = await op('habilidade', { acao: 'procurar', id: x.id }).catch(e => { C.aviso(e.message); return null; });
   if (!r) return;
   if (!r.mudou) return C.aviso(r.motivo ? 'Não dá para procurar: ' + r.motivo : 'Já está na versão mais nova.');
-  const fechar = dialogo('Atualização de ' + x.titulo, [h('p', {}, `Versão instalada: ${r.versao_atual || '—'} · nova: ${r.info.versao || '—'}`), ...avisosHab(r)], [
+  const fechar = dialogo('Atualização de ' + x.titulo, [h('p', {}, `Versão instalada: ${r.versao_atual || '—'} · nova: ${r.info.versao || '—'}`),
+    x.revisao > 1 ? h('p', { class: 'fraco pequeno' }, 'Atualizar troca o texto atual (inclusive edições feitas aqui) pela versão nova. A atual fica guardada para voltar.') : null, ...avisosHab(r)], [
     botao('Atualizar', async () => { await op('habilidade', { acao: 'instalar', token: r.token, caminho: r.caminho }); fechar(); C.aviso('Atualizada. A versão anterior ficou guardada.'); C.recarregar(); }, 'principal')]);
 }
 
 function avisosHab(p) {
   return [p.avisos && p.avisos.length ? h('div', { class: 'hab-aviso' }, C.icone('alerta', 16), h('div', {}, ...p.avisos.map(a => h('p', {}, a)))) : null,
-    h('details', {}, h('summary', { class: 'pequeno' }, `${p.arquivos.length} arquivo(s)` + (p.scripts.length ? `, ${p.scripts.length} script(s)` : '')), h('pre', { class: 'pequeno hab-arqs' }, p.arquivos.join('\n')))];
+    h('details', {}, h('summary', { class: 'pequeno' }, (p.arquivos.length === 1 ? '1 arquivo' : p.arquivos.length + ' arquivos') + (p.scripts.length ? ', ' + (p.scripts.length === 1 ? '1 script' : p.scripts.length + ' scripts') : '')), h('pre', { class: 'pequeno hab-arqs' }, p.arquivos.join('\n')))];
 }
+
+/** "github.com/dono/repo" (sem https://, como a dica da tela) vira "https://github.com/dono/repo". */
+const linkComEsquema = v => { v = String(v || '').trim(); return v && !/^[a-z][a-z0-9+.-]*:\/\//i.test(v) && /^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(\/|$)/i.test(v) ? 'https://' + v : v; };
 
 const lerB64 = f => new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = () => erro(new Error('não consegui ler o arquivo')); fr.readAsDataURL(f); });
 
 function instalarHab(gotas) {
   let aba = 'link';
   const corpo = h('div', { class: 'hab-inst' });
-  const link = h('input', { type: 'url', placeholder: 'https://github.com/dono/repositorio  ou link de um .zip / SKILL.md' });
+  const link = h('input', { type: 'text', inputmode: 'url', autocapitalize: 'off', spellcheck: 'false', placeholder: 'https://github.com/dono/repositorio  ou link de um .zip / SKILL.md' });
   const arq = h('input', { type: 'file', accept: '.zip,.md,application/zip,text/markdown' });
   const texto = h('textarea', { class: 'hab-texto', placeholder: '---\nname: minha-habilidade\ndescription: O que faz e quando usar\n---\n\nInstruções…' });
   const pasta = h('input', { type: 'text', placeholder: '/home/voce/minhas-habilidades/relatorio' });
@@ -1887,7 +2211,7 @@ function instalarHab(gotas) {
   const fechar = dialogo('Instalar habilidade', [abas, corpo, h('p', { class: 'fraco pequeno' }, 'Primeiro você vê o que tem dentro; nada é instalado antes de confirmar.')], [
     botao('Ver o que tem dentro', async () => {
       let fonte;
-      if (aba === 'link') { if (!link.value.trim()) throw new Error('Cole o link.'); fonte = { tipo: 'url', valor: link.value.trim() }; }
+      if (aba === 'link') { if (!link.value.trim()) throw new Error('Cole o link.'); link.value = linkComEsquema(link.value); fonte = { tipo: 'url', valor: link.value }; }
       else if (aba === 'arquivo') {
         const f = arq.files[0]; if (!f) throw new Error('Escolha o arquivo.');
         if (/\.md$/i.test(f.name)) fonte = { tipo: 'texto', valor: await f.text() };
@@ -1901,24 +2225,41 @@ function instalarHab(gotas) {
 
 function previaHab(p, gotas, gotasSel) {
   if (p.varias) {
-    const fechar = dialogo('Escolha a habilidade', [h('p', { class: 'fraco pequeno' }, `Achei ${p.varias.length} habilidades aí.`),
-      h('div', { class: 'lista-apps hab-varias' }, ...p.varias.map(v => h('div', { class: 'app-linha' }, h('span', { class: 'app-txt' }, h('b', {}, v.titulo, v.ja ? h('span', { class: 'etiqueta verde' }, 'instalada') : null), h('small', { title: v.descricao }, v.descricao)),
-        botao('Escolher', async () => { const q = await op('habilidade', { acao: 'previa', token: p.token, caminho: v.caminho }); fechar(); previaHab(q, gotas, gotasSel); }, 'secundario'))))]);
+    const linhas = p.varias.map(v => {
+      const el = h('div', { class: 'app-linha' }, h('span', { class: 'app-txt' }, h('b', {}, v.titulo, v.ja ? h('span', { class: 'etiqueta verde' }, 'instalada') : null), h('small', { title: v.descricao }, v.descricao)),
+        botao('Escolher', async () => { const q = await op('habilidade', { acao: 'previa', token: p.token, caminho: v.caminho }); fechar(); previaHab(q, gotas, gotasSel); }, 'secundario'));
+      el._busca = (v.titulo + ' ' + v.caminho + ' ' + v.descricao).toLowerCase();
+      return el;
+    });
+    const nada = h('p', { class: 'fraco pequeno', style: 'display:none' }, 'Nenhuma habilidade com esse nome.');
+    const busca = h('input', { type: 'search', placeholder: 'Buscar (ex.: pdf, planilha, apresentação)…', class: 'hab-busca' });
+    busca.addEventListener('input', () => {
+      const q = busca.value.trim().toLowerCase(); let n = 0;
+      for (const el of linhas) { const ok = !q || el._busca.includes(q); el.style.display = ok ? '' : 'none'; n += ok ? 1 : 0; }
+      nada.style.display = n ? 'none' : '';
+    });
+    const fechar = dialogo('Escolha a habilidade', [h('p', { class: 'fraco pequeno' }, `Achei ${p.varias.length} habilidades aí. Os nomes e as descrições vêm de quem fez cada uma (às vezes em inglês).`),
+      p.varias.length > 6 ? busca : null, h('div', { class: 'lista-apps hab-varias' }, ...linhas), nada]);
+    if (p.varias.length > 6) setTimeout(() => busca.focus(), 50);
     return;
   }
   const i = p.info;
   let sel = gotasSel || gotas.filter(g => ['claude', 'codex', 'auto'].includes(g.provedor)).map(g => g.id).slice(0, 1);
   const chips = h('div', {});
-  const des = () => chips.replaceChildren(chipsGotas(gotas, sel, (gid, sim) => { sel = sim ? [...sel, gid] : sel.filter(x => x !== gid); des(); }));
+  const des = () => chips.replaceChildren(chipsGotas(gotas, sel, (gid, sim) => { sel = sim ? [...sel, gid] : sel.filter(x => x !== gid); des(); }),
+    sel.length ? null : h('p', { class: 'aviso-hab pequeno' }, 'Nenhuma gota marcada: a habilidade fica instalada, mas desligada em todas. Dá para ligar depois na lista.'));
+  // "Complete terms in LICENSE.txt" e parecidos: a licença está num arquivo da habilidade
+  const arqLic = i.licenca && /licen[sc]e|terms/i.test(i.licenca) && i.licenca.length > 16 ? ((i.licenca.match(/[\w.-]*licen[sc]e[\w.-]*/i) || ['LICENSE'])[0]) : '';
+  const licenca = !i.licenca ? '' : arqLic ? 'licença no arquivo ' + arqLic : 'licença ' + i.licenca;
   des();
   const fechar = dialogo(i.titulo, [
     h('p', {}, i.descricao),
-    h('p', { class: 'fraco pequeno' }, [i.versao ? 'versão ' + i.versao : 'sem versão', i.licenca ? 'licença: ' + i.licenca : '', p.origem.commit ? 'commit ' + p.origem.commit.slice(0, 7) : '',
+    h('p', { class: 'fraco pequeno' }, [i.versao ? 'versão ' + i.versao : 'sem versão', licenca, p.origem.commit ? 'commit ' + p.origem.commit.slice(0, 7) : '',
       p.ja ? `já instalada (revisão ${p.ja.revisao}${p.ja.hash === p.hash ? ', igual' : ': esta substitui'})` : ''].filter(Boolean).join(' · ')),
     ...avisosHab(p),
     h('details', {}, h('summary', { class: 'pequeno' }, 'Instruções (SKILL.md)'), h('pre', { class: 'pequeno hab-arqs' }, i.corpo.slice(0, 6000))),
     h('p', { class: 'pequeno' }, 'Ligar nas gotas:'), chips], [
-    botao('Instalar', async () => { const r = await op('habilidade', { acao: 'instalar', token: p.token, caminho: p.caminho, gotas: sel }); fechar(); C.aviso(r.igual ? 'Já estava instalada (sem mudanças).' : `Habilidade "${r.titulo}" instalada.`); T.lojaAba = 'habilidades'; C.recarregar(); }, 'principal')]);
+    botao('Instalar', async () => { const r = await op('habilidade', { acao: 'instalar', token: p.token, caminho: p.caminho, gotas: sel }); fechar(); C.aviso(r.igual ? 'Já estava instalada (sem mudanças).' : `Habilidade "${r.titulo}" instalada` + (sel.length ? '.' : ', desligada em todas as gotas.')); T.lojaAba = 'habilidades'; C.recarregar(); }, 'principal')]);
 }
 
 function habDaConversa(gotas) {
@@ -2011,17 +2352,53 @@ async function copiarSegredo(v, oque = 'Copiado') {
   limparCopia = setTimeout(async () => { try { if (document.hasFocus() && await navigator.clipboard.readText() === v) await navigator.clipboard.writeText(''); } catch {} }, 30000);
 }
 
-function pedirPin(titulo = 'PIN do cofre') {
+const qtdC = (n, um, varios) => n === 1 ? '1 ' + um : n + ' ' + varios;
+
+/** Janela com campos escondidos (PIN, senhas), no lugar do prompt() do navegador, que mostra o que se digita.
+ *  campos: [{ rotulo, nome, dica }]. validar(v) devolve o erro ('' = ok); aviso(v) mostra um alerta sem impedir.
+ *  Devolve { nome: valor } ou null (fechou). */
+function pedirSegredos(titulo, texto, campos, { validar, aviso, botaoTxt = 'Confirmar' } = {}) {
   return new Promise(res => {
-    const inp = h('input', { type: 'password', autocomplete: 'off', placeholder: 'PIN', maxlength: 128 });
-    let ok = false;
-    const fechar = dialogo(titulo, [h('p', { class: 'fraco pequeno' }, 'Para ver ou copiar com o PIN ligado, confirme o PIN do cofre.'), inp],
-      [botao('Confirmar', () => { ok = true; fechar(); res(inp.value); }, 'principal')]);
-    inp.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ok = true; fechar(); res(inp.value); } });
-    const obs = new MutationObserver(() => { if (!inp.isConnected) { obs.disconnect(); if (!ok) res(null); } });
+    const ents = {};
+    const msg = h('p', { class: 'erro-txt pequeno' }), av = h('p', { class: 'laranja-txt pequeno' });
+    let feito = false;
+    const valores = () => Object.fromEntries(Object.entries(ents).map(([k, i]) => [k, i.value]));
+    const ir = () => { const v = valores(); const e = validar ? validar(v) : ''; if (e) { msg.textContent = e; return; } feito = true; fechar(); res(v); };
+    const linhas = campos.map((c, i) => {
+      const inp = h('input', { type: 'password', autocomplete: 'off', maxlength: 128, placeholder: c.dica || '', spellcheck: false });
+      ents[c.nome] = inp;
+      inp.addEventListener('keydown', ev => { if (ev.key !== 'Enter') return; ev.preventDefault(); const prox = Object.values(ents)[i + 1]; prox ? prox.focus() : ir(); });
+      inp.addEventListener('input', () => { msg.textContent = ''; av.textContent = aviso ? aviso(valores()) : ''; });
+      return h('label', { class: 'cofre-campo' }, c.rotulo, inp);
+    });
+    const fechar = dialogo(titulo, [texto ? h('p', { class: 'fraco pequeno' }, texto) : null, ...linhas, av, msg].filter(Boolean), [botao(botaoTxt, async () => ir(), 'principal')]);
+    const primeiro = Object.values(ents)[0];
+    const obs = new MutationObserver(() => { if (!primeiro.isConnected) { obs.disconnect(); if (!feito) res(null); } });
     obs.observe(document.body, { childList: true });
-    setTimeout(() => inp.focus(), 50);
+    setTimeout(() => primeiro.focus(), 50);
   });
+}
+
+function pedirPin(titulo = 'PIN do cofre', texto = 'Para ver ou copiar com o PIN ligado, confirme o PIN do cofre.') {
+  return pedirSegredos(titulo, texto, [{ rotulo: 'PIN', nome: 'pin' }]).then(v => v && v.pin);
+}
+
+const PINS_COMUNS = ['1234', '0000', '1111', '1212', '4321', '2580', '6969', '1122', '1010', '123456', '654321', '000000', '111111', '121212', '123123',
+  '112233', '159753', '147258', '12345678', '87654321', 'senha', 'password', 'abcd', 'qwerty'];
+/** Aviso de PIN fácil de adivinhar ('' = ok). Não impede: a pessoa decide. */
+function pinFraco(p) {
+  if (!p || p.length < 4) return '';
+  const s = p.toLowerCase();
+  if (PINS_COMUNS.includes(s) || /^(.)\1+$/.test(s) || /^(..)\1+$/.test(s) || '01234567890123'.includes(s) || '98765432109876'.includes(s) || /^(19|20)\d\d$/.test(s))
+    return 'PIN fácil de adivinhar (sequência, repetição ou muito comum). Prefira 6 ou mais números sem padrão, ou uma frase.';
+  if (p.length < 6 && /^\d+$/.test(p)) return 'PIN curto: com 6 ou mais caracteres fica bem mais difícil de adivinhar.';
+  return '';
+}
+
+/** Código 2FA do momento. Com PIN, pede o PIN (o código vale tanto quanto a senha). */
+async function codigoTotp(it, pin) {
+  if (pin == null && T.cofre && T.cofre.tem_pin) { pin = await pedirPin('PIN do cofre', 'Para ver o código 2FA com o PIN ligado, confirme o PIN do cofre.'); if (pin == null) return null; }
+  return Object.assign(await opCofre('totp', { id: it.id, pin: pin || '' }), { pin: pin || '' });
 }
 
 /** Busca os valores de um item (pede o PIN se precisar). */
@@ -2068,18 +2445,19 @@ async function telaCofre() {
   let e;
   try { e = T.cofre = await opCofre('estado'); } catch (x) { acoes(seletorServidor()); return vazio('O cofre não está disponível neste servidor.', x.message); }
   const central = e.central && e.central.modo === 'central';
-  const seletor = central ? h('span', { class: 'etiqueta selo-central', title: 'Todos os servidores usam o mesmo cofre' }, C.icone('servidor', 12), ' Cofre central: ' + (e.central.sou_casa ? 'este servidor' : e.central.casa_nome)) : seletorServidor();
+  const seletor = central ? h('span', { class: 'etiqueta selo-central cofre-chip', title: 'Cofre central: ' + (e.central.sou_casa ? 'este servidor' : e.central.casa_nome) + '. Todos os servidores usam o mesmo cofre.' },
+    C.icone('servidor', 12), h('span', { class: 'cofre-chip-txt' }, h('span', { class: 'cofre-chip-pre' }, 'Cofre central: '), e.central.sou_casa ? 'este servidor' : e.central.casa_nome)) : seletorServidor();
   if (e.erro_central) { acoes(seletor); return h('div', { class: 'cofre-tranca' }, h('span', { class: 'cofre-ic grande' }, C.icone('servidor', 30)), h('h2', {}, 'Cofre central fora do ar'), h('p', { class: 'fraco' }, e.erro_central),
-    e.aqui_esperando ? h('p', { class: 'pequeno laranja-txt' }, `${e.aqui_esperando} item(ns) deste servidor esperando para ir ao cofre central.`) : null,
+    e.aqui_esperando ? h('p', { class: 'pequeno laranja-txt' }, `${qtdC(e.aqui_esperando, 'item deste servidor esperando', 'itens deste servidor esperando')} para ir ao cofre central.`) : null,
     h('div', { class: 'linha', style: 'justify-content:center' }, botao('Tentar de novo', () => C.recarregar(), 'principal'), botao('Onde fica o cofre', () => ondeFicaCofre(e)))); }
   if (e.trancado) { acoes(seletor); return destrancarCofre(e); }
-  const busca = h('input', { type: 'search', class: 'busca-tela', placeholder: 'Buscar no cofre', value: T.cofreBusca || '' });
+  const busca = h('input', { type: 'search', class: 'busca-tela busca-cofre', placeholder: 'Buscar no cofre', value: T.cofreBusca || '' });
   busca.addEventListener('input', () => { T.cofreBusca = busca.value; desenhar(); });
-  acoes(seletor, busca, botaoIc('mais', 'Novo', () => editarItem(null), 'principal'));
+  acoes(seletor, busca, botaoIc('mais', 'Novo', () => editarItem(null), 'principal cofre-novo'));
   const r = await opCofre('listar');
   T.cofreGotas = r.gotas || [];
   T.cofreServs = r.servidores || [];
-  T.cofreEu = r.eu || 'local'; T.cofreEuNome = r.eu_nome || '';
+  T.cofreEu = r.eu || 'local'; T.cofreEuNome = r.eu_nome || ''; T.cofreTemPin = !!r.tem_pin;
   const itens = r.itens || [];
   const aba = T.cofreAba || '';
   const ir = a => () => { T.cofreAba = a; C.recarregar(); };
@@ -2105,12 +2483,13 @@ async function telaCofre() {
         : 'Suas gotas usam o que está aqui sem ver os valores: elas escrevem {{cofre:nome}} e a Gota troca na hora, escondendo o valor nas respostas.'),
       central ? h('p', { class: 'pequeno cofre-onde' }, C.icone('servidor', 13), e.central.sou_casa ? ' Este servidor é o cofre central: as gotas dos outros servidores pedem para cá a cada uso (nada fica guardado lá).'
         : ` Cofre central no ${e.central.casa_nome}: os itens ficam só lá; este servidor pede cada uso pela rede trancada.`) : null);
+    if (e.modo_pedido) tit.append(cartaoModoPedido(e.modo_pedido));
     if (!itens.length) return corpo.replaceChildren(tit, vazio('O cofre está vazio.', 'Guarde senhas, chaves de API, tokens e servidores. Ou importe do Chrome, Bitwarden ou 1Password em Ajustes.', 'gota', 'grafite'),
       h('div', { class: 'linha', style: 'justify-content:center' }, botaoIc('mais', 'Guardar o primeiro', () => editarItem(null), 'principal'), botao('Importar', () => { T.cofreAba = 'ajustes'; C.recarregar(); })));
     corpo.replaceChildren(tit, l.length ? h('div', { class: 'cofre-lista' }, ...l.map(linhaCofre)) : h('p', { class: 'fraco' }, 'Nada com essa busca.'));
   }
   desenhar();
-  return h('div', { class: 'tela-lado' }, h('div', { class: 'tela-lado-in' }, lado, corpo));
+  return h('div', { class: 'tela-lado cofre-tela' }, h('div', { class: 'tela-lado-in' }, lado, corpo));
 }
 
 function linhaCofre(it) {
@@ -2135,7 +2514,7 @@ function linhaCofre(it) {
       h('small', {}, subtitulo(it) || NOME_TIPO[it.tipo], it.usado ? ' · usado ' + dataCurta(it.usado) : ''),
       h('small', { class: 'cofre-compart' }, ondeResumo(it) + ' · ' + usoResumo(it))),
     h('span', { class: 'cofre-selos' }, ...selos),
-    it.tem.includes('totp') ? h('button', { class: 'mini-bt', title: 'Copiar o código 2FA', onclick: async ev => { ev.stopPropagation(); try { const x = await opCofre('totp', { id: it.id }); copiarSegredo(x.codigo, `Código ${x.codigo} copiado (vale mais ${x.resta} s)`); } catch (e) { C.aviso(e.message); } } }, C.icone('relogio', 14)) : null,
+    it.tem.includes('totp') ? h('button', { class: 'mini-bt', title: 'Copiar o código 2FA', onclick: async ev => { ev.stopPropagation(); try { const x = await codigoTotp(it); if (x) copiarSegredo(x.codigo, `Código ${x.codigo} copiado (vale mais ${x.resta} s)`); } catch (e) { C.aviso(e.message); } } }, C.icone('relogio', 14)) : null,
     it.tipo === 'login' && it.campos.usuario ? h('button', { class: 'mini-bt', title: 'Copiar o usuário', onclick: ev => { ev.stopPropagation(); navigator.clipboard.writeText(it.campos.usuario).then(() => C.aviso('Usuário copiado.')); } }, C.icone('pessoa', 14)) : null,
     principal(it) && it.tem.length ? h('button', { class: 'mini-bt', title: 'Copiar ' + (it.tipo === 'login' ? 'a senha' : 'o valor'), onclick: copiar }, C.icone('copiar', 14)) : null);
   return linha;
@@ -2163,7 +2542,8 @@ function gerador(aoUsar) {
   let atual = '';
   const gerar = async () => {
     T.genTam = +tam.value; T.genSim = sim.checked; T.genPal = pal.checked;
-    rot.textContent = pal.checked ? '5 palavras' : tam.value + ' caracteres';
+    tam.disabled = pal.checked;   // frase de palavras: sempre 5 palavras e um número (o tamanho não vale)
+    rot.textContent = pal.checked ? '5 palavras e um número (o tamanho não muda)' : tam.value + ' caracteres';
     try { atual = (await opCofre('gerar', { tamanho: +tam.value, simbolos: sim.checked, palavras: pal.checked })).senha; saida.textContent = atual; } catch (e) { saida.textContent = e.message; }
   };
   [tam, sim, pal].forEach(x => x.addEventListener('input', gerar));
@@ -2174,6 +2554,19 @@ function gerador(aoUsar) {
     h('div', { class: 'opcao-linha' }, h('div', { class: 'opcao-txt' }, h('b', {}, 'Palavras'), h('small', {}, 'fácil de digitar (ex.: chuva-farol-mel-…)')), pal)], [
     botaoIc('refazer', 'Outra', gerar), botaoIc('copiar', 'Copiar', () => copiarSegredo(atual)),
     aoUsar ? botao('Usar esta', () => { aoUsar(atual); fechar(); }, 'principal') : null].filter(Boolean));
+}
+
+const DICAS_COFRE = { 'cartao.numero': ['0000 0000 0000 0000', 23], 'cartao.validade': ['MM/AA', 7], 'cartao.cvv': ['3 ou 4 números', 4], 'ssh.porta': ['22', 5] };
+/** A mesma conferência do cofre (cofre.py validar_campos), antes de mandar. Só o que mudou: item antigo continua editável. */
+function conferirCampos(tipo, cs, it) {
+  const v = Object.fromEntries(Object.entries(cs).filter(([k, x]) => x && !(it && it.campos && it.campos[k] === x)).map(([k, x]) => [k, x.trim()]));
+  if (tipo === 'cartao') {
+    if (v.numero && (!/^[\d\s.-]+$/.test(v.numero) || !(v.numero.replace(/\D/g, '').length >= 12 && v.numero.replace(/\D/g, '').length <= 19))) return 'O número do cartão precisa ter de 12 a 19 dígitos.';
+    if (v.validade) { const m = /^(\d{1,2})\s*\/\s*(\d{2}|\d{4})$/.exec(v.validade); if (!m || +m[1] < 1 || +m[1] > 12) return 'Validade do cartão inválida: use MM/AA (ex.: 08/29).'; }
+    if (v.cvv && !/^\d{3,4}$/.test(v.cvv)) return 'O CVV precisa ter 3 ou 4 números.';
+  }
+  if (tipo === 'ssh' && v.porta && !(/^\d+$/.test(v.porta) && +v.porta >= 1 && +v.porta <= 65535)) return 'A porta precisa ser um número de 1 a 65535 (a do SSH costuma ser 22).';
+  return '';
 }
 
 /** Criar ou editar um item. Segredos só aparecem se a pessoa pedir ("Mostrar"); vazio = sem mudança. */
@@ -2197,11 +2590,17 @@ async function editarItem(it) {
   const selOnde = h('select', { class: 'curto-cfg', disabled: !naConta }, ...Object.entries(ONDE_TXT).map(([v, n]) => h('option', { value: v, selected: v === ((it && it.onde) || 'local') }, n)));
   const servsMarcados = new Set(it ? (it.servidores || []) : []);
   const listaS = h('div', { class: 'cofre-gotas' });
-  const aviso = h('p', { class: 'pequeno laranja-txt' });
+  const aviso = h('p', { class: 'pequeno laranja-txt' }), avisoP = h('p', { class: 'pequeno laranja-txt' });
   const desenharServs = () => {
     listaS.hidden = selOnde.value !== 'escolhidos';
     listaS.replaceChildren(...(T.cofreServs || []).map(sv => h('label', { class: 'pop-check' }, h('input', { type: 'checkbox', value: sv.id, checked: sv.este || servsMarcados.has(sv.id), disabled: sv.este,
-      onchange: ev => { ev.target.checked ? servsMarcados.add(sv.id) : servsMarcados.delete(sv.id); conferir(); } }), sv.nome + (sv.este ? ' (este)' : sv.online ? '' : ' · desligado'))));
+      onchange: ev => { ev.target.checked ? servsMarcados.add(sv.id) : servsMarcados.delete(sv.id); conferir(); } }), sv.nome + (sv.este ? ' (este)' : sv.online ? '' : ' · desligado') + (sv.sem_pin ? ' · sem PIN' : ''))));
+    avisoPin();
+  };
+  /** Este cofre tem PIN: o item só vai para servidores com PIN (QA #2). */
+  const avisoPin = () => {
+    const sem = (T.cofreServs || []).filter(sv => sv.sem_pin && !sv.este && (selOnde.value === 'todos' || (selOnde.value === 'escolhidos' && servsMarcados.has(sv.id))));
+    avisoP.textContent = T.cofreTemPin && sem.length ? `${sem.map(s => s.nome).join(', ')} não ${sem.length === 1 ? 'tem' : 'têm'} PIN no cofre: o item só vai para lá depois que ${sem.length === 1 ? 'ele tiver' : 'eles tiverem'} um PIN.` : '';
   };
   /** Gota de outro servidor marcada e o item não está lá: o item passa a ficar lá também (no cofre central não precisa). */
   const conferir = () => {
@@ -2233,6 +2632,8 @@ async function editarItem(it) {
       const inp = seg === 2 ? h('textarea', { rows: k === 'chave_privada' ? 5 : 3, placeholder: tem && !revelado ? '•••••• (guardado; deixe vazio para não mudar)' : '', spellcheck: false }, atual)
         : h('input', { type: seg ? 'password' : 'text', value: atual, autocomplete: 'off', spellcheck: false, placeholder: tem && !revelado ? '•••••• (guardado; deixe vazio para não mudar)' : '' });
       if (seg === 2 && !revelado && tem) inp.classList.add('cofre-oculto');
+      const dica = DICAS_COFRE[tipo + '.' + k];
+      if (dica) { if (!inp.placeholder) inp.placeholder = dica[0]; inp.maxLength = dica[1]; inp.inputMode = 'numeric'; }
       entradas[k] = inp;
       const extra = [];
       if (seg === 1) extra.push(h('button', { type: 'button', class: 'mini-bt', title: 'Mostrar/ocultar', onclick: () => { inp.type = inp.type === 'password' ? 'text' : 'password'; } }, C.icone('olho', 14)));
@@ -2246,12 +2647,20 @@ async function editarItem(it) {
   selTipo.addEventListener('change', () => { tipo = selTipo.value; aprovar.checked = tipo === 'cartao'; desenharCampos(); });
   desenharCampos();
   const totp = h('p', { class: 'pequeno cofre-totp' });
-  let relogio = 0;
+  let relogio = 0, pinTotp = null;   // com PIN: o código só aparece depois do PIN (e o PIN só fica nesta janela)
   const atualizarTotp = async () => {
     if (!it || !it.tem.includes('totp') || !totp.isConnected) return;
-    try { const x = await opCofre('totp', { id: it.id }); totp.replaceChildren(C.icone('relogio', 13), ' Código agora: ', h('b', {}, x.codigo.replace(/(\d{3})(\d+)/, '$1 $2')), h('span', { class: 'fraco' }, ` (mais ${x.resta} s)`)); clearTimeout(relogio); relogio = setTimeout(atualizarTotp, Math.min(x.resta, 10) * 1000 + 200); } catch {}
+    try {
+      const x = pinTotp == null ? await codigoTotp(it) : Object.assign(await opCofre('totp', { id: it.id, pin: pinTotp, repetir: true }), { pin: pinTotp });
+      if (!x) return;
+      pinTotp = x.pin;
+      totp.replaceChildren(C.icone('relogio', 13), ' Código agora: ', h('b', {}, x.codigo.replace(/(\d{3})(\d+)/, '$1 $2')), h('span', { class: 'fraco' }, ` (mais ${x.resta} s)`)); clearTimeout(relogio); relogio = setTimeout(atualizarTotp, Math.min(x.resta, 10) * 1000 + 200);
+    } catch (e) { pinTotp = null; totp.replaceChildren(h('span', { class: 'erro-txt' }, e.message)); }
   };
-  setTimeout(atualizarTotp, 50);
+  if (it && it.tem.includes('totp')) {
+    if (T.cofre && T.cofre.tem_pin) totp.replaceChildren(botaoIc('relogio', 'Ver código 2FA', atualizarTotp));
+    else setTimeout(atualizarTotp, 50);
+  }
   const mostrar = it && it.tem.length ? botaoIc('olho', 'Mostrar valores', async ev => { const r = await revelar(it); if (!r) return; revelado = r.segredos || {}; desenharCampos(); ev.target.closest('button').remove(); }) : null;
   const marcador = h('p', { class: 'pequeno fraco' }, 'Nas gotas: ', h('code', {}, `{{cofre:${(it && it.nome) || 'nome'}}}`), ' (ou {{cofre:nome.usuario}}, .site, .host, .totp…)');
   nome.addEventListener('input', () => { marcador.querySelector('code').textContent = `{{cofre:${nome.value || 'nome'}}}`; });
@@ -2262,6 +2671,8 @@ async function editarItem(it) {
       if (seg && !inp.value && it && it.tem.includes(k) && !revelado) continue;   // não mexeu: fica como estava
       cs[k] = inp.value;
     }
+    const errado = conferirCampos(tipo, cs, it);
+    if (errado) return C.aviso(errado);
     const uso = selUso.value;
     const gs = uso === 'todas' ? ['*'] : uso === 'nenhuma' ? [] : [...listaG.querySelectorAll('input:checked')].map(x => x.value);
     const item = { id: it && it.id, tipo, titulo: tit.value, nome: nome.value, campos: cs, gotas: gs, uso, aprovar: aprovar.checked, pendente: false };
@@ -2278,7 +2689,7 @@ async function editarItem(it) {
     h('div', { class: 'cfg-sec' }, 'Onde fica este item'),
     h('div', { class: 'cfg-grupo' }, central
       ? h('div', { class: 'opcao-linha' }, h('div', { class: 'opcao-txt' }, h('b', {}, ondeResumo(it || {})), h('small', {}, 'Com o cofre central, os itens ficam só lá; os outros servidores pedem cada uso pela rede (Ajustes › Onde fica o cofre).')))
-      : h('div', {}, h('div', { class: 'opcao-linha' }, h('div', { class: 'opcao-txt' }, h('b', {}, 'Guardar em'), h('small', {}, naConta ? 'Cada aparelho guarda a cópia trancada com a chave dele. Deixar de compartilhar apaga as cópias.' : 'Entre na Conta Gota para levar o item aos seus outros aparelhos.')), selOnde), listaS)),
+      : h('div', {}, h('div', { class: 'opcao-linha' }, h('div', { class: 'opcao-txt' }, h('b', {}, 'Guardar em'), h('small', {}, naConta ? 'Cada aparelho guarda a cópia trancada com a chave dele. Deixar de compartilhar apaga as cópias.' : 'Entre na Conta Gota para levar o item aos seus outros aparelhos.')), selOnde), listaS, avisoP)),
     h('div', { class: 'cfg-sec' }, 'Quem pode usar'),
     h('div', { class: 'cfg-grupo' },
       h('div', { class: 'opcao-linha' }, h('div', { class: 'opcao-txt' }, h('b', {}, 'Gotas'), h('small', {}, 'Escolha gotas de qualquer servidor da conta. As outras precisam da sua aprovação; com "só eu vejo", nenhuma gota usa.')), selUso),
@@ -2290,7 +2701,7 @@ async function editarItem(it) {
   setTimeout(() => (novo ? tit : null) && tit.focus(), 60);
 }
 
-const ACOES_COFRE = { usar: 'usou', aprovacao: 'pediu aprovação', criar: 'guardou', mudar: 'mudou', apagar: 'apagou', revelar: 'viu', importar: 'importou', exportar: 'exportou', destrancar: 'destrancou', pin: 'mudou o PIN', sincronizar: 'sincronizou' };
+const ACOES_COFRE = { usar: 'usou', aprovacao: 'pediu aprovação', criar: 'guardou', mudar: 'mudou', apagar: 'apagou', revelar: 'viu', importar: 'importou', exportar: 'exportou', destrancar: 'destrancou', pin: 'mudou o PIN', sincronizar: 'sincronizou', pin_errado: 'errou o PIN', modo: 'mudou onde fica o cofre' };
 
 async function atividadeCofre(corpo) {
   corpo.replaceChildren(h('p', { class: 'fraco' }, 'Carregando…'));
@@ -2334,6 +2745,13 @@ export function cartaoPedido(p, depois, servidor) {
       botao('Recusar', async () => { await fazer({ id: p.id, recusar: true }); depois && depois(); }, 'link')));
 }
 
+/** Texto de um arquivo: UTF-8 (com ou sem BOM), UTF-16 com BOM ou, se não for UTF-8, Windows-1252 (CSV do Excel no Windows). */
+function textoDoArquivo(buf) {
+  const b = new Uint8Array(buf);
+  if ((b[0] === 0xff && b[1] === 0xfe) || (b[0] === 0xfe && b[1] === 0xff)) return new TextDecoder(b[0] === 0xff ? 'utf-16le' : 'utf-16be').decode(b);
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { return new TextDecoder('windows-1252').decode(b); }
+}
+
 function ajustesCofre(corpo, e) {
   const linha = (t, d, ctl) => h('div', { class: 'opcao-linha' }, h('div', { class: 'opcao-txt' }, h('b', {}, t), d ? h('small', {}, d) : null), ctl);
   const alt = (v, fn) => { const i = h('input', { type: 'checkbox', class: 'alternador', checked: !!v }); i.addEventListener('change', async () => { try { await fn(i.checked); C.aviso('Salvo.'); } catch (x) { C.aviso(x.message); i.checked = !i.checked; } }); return i; };
@@ -2344,40 +2762,65 @@ function ajustesCofre(corpo, e) {
   arquivo.addEventListener('change', async () => {
     const f = arquivo.files[0]; if (!f) return;
     if (f.size > 4e6) return C.aviso('Arquivo grande demais (máximo 4 MB).');
-    const txt = await f.text(); arquivo.value = '';
+    const txt = textoDoArquivo(await f.arrayBuffer()); arquivo.value = '';
     try {
       let r;
-      if (/^\s*\{/.test(txt)) { const s = prompt('Senha da exportação:'); if (s == null) return; r = await opCofre('importar', { arquivo: txt, senha: s }); }
-      else r = await opCofre('importar', { csv: txt });
-      C.aviso(`${r.formato}: ${r.importados} importado(s)` + (r.pulados ? `, ${r.pulados} pulado(s) (já estavam)` : '') + '. Apague o arquivo CSV: ele tem as senhas em texto puro.');
+      if (/^\s*\{/.test(txt)) {
+        const v = await pedirSegredos('Importar do cofre da Gota', 'Digite a senha escolhida quando o arquivo foi exportado.', [{ rotulo: 'Senha do arquivo', nome: 's' }], { botaoTxt: 'Importar' });
+        if (!v) return;
+        r = await opCofre('importar', { arquivo: txt, senha: v.s });
+        C.aviso('Exportação da Gota: ' + qtdC(r.importados, 'item novo', 'itens novos') + (r.atualizados ? ' e ' + qtdC(r.atualizados, 'atualizado', 'atualizados') : '') + '.');
+      } else {
+        r = await opCofre('importar', { csv: txt });
+        const fora = [r.pulados ? qtdC(r.pulados, 'já estava no cofre', 'já estavam no cofre') : '', r.sem_senha ? qtdC(r.sem_senha, 'linha sem senha', 'linhas sem senha') : '',
+          r.invalidas ? qtdC(r.invalidas, 'linha que não deu para ler (aspas sem fechar ou dado inválido)', 'linhas que não deu para ler (aspas sem fechar ou dado inválido)') : ''].filter(Boolean);
+        C.aviso(`${r.formato}: ${qtdC(r.importados, 'item importado', 'itens importados')}.` + (fora.length ? ' Ficaram de fora: ' + fora.join(', ') + '.' : '') + ' Apague o arquivo CSV: ele tem as senhas em texto puro.');
+      }
       T.cofreAba = ''; C.recarregar();
     } catch (x) { C.aviso(x.message); }
   });
   const exportar = async () => {
-    const s1 = prompt('Escolha uma senha para o arquivo (mínimo 8 caracteres). Sem ela ninguém abre a exportação:'); if (!s1) return;
-    if (prompt('Repita a senha:') !== s1) return C.aviso('As senhas não batem.');
-    let pin = ''; if (T.cofre && T.cofre.tem_pin) { pin = await pedirPin('PIN do cofre para exportar'); if (pin == null) return; }
-    try { const r = await opCofre('exportar', { senha: s1, pin }); const url = URL.createObjectURL(new Blob([r.arquivo], { type: 'application/json' })); const a = h('a', { href: url, download: r.nome }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000); C.aviso('Exportado (cifrado com a sua senha).'); } catch (x) { C.aviso(x.message); }
+    const campos = [{ rotulo: 'Senha do arquivo', nome: 's1', dica: 'mínimo 8 caracteres' }, { rotulo: 'Repita a senha', nome: 's2' }]
+      .concat(e.tem_pin ? [{ rotulo: 'PIN do cofre', nome: 'pin' }] : []);
+    const v = await pedirSegredos('Exportar o cofre', 'Escolha uma senha para o arquivo. Sem ela ninguém abre a exportação (e não dá para recuperar).', campos,
+      { validar: v => v.s1.length < 8 ? 'A senha do arquivo precisa ter pelo menos 8 caracteres.' : v.s1 !== v.s2 ? 'As senhas não batem.' : e.tem_pin && !v.pin ? 'Digite o PIN do cofre.' : '', botaoTxt: 'Exportar' });
+    if (!v) return;
+    try {
+      const r = await opCofre('exportar', { senha: v.s1, pin: v.pin || '' });
+      const url = URL.createObjectURL(new Blob([r.arquivo], { type: 'application/json' })); const a = h('a', { href: url, download: r.nome }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+      C.aviso('Exportado (cifrado com a sua senha).' + (r.fora ? ` ${qtdC(r.fora, 'item ficou', 'itens ficaram')} de fora: ${r.fora === 1 ? 'veio' : 'vieram'} de um servidor com PIN, e este cofre não tem PIN.` : ''));
+    } catch (x) { C.aviso(x.message); }
   };
   const pin = async () => {
-    const atual = e.tem_pin ? prompt('PIN atual:') : ''; if (atual == null) return;
-    const novo = prompt(e.tem_pin ? 'PIN novo (deixe vazio para tirar o PIN):' : 'Escolha um PIN (4 a 128 caracteres). Sem ele o cofre não abre depois de reiniciar:'); if (novo == null) return;
-    if (novo && prompt('Repita o PIN:') !== novo) return C.aviso('Os PINs não batem.');
-    try { await opCofre('pin', { atual, novo }); C.aviso(novo ? 'PIN ligado.' : 'PIN removido.'); C.recarregar(); } catch (x) { C.aviso(x.message); }
+    const campos = (e.tem_pin ? [{ rotulo: 'PIN atual', nome: 'atual' }] : [])
+      .concat([{ rotulo: e.tem_pin ? 'PIN novo' : 'PIN', nome: 'novo', dica: e.tem_pin ? 'vazio para tirar o PIN' : '4 a 128 caracteres' }, { rotulo: 'Repita o PIN', nome: 'rep' }]);
+    const v = await pedirSegredos(e.tem_pin ? 'Mudar o PIN do cofre' : 'Ligar o PIN do cofre',
+      e.tem_pin ? 'Para tirar o PIN, deixe o PIN novo vazio.' : 'Com PIN, o cofre só abre com ele depois de reiniciar. Um PIN esquecido não pode ser recuperado.', campos,
+      { validar: v => (e.tem_pin && !v.atual) ? 'Digite o PIN atual.' : (!e.tem_pin && !v.novo) ? 'Escolha um PIN.' : v.novo && v.novo.length < 4 ? 'O PIN precisa ter pelo menos 4 caracteres.' : v.novo !== v.rep ? 'Os PINs não batem.' : '',
+        aviso: v => pinFraco(v.novo), botaoTxt: e.tem_pin ? 'Mudar' : 'Ligar PIN' });
+    if (!v) return;
+    if (!v.novo && !confirm('Tirar o PIN do cofre? Ele passa a abrir sozinho com a chave deste aparelho.')) return;
+    try {
+      const r = await opCofre('pin', { atual: v.atual || '', novo: v.novo });
+      C.aviso((v.novo ? (e.tem_pin ? 'PIN trocado.' : 'PIN ligado.') : 'PIN removido.') + (r.saiu ? ` ${qtdC(r.saiu, 'item compartilhado por um servidor com PIN saiu', 'itens compartilhados por servidores com PIN saíram')} daqui (${r.saiu === 1 ? 'continua' : 'continuam'} lá).` : ''));
+      C.recarregar();
+    } catch (x) { C.aviso(x.message); }
   };
   const c = e.central || {}, central = c.modo === 'central';
-  corpo.replaceChildren(h('div', { class: 'loja-tit' }, h('h2', {}, 'Ajustes do cofre'), h('p', { class: 'fraco' }, `${e.itens || 0} itens · trancado no disco ${central && !c.sou_casa ? 'do ' + c.casa_nome : 'deste servidor'} (nada em texto puro).`)),
+  corpo.replaceChildren(h('div', { class: 'loja-tit' }, h('h2', {}, 'Ajustes do cofre'), h('p', { class: 'fraco' }, `${qtdC(e.itens || 0, 'item', 'itens')} · trancado no disco ${central && !c.sou_casa ? 'do ' + c.casa_nome : 'deste servidor'} (nada em texto puro).`)),
+    e.modo_pedido ? cartaoModoPedido(e.modo_pedido) : null,
     h('div', { class: 'cfg-sec' }, 'Onde fica o cofre'),
     h('div', { class: 'cfg-grupo' },
       linha(central ? (c.sou_casa ? 'Cofre central neste servidor' : 'Cofre central no ' + c.casa_nome) : 'Cada servidor tem o seu',
         central ? (c.sou_casa ? 'Os outros servidores não guardam cópia: pedem cada uso para cá pela rede trancada.' : (c.casa_online ? 'Ligado agora. ' : 'Desligado agora: as gotas não conseguem usar o cofre até ele voltar. ') + 'Este servidor não guarda cópia.')
           : 'Cada servidor guarda os próprios itens. Em cada item você escolhe se ele fica só ali, em todos os seus aparelhos ou em alguns.',
         botao('Mudar', () => ondeFicaCofre(e))),
-      e.aqui_esperando ? linha(`${e.aqui_esperando} item(ns) esperando`, 'Ainda estão neste servidor e vão para o cofre central assim que ele estiver online.', null) : null),
+      e.aqui_esperando ? linha(qtdC(e.aqui_esperando, 'item esperando', 'itens esperando'), 'Ainda estão neste servidor e vão para o cofre central assim que ele estiver online.', null) : null,
+      e.aqui_locais ? linha(qtdC(e.aqui_locais, 'item ficou só neste servidor', 'itens ficaram só neste servidor'), 'Itens marcados "só neste servidor" nunca saem daqui. Eles voltam a aparecer quando o cofre voltar a ser "cada servidor tem o seu".', null) : null),
     h('div', { class: 'cfg-sec' }, 'Segurança'),
     h('div', { class: 'cfg-grupo' },
       e.remoto ? linha('PIN do cofre', (e.tem_pin ? 'Ligado. ' : 'Sem PIN. ') + 'O PIN só muda no próprio servidor do cofre.', null) : linha('PIN do cofre', e.tem_pin ? 'Ligado: depois de reiniciar, o cofre só abre com o PIN.' : 'Sem PIN: o cofre abre com a chave deste aparelho (arquivo protegido). Com PIN, nem quem copiar os arquivos consegue abrir.', botao(e.tem_pin ? 'Mudar' : 'Ligar PIN', pin)),
-      linha('Trancar sozinho', 'Com PIN: tranca depois de um tempo sem uso.', auto),
+      e.tem_pin ? linha('Trancar sozinho', 'Tranca depois de um tempo sem uso.', auto) : null,
       e.tem_pin ? linha('Trancar agora', '', botao('Trancar', async () => { await opCofre('trancar'); C.recarregar(); })) : null,
       e.remoto ? null : linha('Ver senhas de outros aparelhos', 'Deixa a janela do PC, a Gota na web e o app de outros aparelhos da conta verem e copiarem valores (pela rede trancada).', alt(e.revelar_remoto, v => cfg({ revelar_remoto: v })))),
     h('div', { class: 'cfg-sec' }, 'Chat'),
@@ -2394,6 +2837,19 @@ function ajustesCofre(corpo, e) {
       e.remoto ? null : linha('Aceitar itens compartilhados', 'Deixa os seus outros aparelhos guardarem aqui os itens que você compartilhar com este servidor.', alt(e.receber, v => cfg({ receber: v }))))]));
 }
 
+/** Outro servidor da conta pediu para ser o cofre central. Este tem PIN: só muda com o PIN daqui e a confirmação. */
+function cartaoModoPedido(p) {
+  const resp = async aceitar => {
+    let pin = '';
+    if (aceitar) { pin = await pedirPin('Levar o cofre para o ' + p.casa_nome, 'Digite o PIN do cofre deste servidor para confirmar. Os itens compartilhados daqui vão para o cofre central; os itens "só neste servidor" ficam aqui.'); if (pin == null) return; }
+    try { const r = await opCofre('modo_confirmar', { aceitar, pin }); C.aviso(aceitar ? (r.mudou ? 'Pronto: cofre central no ' + p.casa_nome + '.' : 'Essa mudança já foi substituída por outra mais nova.') : 'Recusado: este servidor continua com o cofre dele.'); C.recarregar(); } catch (x) { C.aviso(x.message); }
+  };
+  return h('div', { class: 'cartao cofre-pedido' },
+    h('b', {}, C.icone('cadeado', 14), ` ${p.de_nome || 'Outro servidor'} quer usar um cofre central no ${p.casa_nome}`),
+    h('p', { class: 'fraco pequeno' }, 'O cofre deste servidor tem PIN, então nada sai daqui sem a sua confirmação. O cofre central também precisa ter PIN.'),
+    h('div', { class: 'linha' }, botao('Confirmar com o PIN', () => resp(true), 'principal'), botao('Recusar', () => resp(false), 'link')));
+}
+
 /** "Onde fica o cofre": cada servidor tem o seu, ou um cofre central num servidor escolhido (vale para a conta toda). */
 async function ondeFicaCofre(e) {
   const c = e.central || {};
@@ -2408,10 +2864,18 @@ async function ondeFicaCofre(e) {
   const ver = () => { linhaCasa.hidden = modo.querySelector('input:checked').value !== 'central'; };
   modo.addEventListener('change', ver); ver();
   const fechar = dialogo('Onde fica o cofre', [modo, linhaCasa,
-    h('p', { class: 'pequeno fraco' }, 'Vale para todos os servidores da sua Conta Gota. Ao escolher um cofre central, os itens dos outros servidores vão para ele e saem de lá. Voltando para "cada servidor tem o seu", tudo fica no servidor central (compartilhe item por item depois).')], [
+    h('p', { class: 'pequeno fraco' }, 'Vale para todos os servidores da sua Conta Gota. Ao escolher um cofre central, os itens compartilhados dos outros servidores vão para ele e saem de lá; os itens "só neste servidor" nunca saem. Servidor com PIN só muda depois de confirmar com o PIN dele, e o cofre central precisa ter PIN se algum deles tiver. Voltando para "cada servidor tem o seu", o que está no central fica nele (compartilhe item por item depois).')], [
     botao('Aplicar', async () => {
       const m = modo.querySelector('input:checked').value;
-      try { const r = await C.apiOk('/servidores/op', { servidor: 'local', op: 'cofre', args: { acao: 'modo', modo: m, casa: casa.value } }); fechar(); C.aviso('Pronto: ' + (m === 'central' ? 'cofre central no ' + (r.central.casa_nome || '?') : 'cada servidor tem o seu') + (r.erros && r.erros.length ? ' · não avisei: ' + r.erros.join('; ') + ' (avisa sozinho quando ligar)' : '')); T.cofreAba = ''; setTimeout(() => C.recarregar(), 800); } catch (x) { C.aviso(x.message); }
+      const args = { acao: 'modo', modo: m, casa: casa.value };
+      try {
+        let r = await C.apiOk('/servidores/op', { servidor: 'local', op: 'cofre', args });
+        if (r.precisa_pin) {   // este servidor tem PIN: confirma com ele (nada sai daqui sem isso)
+          const pin = await pedirPin('Confirmar com o PIN', r.texto); if (pin == null) return;
+          r = await C.apiOk('/servidores/op', { servidor: 'local', op: 'cofre', args: Object.assign(args, { pin, confirmar: true }) });
+        }
+        fechar(); C.aviso('Pronto: ' + (m === 'central' ? 'cofre central no ' + (r.central.casa_nome || '?') : 'cada servidor tem o seu') + (r.erros && r.erros.length ? '. Falta: ' + r.erros.join('; ') + '.' : '.')); T.cofreAba = ''; setTimeout(() => C.recarregar(), 800);
+      } catch (x) { C.aviso(x.message); }
     }, 'principal')]);
 }
 

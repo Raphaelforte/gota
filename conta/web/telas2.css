@@ -20,15 +20,16 @@
 
 @container (max-width: 600px) {
   .tela-lado-in { grid-template-columns:minmax(0, 1fr); gap:10px; }
-  .lado-nav { position:static; flex-direction:row; overflow-x:auto; overflow-y:hidden; gap:6px; max-height:none; padding-bottom:4px; scrollbar-width:none; }
-  .lado-nav::-webkit-scrollbar { display:none; }
+  .lado-nav { position:static; flex-direction:row; flex-wrap:wrap; overflow:visible; gap:6px; max-height:none; padding-bottom:4px; }   /* quebra a linha: nenhuma aba fica escondida fora da tela */
   .lado-bt { width:auto; flex-shrink:0; border:1px solid var(--borda); padding:4px 10px; border-radius:15px; min-height:28px; }
   .lado-bt.sel { border-color:rgba(255,255,255,.25); }
   .lado-txt { overflow:visible; }
   .lado-tit, .lado-sub { display:none; }
   .loja-barra { flex-wrap:wrap; }
-  .bib-grade { columns:150px; }
-  .bib-abas { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
+  .bib-grade { grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); }
+  .bib-topo { flex-wrap:wrap; }
+  .bib-topo .troca-vista { margin-left:auto; }
+  .bib-topo .bib-abas { flex-wrap:wrap; order:2; flex:1 1 100%; }
   .bib-abas .aba-sub { flex-shrink:0; }
 }
 
@@ -38,11 +39,11 @@
 .troca-vista button:hover { color:var(--texto); }
 .troca-vista button.sel { background:var(--ativo); color:var(--texto); }
 
-/* ---------- Biblioteca: abas por tipo, "masonry" com colunas de CSS e lista ---------- */
+/* ---------- Biblioteca: abas por tipo, grade (linha a linha: o mais novo fica primeiro) e lista ---------- */
 .bib-topo { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
 .bib-abas { flex:1; margin:0; min-width:0; }
-.bib-grade { columns:190px; column-gap:12px; }
-.bib-item { display:block; width:100%; break-inside:avoid; margin:0 0 12px; text-align:left; background:var(--painel); border:1px solid var(--borda); border-radius:var(--raio-l); padding:11px 12px; color:var(--texto); font:inherit; cursor:pointer; transition:background .12s, border-color .12s; }
+.bib-grade { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:12px; align-items:start; }
+.bib-item { display:block; width:100%; min-width:0; margin:0; text-align:left; background:var(--painel); border:1px solid var(--borda); border-radius:var(--raio-l); padding:11px 12px; color:var(--texto); font:inherit; cursor:pointer; transition:background .12s, border-color .12s; }
 .bib-item:hover { background:#27272b; border-color:rgba(255,255,255,.14); }
 .bib-item.com-mini { padding:0; overflow:hidden; }
 .bib-item.com-mini .bib-cab { margin:9px 11px 0; }
@@ -97,6 +98,14 @@
 .crm-tabela th.ordenavel:hover, .crm-tabela th.ordenado { color:var(--texto); }
 .seta-ord { display:inline-block; width:10px; margin-left:3px; }
 .corta-cel { display:inline-block; max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
+/* números do topo: o "R$" não fica numa linha e o valor na outra; os 4 cartões cabem numa linha a 900 px */
+.grade.grade-num { grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); }
+.grade-num .cartao { container-type:inline-size; min-width:0; }
+.grade-num .numero { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:clamp(13px, 11cqw, 22px); }
+/* quadro por etapa: arrastar o cartão para outra coluna */
+.coluna-lista { display:flex; flex-direction:column; gap:8px; }
+.coluna.soltar { outline:2px dashed var(--acento); outline-offset:-2px; }
+.cartao.cli.arrastando { opacity:.45; }
 
 /* janelinha presa a um botão (Colunas, Exportar) */
 .pop-tela { position:fixed; z-index:40; display:flex; flex-direction:column; min-width:220px; max-height:70vh; overflow-y:auto; background:var(--menu); border:1px solid var(--borda); border-radius:var(--raio-l); padding:5px; box-shadow:var(--sombra); }
@@ -170,11 +179,15 @@
 .hab-inst { margin-top:10px; }
 .hab-inst input, .hab-inst textarea { width:100%; }
 .hab-varias { max-height:55vh; overflow-y:auto; }
+.hab-busca { width:100%; margin:2px 0 8px; }
+.aviso-hab { color:var(--laranja, #f59e0b); margin:6px 0 0; }
+.hab-logo svg { color:#fff; }
 .modal-corpo details { margin:6px 0; }
 .loja-barra { flex-wrap:wrap; }
 
 /* Canais (Loja) */
 .canal-cartao { display:flex; flex-direction:column; gap:10px; max-width:640px; }
+.canal-cartao.esperando { opacity:.6; pointer-events:none; transition:opacity .15s; }
 .canal-form { display:flex; flex-direction:column; gap:8px; max-width:420px; }
 .canal-form input, .canal-form select { width:100%; }
 .canal-codigo { font:600 34px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing:8px; text-align:center; padding:14px; margin:10px 0; border-radius:var(--raio-l); background:rgba(127,127,127,.12); }
@@ -192,3 +205,51 @@
 .cofre-modo input { width:auto; flex:0 0 auto; margin:3px 0 0; }
 .cofre-modo span { display:flex; flex-direction:column; gap:2px; flex:1; }
 @container (max-width: 560px) { .cofre-selos .selo-local, .cofre-selos .selo-compart, .cofre-selos .selo-central { display:inline-flex; } .cofre-selos { display:flex; } .cofre-selos .etiqueta:not([class*=selo-]) { display:none; } }
+/* cofre estreito (QA #15): chip do cofre central, busca e "Novo" numa linha só; as abas de tipo quebram linha em vez de sumir */
+.vista-cab:has(.busca-cofre) h2 { flex:1 0 auto; }
+#vista-acoes:has(.busca-cofre) { flex-wrap:nowrap; min-width:0; align-items:center; }
+#vista-acoes .busca-cofre { width:auto; flex:0 1 210px; min-width:72px; }
+#vista-acoes .cofre-chip { flex:0 1 auto; min-width:0; max-width:200px; white-space:nowrap; overflow:hidden; }
+#vista-acoes .cofre-chip svg { flex-shrink:0; }
+.cofre-chip-txt { overflow:hidden; text-overflow:ellipsis; }
+#vista-acoes .cofre-novo { flex-shrink:0; white-space:nowrap; }
+@media (max-width: 560px) { .cofre-chip-pre { display:none; } #vista-acoes .cofre-chip { max-width:96px; } #vista-acoes .cofre-novo .rot { display:none; } }
+@container (max-width: 600px) { .cofre-tela .lado-nav { flex-wrap:wrap; overflow-x:visible; } }
+
+/* Biblioteca e Loja usam a largura da tela grande (a Biblioteca ficava presa em ~940 px a 1920) */
+#vista-outra:has(.tela-lado) { max-width:1480px; }
+/* Biblioteca: abrir um arquivo num servidor sem tela ou pela web (prévia e baixar) */
+.arq-previa { max-height:60vh; overflow:auto; border-radius:var(--raio-s); background:rgba(127,127,127,.08); }
+.arq-previa img { display:block; max-width:100%; height:auto; margin:0 auto; }
+.arq-previa > div { white-space:pre-wrap; font-size:13.5px; line-height:1.5; }
+.arq-previa pre { margin:0; padding:10px 12px; white-space:pre-wrap; word-break:break-word; font-size:12.5px; }
+.arq-previa iframe { display:block; width:100%; height:60vh; border:0; background:#fff; }
+.modal:has(.arq-previa) { width:min(860px, 94vw); }
+/* Uso: no celular o gráfico cabe inteiro (uma coluna só) e os valores aparecem com um toque */
+.uso-topo > * { min-width:0; }
+.barras-emp .col { cursor:pointer; }
+.barras-emp .col.ver { filter:brightness(1.2); }
+.barras-emp .col.ver::after { content:attr(data-v); position:absolute; bottom:100%; left:50%; transform:translateX(-50%); font-size:11px; white-space:nowrap; background:#2c2c30; padding:2px 6px; border-radius:6px; z-index:1; }
+.barras-emp .col:first-child:hover::after, .barras-emp .col:first-child.ver::after, .barras-emp .col:nth-child(2):hover::after, .barras-emp .col:nth-child(2).ver::after { left:0; transform:none; }
+.barras-emp .col:last-child:hover::after, .barras-emp .col:last-child.ver::after, .barras-emp .col:nth-last-child(2):hover::after, .barras-emp .col:nth-last-child(2).ver::after { left:auto; right:0; transform:none; }
+.barras-emp .col { overflow:visible; }
+.barras-emp .col > i:last-child { border-radius:3px 3px 0 0; }
+.grade-planos { grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); }
+@media (max-width: 600px) {
+  .uso-topo { grid-template-columns:minmax(0, 1fr); gap:18px; }
+  .barras-emp { gap:1px; }
+  .barras-emp .col { min-width:0; }
+  .uso-total { font-size:34px; }
+  .grade-planos { grid-template-columns:minmax(0, 1fr); }
+}
+
+/* ---------- Tópicos: lista (bolinha de não lido, erro em vermelho) e área de resposta ---------- */
+.linha-top .top-ponto { width:8px; height:8px; border-radius:50%; flex-shrink:0; margin:0 2px; background:transparent; }
+.linha-top.nao-lido .top-ponto { background:#a5b4fc; }
+.linha-top.nao-lido .top-ponto.laranja { background:var(--laranja, #fdba74); }
+.linha-top.nao-lido .top-ponto.vermelha { background:#f87171; }
+.linha-top.nao-lido .top-ponto.verde { background:var(--verde, #86efac); }
+.linha-top.nao-lido .t { font-weight:600; }
+.linha-top .e.erro { color:#fca5a5; }
+/* a área de resposta some no fundo da tela (antes era uma caixa mais escura que terminava de repente) */
+.responder-topico { background:linear-gradient(180deg, transparent, var(--f1, var(--fundo, #1e1e21)) 16px); padding:16px 0 8px; }
