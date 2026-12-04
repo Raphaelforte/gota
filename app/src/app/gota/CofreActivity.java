@@ -68,7 +68,8 @@ public class CofreActivity extends Activity {
     private TextView aviso;
     private String serv = "local", tipo = "", busca = "";
     private JSONObject estado = new JSONObject();
-    private JSONArray itens = new JSONArray(), gotas = new JSONArray(), servidores = new JSONArray();
+    private JSONArray itens = new JSONArray(), gotas = new JSONArray(), servidores = new JSONArray(), servsConta = new JSONArray();
+    private String euNome = "";
     private long confirmadoAte = 0;   // depois da digital, 60 s sem perguntar de novo
     private final Handler h = new Handler(Looper.getMainLooper());
     private int geracao = 0;
@@ -164,8 +165,17 @@ public class CofreActivity extends Activity {
         }).start();
     }
 
+    private boolean central() { JSONObject c = estado.optJSONObject("central"); return c != null && "central".equals(c.optString("modo")); }
+    private String casaNome() { JSONObject c = estado.optJSONObject("central"); return c == null ? "" : c.optBoolean("sou_casa") ? "este servidor" : c.optString("casa_nome", "outro servidor"); }
+
     private void desenharSeletor() {
         seletor.removeAllViews();
+        if (central()) {   // todos os servidores usam o mesmo cofre: não há o que escolher
+            TextView t = pilula("Cofre central: " + casaNome(), true, this::ondeFicaCofre);
+            t.setTextColor(0xFFC4B5FD);
+            seletor.addView(t, margemDir());
+            return;
+        }
         if (servidores.length() < 2) return;
         for (int i = 0; i < servidores.length(); i++) {
             JSONObject s = servidores.optJSONObject(i);
@@ -189,7 +199,10 @@ public class CofreActivity extends Activity {
                     estado = e;
                     itens = l.optJSONArray("itens") == null ? new JSONArray() : l.optJSONArray("itens");
                     gotas = l.optJSONArray("gotas") == null ? new JSONArray() : l.optJSONArray("gotas");
+                    servsConta = l.optJSONArray("servidores") == null ? new JSONArray() : l.optJSONArray("servidores");
+                    euNome = l.optString("eu_nome");
                     mostrar("", false);
+                    desenharSeletor();
                     desenhar();
                 });
             } catch (Exception ex) {
@@ -219,7 +232,19 @@ public class CofreActivity extends Activity {
 
     private void desenhar() {
         corpo.removeAllViews();
+        if (!estado.optString("erro_central").isEmpty()) {
+            corpo.addView(Ui.texto(this, "Cofre central fora do ar", 18, true, Ui.TEXTO), Ui.margem(-1, dp(14)));
+            corpo.addView(Ui.texto(this, estado.optString("erro_central"), 14, false, Ui.TEXTO_2), Ui.margem(-1, dp(6)));
+            if (estado.optInt("aqui_esperando") > 0)
+                corpo.addView(Ui.texto(this, estado.optInt("aqui_esperando") + " item(ns) deste servidor esperando para ir ao cofre central.", 13, false, Ui.LARANJA), Ui.margem(-1, dp(6)));
+            corpo.addView(Ui.botaoLinha(this, "Tentar de novo", true, this::carregar), Ui.margem(-1, dp(12)));
+            corpo.addView(Ui.botaoLinha(this, "Onde fica o cofre", false, this::ondeFicaCofre), Ui.margem(-1, dp(6)));
+            return;
+        }
         if (estado.optBoolean("trancado")) { desenharTrancado(); return; }
+        if (central()) corpo.addView(Ui.texto(this, estado.optJSONObject("central").optBoolean("sou_casa")
+                ? "Este servidor é o cofre central: as gotas dos outros servidores pedem para cá a cada uso (nada fica guardado lá)."
+                : "Cofre central no " + casaNome() + ": os itens ficam só lá; este servidor pede cada uso pela rede trancada.", 12.5f, false, 0xFFC4B5FD), Ui.margem(-1, dp(8)));
         JSONArray ped = estado.optJSONArray("pedidos");
         for (int i = 0; ped != null && i < ped.length(); i++) corpo.addView(cartaoPedido(ped.optJSONObject(i)), Ui.margem(-1, dp(8)));
         EditText[] e = new EditText[1];
@@ -319,8 +344,51 @@ public class CofreActivity extends Activity {
         fl.gravity = Gravity.CENTER;
         ic.addView(i, fl);
         ic.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(36)));
-        View copiar = temSegredo(it) ? Ui.botaoIcone(this, Icone.COPIAR, "Copiar", () -> copiarPrincipal(it)) : null;
-        return Ui.linha(this, ic, it.optString("titulo"), subtitulo(it), copiar, () -> detalhe(it));
+        LinearLayout dir = new LinearLayout(this);
+        dir.setGravity(Gravity.CENTER_VERTICAL);
+        dir.addView(selo(it), margemDir());
+        if (temSegredo(it)) dir.addView(Ui.botaoIcone(this, Icone.COPIAR, "Copiar", () -> copiarPrincipal(it)));
+        return Ui.linha(this, ic, it.optString("titulo"), subtitulo(it) + "\n" + ondeResumo(it) + " · " + usoResumo(it), dir, () -> detalhe(it));
+    }
+
+    /** Selo de onde o item fica: Local, Compartilhado ou Central. */
+    private TextView selo(JSONObject it) {
+        String txt; int cor;
+        if (it.optBoolean("pendente")) { txt = "do chat"; cor = Ui.LARANJA; }
+        else if (central()) { txt = "Central"; cor = 0xFFC4B5FD; }
+        else if (!"local".equals(it.optString("onde", "local"))) { txt = "Compartilhado"; cor = 0xFF7DD3FC; }
+        else { txt = "Local"; cor = 0xFFCBD5E1; }
+        TextView t = Ui.texto(this, txt, 11, true, cor);
+        t.setBackground(Ui.fundo(this, (cor & 0x00FFFFFF) | 0x26000000, 6));
+        t.setPadding(dp(7), dp(2), dp(7), dp(2));
+        return t;
+    }
+
+    private String nomeServ(String id) {
+        for (int i = 0; i < servsConta.length(); i++) if (id.equals(servsConta.optJSONObject(i).optString("id"))) return servsConta.optJSONObject(i).optString("nome");
+        return "servidor removido";
+    }
+
+    private String ondeResumo(JSONObject it) {
+        if (central()) return "No cofre central (" + casaNome() + ")";
+        String o = it.optString("onde", "local");
+        if (o.equals("todos")) return "Em todos os meus aparelhos";
+        if (o.equals("escolhidos")) {
+            JSONArray s = it.optJSONArray("servidores");
+            StringBuilder b = new StringBuilder("Em: ");
+            for (int i = 0; s != null && i < s.length(); i++) b.append(i > 0 ? ", " : "").append(nomeServ(s.optString(i)));
+            return b.toString();
+        }
+        return "Só no " + (euNome.isEmpty() ? "servidor daqui" : euNome);
+    }
+
+    private static String usoResumo(JSONObject it) {
+        String u = it.optString("uso");
+        JSONArray g = it.optJSONArray("gotas");
+        if (u.equals("nenhuma")) return "só eu vejo";
+        if (u.equals("todas") || (g != null && g.toString().contains("\"*\""))) return "todas as gotas";
+        int n = g == null ? 0 : g.length();
+        return n == 0 ? "nenhuma gota liberada" : n + (n > 1 ? " gotas" : " gota");
     }
 
     private static boolean temSegredo(JSONObject it) { JSONArray t = it.optJSONArray("tem"); return t != null && t.length() > 0; }
@@ -425,6 +493,7 @@ public class CofreActivity extends Activity {
         TextView marca = Ui.texto(this, "Nas gotas: {{cofre:" + it.optString("nome") + "}}", 13, false, Ui.TEXTO);
         marca.setTypeface(android.graphics.Typeface.MONOSPACE);
         l.addView(marca, Ui.margem(-1, dp(6)));
+        l.addView(Ui.texto(this, "Onde fica: " + ondeResumo(it) + "\nQuem pode usar: " + usoResumo(it), 13, false, Ui.TEXTO_2), Ui.margem(-1, dp(6)));
         if (c != null) for (java.util.Iterator<String> k = c.keys(); k.hasNext(); ) {
             String n = k.next();
             if (!c.optString(n).isEmpty()) l.addView(Ui.texto(this, rotulo(it.optString("tipo"), n) + ": " + c.optString(n), 14, false, Ui.TEXTO), Ui.margem(-1, dp(6)));
@@ -519,28 +588,99 @@ public class CofreActivity extends Activity {
         };
         if (novo) desenharTipos[0].run();
         montar.run();
-        JSONArray gs = novo ? new JSONArray().put("*") : it.optJSONArray("gotas");
-        boolean todasG = gs == null || gs.toString().contains("\"*\"");
-        Switch todas = new Switch(this);
-        todas.setChecked(todasG);
-        l.addView(Ui.linha(this, null, "Todas as gotas podem usar", "Desligue para escolher. As outras precisam da sua aprovação.", todas, null), Ui.margem(-1, dp(8)));
+        // ----- onde fica este item -----
+        boolean naConta = servsConta.length() > 1, cen = central();
+        String[] onde = {novo ? "local" : it.optString("onde", "local")};
+        java.util.Set<String> servSel = new java.util.HashSet<>();
+        JSONArray sa = novo ? null : it.optJSONArray("servidores");
+        for (int i = 0; sa != null && i < sa.length(); i++) servSel.add(sa.optString(i));
+        l.addView(Ui.texto(this, "Onde fica este item", 13, true, Ui.TEXTO_2), Ui.margem(-1, dp(14)));
+        LinearLayout pilsOnde = new LinearLayout(this), ls = new LinearLayout(this);
+        ls.setOrientation(LinearLayout.VERTICAL);
+        ls.setPadding(dp(14), 0, 0, 0);
+        TextView avisoOnde = Ui.texto(this, "", 12.5f, false, Ui.LARANJA);
+        List<CheckBox> marcasS = new ArrayList<>();
+        Runnable[] desenharOnde = new Runnable[1];
+        if (cen) l.addView(Ui.texto(this, ondeResumo(novo ? new JSONObject() : it) + ". Com o cofre central, os outros servidores pedem cada uso pela rede.", 13, false, Ui.TEXTO_2), Ui.margem(-1, dp(4)));
+        else if (!naConta) l.addView(Ui.texto(this, "Só neste servidor. Entre na Conta Gota para levar itens aos seus outros aparelhos.", 13, false, Ui.TEXTO_2), Ui.margem(-1, dp(4)));
+        else {
+            HorizontalScrollView hs2 = new HorizontalScrollView(this);
+            hs2.setHorizontalScrollBarEnabled(false);
+            hs2.addView(pilsOnde);
+            l.addView(hs2, Ui.margem(-1, dp(4)));
+            for (int i = 0; i < servsConta.length(); i++) {
+                JSONObject sv = servsConta.optJSONObject(i);
+                CheckBox cb = new CheckBox(this);
+                cb.setText(sv.optString("nome") + (sv.optBoolean("este") ? " (este)" : sv.optBoolean("online") ? "" : " · desligado"));
+                cb.setTextColor(Ui.TEXTO);
+                cb.setTag(sv.optString("id"));
+                cb.setChecked(sv.optBoolean("este") || servSel.contains(sv.optString("id")));
+                cb.setEnabled(!sv.optBoolean("este"));
+                marcasS.add(cb);
+                ls.addView(cb);
+            }
+            l.addView(ls);
+        }
+        desenharOnde[0] = () -> {
+            pilsOnde.removeAllViews();
+            String[][] os = {{"local", "Só neste servidor"}, {"todos", "Todos os meus aparelhos"}, {"escolhidos", "Servidores escolhidos"}};
+            for (String[] o : os) pilsOnde.addView(pilula(o[1], o[0].equals(onde[0]), () -> { onde[0] = o[0]; desenharOnde[0].run(); }), margemDir());
+            ls.setVisibility(onde[0].equals("escolhidos") ? View.VISIBLE : View.GONE);
+        };
+        desenharOnde[0].run();
+        // ----- quem pode usar -----
+        String[] uso = {novo ? "todas" : it.optString("uso", it.optJSONArray("gotas") != null && it.optJSONArray("gotas").toString().contains("\"*\"") ? "todas" : "escolhidas")};
+        JSONArray gs = novo ? new JSONArray() : it.optJSONArray("gotas");
+        l.addView(Ui.texto(this, "Quem pode usar", 13, true, Ui.TEXTO_2), Ui.margem(-1, dp(14)));
+        LinearLayout pilsUso = new LinearLayout(this);
+        HorizontalScrollView hs3 = new HorizontalScrollView(this);
+        hs3.setHorizontalScrollBarEnabled(false);
+        hs3.addView(pilsUso);
+        l.addView(hs3, Ui.margem(-1, dp(4)));
         LinearLayout lg = new LinearLayout(this);
         lg.setOrientation(LinearLayout.VERTICAL);
         lg.setPadding(dp(14), 0, 0, 0);
         List<CheckBox> marcas = new ArrayList<>();
+        Runnable conferir = () -> {   // gota de outro servidor marcada: o item passa a ficar lá também
+            avisoOnde.setText("");
+            if (cen || !naConta || !uso[0].equals("escolhidas") || onde[0].equals("todos")) return;
+            List<String> nomes = new ArrayList<>();
+            for (int i = 0; i < marcas.size(); i++) {
+                JSONObject g = gotas.optJSONObject(i);
+                if (!marcas.get(i).isChecked() || g.optBoolean("este")) continue;
+                String sid = g.optString("servidor");
+                if (onde[0].equals("escolhidos") && servSel.contains(sid)) continue;
+                servSel.add(sid);
+                for (CheckBox cs : marcasS) if (sid.equals(cs.getTag())) cs.setChecked(true);
+                nomes.add(g.optString("servidor_nome"));
+            }
+            if (nomes.isEmpty()) return;
+            if (!onde[0].equals("escolhidos")) { onde[0] = "escolhidos"; desenharOnde[0].run(); }
+            avisoOnde.setText("Para essas gotas usarem, o item passa a ficar também em " + String.join(", ", new java.util.LinkedHashSet<>(nomes)) + ".");
+        };
+        for (CheckBox cs : marcasS) cs.setOnCheckedChangeListener((b, v) -> { if (v) servSel.add((String) cs.getTag()); else servSel.remove(cs.getTag()); });
         for (int i = 0; i < gotas.length(); i++) {
             JSONObject g = gotas.optJSONObject(i);
             CheckBox cb = new CheckBox(this);
-            cb.setText(g.optString("nome"));
+            cb.setText(g.optString("nome") + " · " + g.optString("servidor_nome"));
             cb.setTextColor(Ui.TEXTO);
             cb.setTag(g.optString("id"));
-            cb.setChecked(!todasG && gs != null && gs.toString().contains("\"" + g.optString("id") + "\""));
+            String gid = g.optString("id"), curto = gid.contains("/") ? gid.substring(gid.indexOf('/') + 1) : gid;
+            cb.setChecked(gs != null && (gs.toString().contains("\"" + gid + "\"") || (g.optBoolean("este") && gs.toString().contains("\"" + curto + "\""))));
+            cb.setOnCheckedChangeListener((b, v) -> conferir.run());
             marcas.add(cb);
             lg.addView(cb);
         }
-        lg.setVisibility(todasG ? View.GONE : View.VISIBLE);
-        todas.setOnCheckedChangeListener((b, v) -> lg.setVisibility(v ? View.GONE : View.VISIBLE));
+        Runnable[] desenharUso = new Runnable[1];
+        desenharUso[0] = () -> {
+            pilsUso.removeAllViews();
+            String[][] us = {{"todas", "Todas as gotas"}, {"escolhidas", "Gotas escolhidas"}, {"nenhuma", "Nenhuma (só eu vejo)"}};
+            for (String[] u : us) pilsUso.addView(pilula(u[1], u[0].equals(uso[0]), () -> { uso[0] = u[0]; desenharUso[0].run(); conferir.run(); }), margemDir());
+            lg.setVisibility(uso[0].equals("escolhidas") ? View.VISIBLE : View.GONE);
+        };
+        desenharUso[0].run();
         l.addView(lg);
+        l.addView(avisoOnde);
         Switch aprovar = new Switch(this);
         aprovar.setChecked(novo ? false : it.optBoolean("aprovar"));
         l.addView(Ui.linha(this, null, "Pedir aprovação a cada uso", "Você vê o comando e decide.", aprovar, null));
@@ -556,10 +696,15 @@ public class CofreActivity extends Activity {
                             cs.put((String) x[0], v);
                         }
                         JSONArray gsel = new JSONArray();
-                        if (todas.isChecked()) gsel.put("*");
-                        else for (CheckBox cb : marcas) if (cb.isChecked()) gsel.put(cb.getTag());
+                        if (uso[0].equals("todas")) gsel.put("*");
+                        else if (uso[0].equals("escolhidas")) for (CheckBox cb : marcas) if (cb.isChecked()) gsel.put(cb.getTag());
                         JSONObject item = a("tipo", t[0], "titulo", tit.getText().toString(), "nome", nome.getText().toString(), "campos", cs,
-                                "gotas", gsel, "aprovar", aprovar.isChecked(), "pendente", false);
+                                "gotas", gsel, "uso", uso[0], "aprovar", aprovar.isChecked(), "pendente", false);
+                        if (!cen && naConta) {
+                            JSONArray ss = new JSONArray();
+                            for (CheckBox cb : marcasS) if (cb.isChecked()) ss.put(cb.getTag());
+                            item.put("onde", onde[0]).put("servidores", ss);
+                        }
                         if (!novo) item.put("id", it.optString("id"));
                         fazer(a("acao", "salvar", "item", item), 30_000, r -> { mostrar("Guardado: as gotas usam {{cofre:" + r.optString("nome") + "}}.", false); carregar(); });
                     } catch (Exception e) { mostrar(e.getMessage(), true); }
@@ -665,7 +810,8 @@ public class CofreActivity extends Activity {
         ops.add(det ? "Parar de guardar senhas digitadas no chat" : "Guardar senhas digitadas no chat");
         ops.add(pin ? "Mudar ou tirar o PIN do cofre" : "Ligar PIN do cofre");
         if (pin) ops.add("Trancar agora");
-        ops.add("Sincronizar com os meus aparelhos");
+        ops.add("Onde fica o cofre");
+        if (!central()) { ops.add("Compartilhar todos com os meus aparelhos"); ops.add("Atualizar as cópias agora"); }
         dialogo().setTitle("Cofre").setItems(ops.toArray(new String[0]), (d, w) -> {
             String o = ops.get(w);
             if (o.startsWith("Gerar")) gerar(null);
@@ -678,7 +824,12 @@ public class CofreActivity extends Activity {
             else if (o.contains("chat")) fazer(a("acao", "config", "detectar", !det), 20_000, r -> { mostrar("Salvo.", false); carregar(); });
             else if (o.contains("PIN")) mudarPin(pin);
             else if (o.startsWith("Trancar")) fazer(a("acao", "trancar"), 20_000, r -> carregar());
-            else if (o.startsWith("Sincronizar")) sincronizar();
+            else if (o.startsWith("Onde fica")) ondeFicaCofre();
+            else if (o.startsWith("Compartilhar todos")) dialogo().setTitle("Compartilhar todos?")
+                    .setMessage("Todos os itens passam a ficar em todos os seus aparelhos (cada um guarda a cópia trancada). Depois dá para mudar item por item.")
+                    .setPositiveButton("Compartilhar", (x, y) -> fazer(a("acao", "compartilhar_todos"), 90_000, r -> { mostrar(r.optInt("mudados") + " item(ns) compartilhado(s).", false); carregar(); }))
+                    .setNegativeButton("Cancelar", null).show();
+            else if (o.startsWith("Atualizar")) sincronizar();
         }).show();
     }
 
@@ -702,18 +853,46 @@ public class CofreActivity extends Activity {
         }).setNegativeButton("Cancelar", null).show();
     }
 
-    private void sincronizar() {
-        if (!estado.optBoolean("sync")) {
-            dialogo().setTitle("Sincronizar o cofre").setMessage("Junta este cofre com o dos outros aparelhos da sua Conta Gota que também ligarem a sincronização. "
-                    + "Tudo viaja trancado com a sua frase: o servidor da conta não vê nada.")
-                    .setPositiveButton("Ligar e sincronizar", (d, w) -> fazer(a("acao", "config", "sync", true), 20_000, r -> { estado.put("sync", true); sincronizar(); }))
-                    .setNegativeButton("Cancelar", null).show();
-            return;
+    /** Onde fica o cofre (vale para a conta): cada servidor tem o seu, ou cofre central num servidor escolhido. */
+    private void ondeFicaCofre() {
+        JSONObject c = estado.optJSONObject("central");
+        boolean ehCentral = central();
+        List<String> nomes = new ArrayList<>(), ids = new ArrayList<>();
+        nomes.add("Cada servidor tem o seu");
+        ids.add("");
+        int marcado = 0;
+        for (int i = 0; i < servsConta.length(); i++) {
+            JSONObject sv = servsConta.optJSONObject(i);
+            String id = sv.optString("id");
+            nomes.add("Cofre central no " + sv.optString("nome") + (sv.optBoolean("este") ? " (este)" : sv.optBoolean("online") ? "" : " · desligado"));
+            ids.add(id);
+            if (ehCentral && c != null && id.equals(c.optString("casa"))) marcado = ids.size() - 1;
         }
-        mostrar("Sincronizando…", false);
+        int[] esc = {marcado};
+        dialogo().setTitle("Onde fica o cofre")
+                .setSingleChoiceItems(nomes.toArray(new String[0]), marcado, (d, w) -> esc[0] = w)
+                .setPositiveButton("Aplicar", (d, w) -> {
+                    boolean cen = esc[0] > 0;
+                    try {
+                        new Thread(() -> {
+                            try {
+                                JSONObject r = Cerebro.chamar(this, "/servidores/op", new JSONObject().put("servidor", "local").put("op", "cofre")
+                                        .put("args", a("acao", "modo", "modo", cen ? "central" : "cada", "casa", ids.get(esc[0]))), 90_000, null);
+                                if (!r.optString("erro").isEmpty()) { mostrar(r.optString("erro"), true); return; }
+                                mostrar(cen ? "Pronto: cofre central no " + r.optJSONObject("central").optString("casa_nome") + ". Os itens dos outros servidores vão para lá." : "Pronto: cada servidor tem o seu.", false);
+                                h.postDelayed(this::carregar, 900);
+                            } catch (Exception e) { mostrar(e.getMessage(), true); }
+                        }).start();
+                    } catch (Exception e) { mostrar(e.getMessage(), true); }
+                })
+                .setNegativeButton("Cancelar", null).show();
+    }
+
+    private void sincronizar() {
+        mostrar("Atualizando as cópias…", false);
         fazer(a("acao", "sincronizar"), 90_000, r -> {
             JSONArray f = r.optJSONArray("feitos"), e = r.optJSONArray("erros");
-            mostrar(f != null && f.length() > 0 ? "Sincronizado: " + f.join(", ").replace("\"", "") : "Nenhum outro aparelho com a sincronização ligada e online."
+            mostrar(f != null && f.length() > 0 ? "Feito: " + f.join(", ").replace("\"", "") : "Nenhum outro aparelho online."
                     + (e != null && e.length() > 0 ? " " + e.join("; ").replace("\"", "") : ""), f == null || f.length() == 0);
             carregar();
         });
