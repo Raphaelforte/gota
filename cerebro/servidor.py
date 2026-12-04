@@ -5164,6 +5164,8 @@ _SERVIR_EXTRA['habilidade'] = _extra_habilidade
 # O cérebro busca as mensagens (getUpdates, sem servidor público) e só atende os chats vinculados por um código de
 # 6 dígitos que aparece na tela (vale 10 min). Botões [[opções: …]] viram botões do Telegram.
 TG_ITEM = 'telegram-bot'
+_TG_TENTATIVAS_CHAT = 5      # códigos errados por chat (por código gerado)
+_TG_TENTATIVAS_TOTAL = 50    # somando todos os chats: aí o código morre (contra quem tenta de muitas contas)
 _tg = {'estado': 'desligado', 'erro': '', 'bot': '', 'codigo': None, 'thread': None, 'parar': False}
 _tg_trava = threading.Lock()
 
@@ -5197,12 +5199,16 @@ def _tg_api(token, metodo, dados=None, timeout=70):
         with urllib.request.urlopen(req, timeout=timeout) as r:
             o = json.loads(r.read())
     except urllib.error.HTTPError as ex:
+        if ex.code in (401, 404):   # token errado ou revogado: o Telegram responde "Unauthorized"/"Not Found"
+            raise RuntimeError('O Telegram recusou esse token. Confira no @BotFather.')
         try:
             o = json.loads(ex.read())
         except Exception:
-            raise RuntimeError(f'Telegram respondeu {ex.code}')
+            raise RuntimeError(f'O Telegram respondeu com erro ({ex.code}). Tente de novo daqui a pouco.')
     if not o.get('ok'):
-        raise RuntimeError(str(o.get('description') or 'erro do Telegram')[:200])
+        if o.get('error_code') in (401, 404):
+            raise RuntimeError('O Telegram recusou esse token. Confira no @BotFather.')
+        raise RuntimeError(str(o.get('description') or 'Erro do Telegram.')[:200])
     return o.get('result')
 
 
@@ -5297,7 +5303,8 @@ def _tg_laco():
             if str(chat) not in vinc:
                 cod = re.sub(r'\D', '', str(texto or ''))[-6:]
                 pend = _tg.get('codigo')
-                if pend and len(cod) == 6 and hmac.compare_digest(cod, pend[0]) and time.time() < pend[1] and msg.get('chat', {}).get('type') == 'private':
+                if (pend and len(cod) == 6 and hmac.compare_digest(cod, pend[0]) and time.time() < pend[1] and msg.get('chat', {}).get('type') == 'private'
+                        and (_tg.get('tentativas') or {}).get(str(chat), 0) < _TG_TENTATIVAS_CHAT):
                     _tg['codigo'] = None
                     nome = ' '.join(x for x in (de.get('first_name'), de.get('last_name')) if x) or de.get('username') or str(chat)
                     c['chats'] = (c.get('chats') or []) + [{'id': chat, 'nome': nome[:60], 't': int(time.time())}]
@@ -5306,12 +5313,21 @@ def _tg_laco():
                     publicar('aviso', texto=f'Telegram vinculado: {nome[:40]}')
                     _tg_enviar(token, chat, f'Pronto! Agora você fala com a {nome_da_gota(c.get("gota") or gotas()[0]["id"])} por aqui.')
                 else:
-                    if pend and len(cod) == 6:
-                        pend[2] += 1
-                        if pend[2] >= 5:
-                            _tg['codigo'] = None   # muitas tentativas: o código morre
+                    aviso = 'Este bot é particular. Para usar, abra a Gota › Loja › Canais › Telegram e mande aqui o código que aparece lá.'
+                    if len(cod) == 6:
+                        # tentativas contadas por chat: um estranho errando não queima o código do dono
+                        tent = _tg.setdefault('tentativas', {})
+                        tent[str(chat)] = tent.get(str(chat), 0) + 1
+                        if pend:
+                            pend[2] += 1
+                            if pend[2] >= _TG_TENTATIVAS_TOTAL:
+                                _tg['codigo'] = None   # muitas tentativas de muitos chats: o código morre
+                        if tent[str(chat)] > _TG_TENTATIVAS_CHAT + 1:
+                            continue   # este chat já errou demais: fica sem resposta até um código novo
+                        aviso = ('Muitas tentativas erradas. Gere um código novo na Gota › Loja › Canais › Telegram.' if tent[str(chat)] > _TG_TENTATIVAS_CHAT
+                                 else 'Código errado ou vencido. Gere um código novo na Gota › Loja › Canais › Telegram.')
                     try:
-                        _tg_enviar(token, chat, 'Este bot é particular. Para usar, abra a Gota › Loja › Canais › Telegram e mande aqui o código que aparece lá.')
+                        _tg_enviar(token, chat, aviso)
                     except Exception:
                         pass
                 continue
@@ -5350,10 +5366,12 @@ def _extra_canais(a, m):
     c = _tg_cfg()
     if acao == 'telegram_token':
         if COFRE is None:
-            raise RuntimeError('o canal do Telegram guarda o token no cofre, que não está disponível aqui')
+            raise RuntimeError('O canal do Telegram guarda o token no cofre, que não está disponível aqui.')
         tok = str(a.get('token') or '').strip()
+        if not tok:
+            raise RuntimeError('Cole o token do bot.')
         if not re.fullmatch(r'\d{5,15}:[A-Za-z0-9_-]{30,60}', tok):
-            raise RuntimeError('isso não parece um token de bot (pegue no @BotFather: /newbot)')
+            raise RuntimeError('Isso não parece um token de bot. Pegue o token no @BotFather (/newbot).')
         eu = _tg_api(tok, 'getMe', timeout=20)
         COFRE.abrir()
         atual = next((x for x in COFRE.listar() if x['nome'] == TG_ITEM), None)
@@ -5368,9 +5386,10 @@ def _extra_canais(a, m):
         acao = 'codigo'
     if acao == 'codigo':
         if not c.get('ativo'):
-            raise RuntimeError('ligue o canal primeiro')
+            raise RuntimeError('Ligue o canal primeiro.')
         cod = f'{secrets.randbelow(10 ** 6):06d}'
         _tg['codigo'] = [cod, time.time() + 600, 0]
+        _tg['tentativas'] = {}   # código novo: cada chat volta a ter as suas tentativas
         return {'codigo': cod, 'link': f'https://t.me/{c.get("bot")}?start={cod}' if c.get('bot') else '', 'bot': c.get('bot')}
     if acao == 'gota':
         g = gota(str(a.get('gota') or ''))
@@ -5400,7 +5419,7 @@ def _extra_canais(a, m):
                 log(f'telegram: {ex}')
         c = {}
     elif acao != 'estado':
-        raise RuntimeError('ação inválida')
+        raise RuntimeError('Ação inválida.')
     vivo = _tg['thread'] is not None and _tg['thread'].is_alive()
     if c.get('ativo') and not vivo:   # ligado, mas o laço morreu: liga de novo em vez de ficar "parado" calado
         tg_iniciar()

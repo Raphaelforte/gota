@@ -1931,6 +1931,13 @@ const EST_TG = { ligado: ['Ligado', 'verde'], sem_token: ['Sem acesso ao token',
 function cartaoTelegram(c) {
   const t = c.telegram, gs = c.gotas || [];
   const ctx = h('div', { class: 'canal-cartao' });
+  // muda o cartão na hora com a resposta do servidor (sem recarregar a Loja inteira), com "…" no botão enquanto espera
+  const agir = (txt, cls, rotuloEspera, args, antes) => botao(txt, async ev => {
+    if (antes && !antes()) return;
+    const b = ev.currentTarget; b.textContent = rotuloEspera; ctx.classList.add('esperando');
+    try { const r = await op('canais', args); ctx.replaceWith(cartaoTelegram(r)); }
+    finally { b.textContent = txt; ctx.classList.remove('esperando'); }
+  }, cls);
   const cab = h('div', { class: 'app-linha' }, h('span', { class: 'app-logo', style: 'background:#229ED9' }, 'T'),
     h('span', { class: 'app-txt' }, h('b', {}, 'Telegram', t.bot ? h('span', { class: 'fraco papel-loja' }, '@' + t.bot) : null),
       h('small', {}, t.bot ? 'Mensagens para o bot vão para a gota escolhida, e a resposta volta no Telegram (com os botões).' : 'Crie um bot no @BotFather (/newbot), copie o token e cole aqui.')),
@@ -1942,7 +1949,7 @@ function cartaoTelegram(c) {
     const sg = h('select', {}, ...gs.map(g => h('option', { value: g.id }, g.nome)));
     ctx.append(h('div', { class: 'canal-form' }, campo('Token do bot', tok), campo('Gota que responde', sg),
       h('p', { class: 'fraco pequeno' }, 'O token fica guardado no Cofre (nenhuma gota tem acesso a ele).'),
-      botao('Ligar o Telegram', async () => { const r = await op('canais', { acao: 'telegram_token', token: tok.value.trim(), gota: sg.value }); tok.value = ''; mostrarCodigoTg(r); }, 'principal')));
+      botao('Ligar o Telegram', async () => { if (!tok.value.trim()) throw new Error('Cole o token do bot.'); const r = await op('canais', { acao: 'telegram_token', token: tok.value.trim(), gota: sg.value }); tok.value = ''; mostrarCodigoTg(r); }, 'principal')));
     return ctx;
   }
   const sg = h('select', {}, ...gs.map(g => h('option', { value: g.id, selected: g.id === t.gota }, g.nome)));
@@ -1950,12 +1957,12 @@ function cartaoTelegram(c) {
   ctx.append(h('div', { class: 'canal-form' }, campo('Gota que responde', sg)),
     h('div', { class: 'cat-cab' }, h('h3', {}, 'Chats vinculados', h('span', { class: 'fraco' }, String(t.chats.length)))),
     t.chats.length ? h('div', { class: 'lista-seus' }, ...t.chats.map(x => h('div', { class: 'app-linha' }, h('span', { class: 'app-txt' }, h('b', {}, x.nome), h('small', { class: 'fraco' }, 'desde ' + dataCurta(x.t))),
-      botao('Desvincular', async () => { await op('canais', { acao: 'desvincular', chat: x.id }); C.recarregar(); }, 'secundario'))))
+      agir('Desvincular', 'secundario', 'Desvinculando…', { acao: 'desvincular', chat: x.id }))))
       : h('p', { class: 'fraco pequeno' }, 'Nenhum chat ainda. Toque em "Vincular meu Telegram".'),
     h('div', { class: 'linha' },
       botao('Vincular meu Telegram', async () => mostrarCodigoTg(await op('canais', { acao: 'codigo' })), 'principal'),
-      botao(t.ativo ? 'Pausar' : 'Ligar', async () => { await op('canais', { acao: 'ligar', ativo: !t.ativo }); C.recarregar(); }, 'secundario'),
-      botao('Remover', async () => { if (!confirm('Remover o canal do Telegram? O token sai do cofre e os chats são desvinculados.')) return; await op('canais', { acao: 'remover' }); C.recarregar(); }, 'secundario')));
+      agir(t.ativo ? 'Pausar' : 'Ligar', 'secundario', t.ativo ? 'Pausando…' : 'Ligando…', { acao: 'ligar', ativo: !t.ativo }),
+      agir('Remover', 'secundario', 'Removendo…', { acao: 'remover' }, () => confirm('Remover o canal do Telegram? O token sai do cofre e os chats são desvinculados.'))));
   return ctx;
 }
 
