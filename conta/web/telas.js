@@ -1715,8 +1715,19 @@ async function telaLoja() {
           : botao('＋ Instalar', async () => { await op('loja_instalar', { tipo: 'gota', id: g.id }); C.aviso(`A ${g.nome} chegou!`); await C.atualizarServidores(); C.recarregar(); }, 'secundario')))));
   }
   if (T.lojaAba === 'habilidades') {
-    nos.push(tit('Habilidades', 'Jeitos de trabalhar que você liga em cada gota.'),
-      h('div', { class: 'grade' }, ...r.habilidades.map(hb => h('div', { class: 'cartao' }, h('h4', {}, hb.nome), h('p', { class: 'fraco pequeno' }, hb.descricao),
+    nos.push(tit('Habilidades', 'Pastas de instruções (SKILL.md) e scripts que ensinam as gotas a fazer tarefas. Ligue cada uma nas gotas que vão usar.'));
+    if (r.habilidades_ok === false || !r.habilidades_instaladas) nos.push(h('p', { class: 'fraco' }, 'Este servidor ainda não instala habilidades de fora (atualize a Gota lá). Dá para ligar as do catálogo:'));
+    else {
+      nos.push(h('div', { class: 'loja-barra' }, h('span', { class: 'fraco pequeno', style: 'flex:1 1 240px' }, 'Instale de um link (GitHub, .zip, SKILL.md), de um arquivo ou criando a partir de uma conversa.'),
+        botao('✨ Criar de uma conversa', () => habDaConversa(r.gotas), 'secundario'), botao('＋ Instalar habilidade', () => instalarHab(r.gotas), 'principal')));
+      const inst = r.habilidades_instaladas.filter(x => !x.embutida);
+      nos.push(h('div', { class: 'cat-cab' }, h('h3', {}, 'Instaladas', h('span', { class: 'fraco' }, String(inst.length)))),
+        inst.length ? h('div', { class: 'lista-seus' }, ...inst.map(x => linhaHab(x, r.gotas)))
+          : vazio('Nenhuma habilidade instalada ainda.', 'Tente: github.com/anthropics/skills (PDF, planilhas, apresentações…) ou peça para uma gota "transformar em habilidade" o que ela acabou de fazer.', 'gota', 'roxo'));
+    }
+    nos.push(h('div', { class: 'cat-cab' }, h('h3', {}, 'Jeitos de responder', h('span', { class: 'fraco' }, String(r.habilidades.length)))),
+      h('p', { class: 'fraco pequeno' }, 'Vêm com a Gota e valem em toda resposta da gota onde estiverem ligados.'),
+      h('div', { class: 'grade' }, ...r.habilidades.map(hb => h('div', { class: 'cartao' }, h('h4', {}, (hb.icone ? hb.icone + ' ' : '') + hb.nome), h('p', { class: 'fraco pequeno' }, hb.descricao),
         h('div', { class: 'abas-tela' }, ...r.gotas.map(g => h('button', { class: 'chip-op' + (hb.em.includes(g.id) ? ' sel' : ''), title: hb.em.includes(g.id) ? 'Tirar desta gota' : 'Ligar nesta gota',
           onclick: async () => { try { await op('loja_instalar', { tipo: 'habilidade', id: hb.id, gota: g.id }); C.recarregar(); } catch (e) { C.aviso(e.message); } } }, (hb.em.includes(g.id) ? '✓ ' : '') + g.nome)))))));
   }
@@ -1757,6 +1768,135 @@ async function telaLoja() {
 }
 
 /** Seus apps › Gerenciar: o que cada gota pode fazer, entrar de novo e desconectar. */
+// ----- Habilidades (Loja): instalar de link/zip/texto/pasta, ligar por gota, atualizar, voltar, editar, criar de uma conversa -----
+
+const ORIGEM_HAB = o => ({ git: 'Git', url: 'Link', zip: 'Arquivo .zip', texto: 'Texto', pasta: 'Pasta', gota: 'Gota' })[o.tipo] || o.tipo || '?';
+const dominio = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+
+function chipsGotas(gotas, sel, aoMudar) {
+  return h('div', { class: 'abas-tela' }, ...gotas.map(g => h('button', { class: 'chip-op' + (sel.includes(g.id) ? ' sel' : ''), title: sel.includes(g.id) ? 'Desligar nesta gota' : 'Ligar nesta gota',
+    onclick: () => aoMudar(g.id, !sel.includes(g.id)) }, (sel.includes(g.id) ? '✓ ' : '') + g.nome)));
+}
+
+function linhaHab(x, gotas) {
+  const origem = ORIGEM_HAB(x.origem) + (x.origem.valor && /^https?:/.test(x.origem.valor) ? ' · ' + dominio(x.origem.valor) : '');
+  const ligar = async (gid, sim) => { try { await op('habilidade', { acao: 'ligar', id: x.id, gota: gid, sim }); C.recarregar(); } catch (e) { C.aviso(e.message); } };
+  const mais = ev => popover(ev.currentTarget,
+    h('button', { class: 'menu-linha', onclick: ev => { ev.target.closest('.pop-tela')._fechar(); verHab(x).catch(e => C.aviso(e.message)); } }, C.icone('editar', 15), 'Ver e editar'),
+    ['git', 'url', 'pasta', 'gota'].includes(x.origem.tipo) ? h('button', { class: 'menu-linha', onclick: ev => { ev.target.closest('.pop-tela')._fechar(); atualizarHab(x); } }, C.icone('reiniciar', 15), 'Procurar atualização') : null,
+    x.tem_anterior ? h('button', { class: 'menu-linha', onclick: async ev => { ev.target.closest('.pop-tela')._fechar(); try { await op('habilidade', { acao: 'voltar', id: x.id }); C.aviso('Voltei para a versão anterior.'); C.recarregar(); } catch (e) { C.aviso(e.message); } } }, C.icone('voltar', 15), 'Voltar à versão anterior') : null,
+    h('button', { class: 'menu-linha perigo', onclick: async ev => { ev.target.closest('.pop-tela')._fechar(); if (!confirm(`Remover a habilidade "${x.titulo}"? As gotas deixam de usá-la.`)) return; try { await op('habilidade', { acao: 'remover', id: x.id }); C.recarregar(); } catch (e) { C.aviso(e.message); } } }, C.icone('lixo', 15), 'Remover'));
+  return h('div', { class: 'seu-app hab-linha' },
+    h('div', { class: 'app-linha' }, h('span', { class: 'app-logo hab-logo', style: 'background:' + tomApp(x.id) }, x.icone || x.titulo.slice(0, 1).toUpperCase()),
+      h('span', { class: 'app-txt' }, h('b', {}, x.titulo, x.versao ? h('span', { class: 'etiqueta' }, 'v' + x.versao) : null,
+        x.scripts.length ? h('span', { class: 'etiqueta laranja', title: x.scripts.join('\n') }, x.scripts.length + ' script' + (x.scripts.length > 1 ? 's' : '')) : null),
+        h('small', { title: x.descricao }, x.descricao), h('small', { class: 'fraco' }, `${origem} · revisão ${x.revisao}` + (x.commit ? ' · ' + x.commit.slice(0, 7) : '') + ' · ' + dataCurta(x.atualizada_em))),
+      h('button', { class: 'redondo', title: 'Mais', onclick: mais }, C.icone('menu', 18))),
+    chipsGotas(gotas, x.gotas, ligar));
+}
+
+async function verHab(x) {
+  const r = await op('habilidade', { acao: 'ver', id: x.id });
+  const txt = h('textarea', { class: 'hab-texto', spellcheck: 'false' }); txt.value = r.texto;
+  const fechar = dialogo(x.titulo, [h('p', { class: 'fraco pequeno' }, `Pasta: ${r.pasta}`),
+    r.arquivos.length > 1 ? h('details', {}, h('summary', { class: 'pequeno' }, `${r.arquivos.length} arquivos`), h('pre', { class: 'pequeno hab-arqs' }, r.arquivos.join('\n'))) : null,
+    txt, h('p', { class: 'fraco pequeno' }, 'Salvar cria uma revisão nova; a anterior fica guardada para voltar.')], [
+    botao('Salvar', async () => { await op('habilidade', { acao: 'editar', id: x.id, texto: txt.value }); fechar(); C.aviso('Habilidade salva.'); C.recarregar(); }, 'principal')]);
+}
+
+async function atualizarHab(x) {
+  C.aviso('Procurando atualização…');
+  const r = await op('habilidade', { acao: 'procurar', id: x.id }).catch(e => { C.aviso(e.message); return null; });
+  if (!r) return;
+  if (!r.mudou) return C.aviso(r.motivo ? 'Não dá para procurar: ' + r.motivo : 'Já está na versão mais nova.');
+  const fechar = dialogo('Atualização de ' + x.titulo, [h('p', {}, `Versão instalada: ${r.versao_atual || '—'} · nova: ${r.info.versao || '—'}`), ...avisosHab(r)], [
+    botao('Atualizar', async () => { await op('habilidade', { acao: 'instalar', token: r.token, caminho: r.caminho }); fechar(); C.aviso('Atualizada. A versão anterior ficou guardada.'); C.recarregar(); }, 'principal')]);
+}
+
+function avisosHab(p) {
+  return [p.avisos && p.avisos.length ? h('div', { class: 'hab-aviso' }, C.icone('alerta', 16), h('div', {}, ...p.avisos.map(a => h('p', {}, a)))) : null,
+    h('details', {}, h('summary', { class: 'pequeno' }, `${p.arquivos.length} arquivo(s)` + (p.scripts.length ? `, ${p.scripts.length} script(s)` : '')), h('pre', { class: 'pequeno hab-arqs' }, p.arquivos.join('\n')))];
+}
+
+const lerB64 = f => new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = () => erro(new Error('não consegui ler o arquivo')); fr.readAsDataURL(f); });
+
+function instalarHab(gotas) {
+  let aba = 'link';
+  const corpo = h('div', { class: 'hab-inst' });
+  const link = h('input', { type: 'url', placeholder: 'https://github.com/dono/repositorio  ou link de um .zip / SKILL.md' });
+  const arq = h('input', { type: 'file', accept: '.zip,.md,application/zip,text/markdown' });
+  const texto = h('textarea', { class: 'hab-texto', placeholder: '---\nname: minha-habilidade\ndescription: O que faz e quando usar\n---\n\nInstruções…' });
+  const pasta = h('input', { type: 'text', placeholder: '/home/voce/minhas-habilidades/relatorio' });
+  const abas = h('div', { class: 'abas-tela' });
+  const desenhar = () => {
+    abas.replaceChildren(...[['link', 'Link'], ['arquivo', 'Arquivo'], ['texto', 'Colar texto'], ['pasta', 'Pasta']].map(([k, n]) => h('button', { class: 'chip-op' + (aba === k ? ' sel' : ''), onclick: () => { aba = k; desenhar(); } }, n)));
+    corpo.replaceChildren(aba === 'link' ? campo('Link', link) : aba === 'arquivo' ? campo('Arquivo .zip ou SKILL.md', arq) : aba === 'texto' ? campo('SKILL.md', texto)
+      : h('div', {}, campo('Pasta neste servidor', pasta), h('p', { class: 'fraco pequeno' }, 'Só funciona quando a janela está no mesmo computador do servidor.')));
+  };
+  desenhar();
+  const fechar = dialogo('Instalar habilidade', [abas, corpo, h('p', { class: 'fraco pequeno' }, 'Primeiro você vê o que tem dentro; nada é instalado antes de confirmar.')], [
+    botao('Ver o que tem dentro', async () => {
+      let fonte;
+      if (aba === 'link') { if (!link.value.trim()) throw new Error('Cole o link.'); fonte = { tipo: 'url', valor: link.value.trim() }; }
+      else if (aba === 'arquivo') {
+        const f = arq.files[0]; if (!f) throw new Error('Escolha o arquivo.');
+        if (/\.md$/i.test(f.name)) fonte = { tipo: 'texto', valor: await f.text() };
+        else { if (f.size > 180000 && T.serv !== 'local') throw new Error('Arquivo grande demais para mandar a outro aparelho: use um link.'); fonte = { tipo: 'zip', valor: await lerB64(f), nome: f.name }; }
+      } else if (aba === 'texto') fonte = { tipo: 'texto', valor: texto.value };
+      else fonte = { tipo: 'pasta', valor: pasta.value.trim() };
+      const p = await op('habilidade', { acao: 'previa', fonte });
+      fechar(); previaHab(p, gotas);
+    }, 'principal')]);
+}
+
+function previaHab(p, gotas, gotasSel) {
+  if (p.varias) {
+    const fechar = dialogo('Escolha a habilidade', [h('p', { class: 'fraco pequeno' }, `Achei ${p.varias.length} habilidades aí.`),
+      h('div', { class: 'lista-apps hab-varias' }, ...p.varias.map(v => h('div', { class: 'app-linha' }, h('span', { class: 'app-txt' }, h('b', {}, v.titulo, v.ja ? h('span', { class: 'etiqueta verde' }, 'instalada') : null), h('small', { title: v.descricao }, v.descricao)),
+        botao('Escolher', async () => { const q = await op('habilidade', { acao: 'previa', token: p.token, caminho: v.caminho }); fechar(); previaHab(q, gotas, gotasSel); }, 'secundario'))))]);
+    return;
+  }
+  const i = p.info;
+  let sel = gotasSel || gotas.filter(g => ['claude', 'codex', 'auto'].includes(g.provedor)).map(g => g.id).slice(0, 1);
+  const chips = h('div', {});
+  const des = () => chips.replaceChildren(chipsGotas(gotas, sel, (gid, sim) => { sel = sim ? [...sel, gid] : sel.filter(x => x !== gid); des(); }));
+  des();
+  const fechar = dialogo(i.titulo, [
+    h('p', {}, i.descricao),
+    h('p', { class: 'fraco pequeno' }, [i.versao ? 'versão ' + i.versao : 'sem versão', i.licenca ? 'licença: ' + i.licenca : '', p.origem.commit ? 'commit ' + p.origem.commit.slice(0, 7) : '',
+      p.ja ? `já instalada (revisão ${p.ja.revisao}${p.ja.hash === p.hash ? ', igual' : ': esta substitui'})` : ''].filter(Boolean).join(' · ')),
+    ...avisosHab(p),
+    h('details', {}, h('summary', { class: 'pequeno' }, 'Instruções (SKILL.md)'), h('pre', { class: 'pequeno hab-arqs' }, i.corpo.slice(0, 6000))),
+    h('p', { class: 'pequeno' }, 'Ligar nas gotas:'), chips], [
+    botao('Instalar', async () => { const r = await op('habilidade', { acao: 'instalar', token: p.token, caminho: p.caminho, gotas: sel }); fechar(); C.aviso(r.igual ? 'Já estava instalada (sem mudanças).' : `Habilidade "${r.titulo}" instalada.`); T.lojaAba = 'habilidades'; C.recarregar(); }, 'principal')]);
+}
+
+function habDaConversa(gotas) {
+  const sg = h('select', {}, ...gotas.map(g => h('option', { value: g.id }, g.nome)));
+  const pedido = h('input', { type: 'text', placeholder: 'Opcional: o que a habilidade deve fazer (ex.: "o relatório semanal de vendas")' });
+  const n = h('select', {}, ...[[20, 'últimas 20 mensagens'], [40, 'últimas 40'], [100, 'últimas 100']].map(([v, t]) => h('option', { value: v, selected: v === 40 }, t)));
+  const fechar = dialogo('Criar habilidade de uma conversa', [h('p', { class: 'fraco pequeno' }, 'A gota lê a conversa e escreve um passo a passo reutilizável (sem senhas nem dados pessoais). Você revisa antes de instalar.'),
+    campo('Conversa com', sg), campo('Quanto da conversa', n), campo('Foco', pedido)], [
+    botao('Escrever rascunho', async ev => {
+      const b = ev.currentTarget; const t0 = b.textContent;
+      const { trabalho } = await op('habilidade', { acao: 'da_conversa', gota: sg.value, n: +n.value, pedido: pedido.value });
+      let r;
+      for (let k = 0; k < 200; k++) {
+        b.textContent = 'Escrevendo… ' + (k * 2) + 's';
+        await new Promise(ok => setTimeout(ok, 2000));
+        r = await op('habilidade', { acao: 'trabalho', trabalho });
+        if (r.estado !== 'rodando') break;
+      }
+      b.textContent = t0;
+      if (r.estado === 'erro') throw new Error(r.erro);
+      if (r.estado !== 'pronto') throw new Error('Demorou demais; tente de novo.');
+      fechar();
+      const txt = h('textarea', { class: 'hab-texto', spellcheck: 'false' }); txt.value = r.texto;
+      const f2 = dialogo('Rascunho da habilidade', [h('p', { class: 'fraco pequeno' }, 'Revise e ajuste à vontade.'), txt], [
+        botao('Continuar', async () => { const p = await op('habilidade', { acao: 'previa', fonte: { tipo: 'texto', valor: txt.value } }); f2(); previaHab(p, gotas, [sg.value]); }, 'principal')]);
+    }, 'principal')]);
+}
+
 async function gerenciarApp(x, acao, gotas = []) {
   const fazer = (ac, extra = {}) => op('loja_gerenciar', Object.assign({ id: x.id, acao: ac }, extra));
   if (acao === 'relogar') {

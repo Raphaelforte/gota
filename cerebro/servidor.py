@@ -20,6 +20,11 @@ except Exception as _ex:
     CF = None
     _erro_cofre = str(_ex)
 try:
+    import habilidades as HB   # Habilidades: pastas com SKILL.md (+ scripts) que se liga em cada gota
+except Exception as _ex:
+    HB = None
+    _erro_habilidades = str(_ex)
+try:
     import email_contas as E   # E-mail: app do celular (notificações) e contas por IMAP/SMTP com senha de app
 except Exception as _ex:
     E = None
@@ -348,6 +353,7 @@ def persona_de(g):
         extra = (ACOES_PC + SEMPRE + (FERRAMENTAS_PC.format(docs=pasta_documentos()) + integracoes_de(g['id']) + cofre_txt() if ferr else '')
                  + config_extra() + extra)
         k = dict(nome=g['nome'], usuario=usuario(), conta=os.environ.get('USER') or os.path.basename(CASA), casa=CASA)
+        extra += habilidades_txt(g, ferr)
         if g['provedor'] == 'claude':
             return PERSONA_CLAUDE_PC.format(**k) + extra
         if g['provedor'] == 'codex':
@@ -355,12 +361,23 @@ def persona_de(g):
         return PERSONA_API_PC.format(usuario=usuario(), nome=g['nome'], modelo=g.get('modelo') or '?',
                                      provedor=CATALOGO[g['provedor']]['nome']) + extra
     extra = (ACOES.format(apps=apps_texto()) + SEMPRE + (MAOS + FERRAMENTAS + (EMAIL if E is not None else '') + integracoes_de(g['id']) + cofre_txt() if ferr else '')
-             + config_extra() + extra)
+             + config_extra() + extra) + habilidades_txt(g, ferr)
     if g['provedor'] == 'claude':
         return PERSONA_CLAUDE.format(nome=g['nome'], usuario=usuario()) + extra
     if g['provedor'] == 'codex':
         return PERSONA_CODEX.format(nome=g['nome'], usuario=usuario()) + extra
     return PERSONA_API.format(usuario=usuario(), nome=g['nome'], modelo=g.get('modelo') or '?', provedor=CATALOGO[g['provedor']]['nome']) + extra
+
+
+def habilidades_txt(g, ferr):
+    if globals().get('HAB') is None:
+        return ''
+    try:
+        t = HAB.texto_para(g['id'], ferramentas=ferr)
+    except Exception as ex:
+        log(f'habilidades: {ex}')
+        t = ''
+    return t + HAB_OFERECER
 
 
 def cofre_txt():
@@ -2159,7 +2176,7 @@ def aparelho(c):
 
 # ----- botões de confirmação ([[opções: …]]): o toque da pessoa chega como mensagem e o servidor executa -----
 
-BOTOES = (r'(guardar no cofre|apagar do cofre|abrir no app de e-mail|enviar pela gota|enviar e-mail|editar|descartar|mover e-mail|apagar e-mail|salvar na agenda|'
+BOTOES = (r'(instalar habilidade|descartar habilidade|guardar no cofre|apagar do cofre|abrir no app de e-mail|enviar pela gota|enviar e-mail|editar|descartar|mover e-mail|apagar e-mail|salvar na agenda|'
           r'alterar evento|apagar evento) ([0-9a-f]{4})')
 
 
@@ -2175,6 +2192,10 @@ def tratar_botao(g, verbo, rid):
     """Devolve {'resposta': …} quando resolveu, um texto quando a gota precisa agir (Editar) ou None (não era botão)."""
     if verbo in ('guardar no cofre', 'apagar do cofre'):
         return cofre_botao(g, verbo, rid)
+    if verbo == 'transformar em habilidade':
+        return habilidade_botao(g, verbo)
+    if verbo in ('instalar habilidade', 'descartar habilidade'):
+        return habilidade_botao(g, verbo, rid)
     pe = E.pegar(rid) if E is not None else None
     pa = next((x for x in ler_json(AGENDA_PEND, []) if x.get('id') == rid), None)
     if verbo == 'descartar':
@@ -2743,6 +2764,8 @@ def conversar(d, origem='app'):
     remoto = origem.startswith('remoto')
     lida = not remoto or bool(d.get('lida'))
     mb = re.fullmatch(BOTOES, texto.strip().lower())
+    if not mb and texto.strip().lower() == 'transformar em habilidade':
+        mb = re.fullmatch(r'(transformar em habilidade)()', 'transformar em habilidade')
     guardados = []
     if not mb:   # senha/chave digitada no chat: vai para o cofre antes de a IA (ou o histórico) ver
         texto, mostrar_c, guardados = cofre_no_chat(texto, d.get('mostrar'))
@@ -3175,6 +3198,13 @@ def _extra_pergunta_estado(a, m):
 
 
 def _extra_habilidades(a, m):
+    if globals().get('HAB') is not None:
+        try:
+            g = gota(str(a.get('gota') or 'gota')) if a.get('gota') else None
+            return {'habilidades': HAB.para_uma_vez(ferramentas=not g or g.get('provedor') in ('claude', 'codex', 'auto'))
+                    or [{k: h[k] for k in ('id', 'nome', 'descricao', 'texto')} for h in HABILIDADES]}
+        except Exception as ex:
+            log(f'habilidades: {ex}')
     return {'habilidades': [{k: h[k] for k in ('id', 'nome', 'descricao', 'texto')} for h in HABILIDADES]}
 
 
@@ -4585,8 +4615,16 @@ def _extra_loja(a, m):
     ids = {(g.get('nome'), g.get('papel')) for g in gs}
     personas = {g['id']: g.get('persona') or '' for g in gs}
     prontas = [dict(x, instalada=(x['nome'], x['papel']) in ids) for x in GOTAS_PRONTAS]
-    habs = [dict(h, em=[gid for gid, p in personas.items() if f'[Habilidade: {h["nome"]}]' in p]) for h in HABILIDADES]
+    inst = {}
+    if HAB is not None:
+        try:
+            inst = {h['id']: h for h in HAB.listar()}
+        except Exception as ex:
+            log(f'habilidades: {ex}')
+    habs = [dict(h, instalada=h['id'] in inst, em=(inst[h['id']]['gotas'] if h['id'] in inst else
+                                                [gid for gid, p in personas.items() if f'[Habilidade: {h["nome"]}]' in p])) for h in HABILIDADES]
     return {'apps': apps, 'conectadas': conectadas, 'gotas_prontas': prontas, 'habilidades': habs,
+            'habilidades_instaladas': list(inst.values()), 'habilidades_ok': HAB is not None,
             'categorias': list(getattr(I, 'CATEGORIAS', [])) if I is not None else [],
             'gotas': [{'id': g['id'], 'nome': g['nome'], 'cor': g.get('cor', 'azul')} for g in gs], 'integracoes': I is not None}
 
@@ -4642,6 +4680,17 @@ def _extra_loja_instalar(a, m):
         r = salvar_gota({'nome': x['nome'], 'cor': x['cor'], 'provedor': prov, 'persona': x['persona'], 'roupa': x['roupa'],
                          'forma': x['forma'], 'papel': x['papel'], 'visivel': True})
         return r
+    if tipo == 'habilidade' and HAB is not None:   # liga/desliga uma do catálogo (instala na primeira vez)
+        h = next((x for x in HABILIDADES if x['id'] == a.get('id')), None)
+        g = next((x for x in gotas() if x['id'] == a.get('gota')), None)
+        if not h or not g:
+            raise RuntimeError('habilidade ou gota não encontrada')
+        try:
+            if h['id'] not in {x['id'] for x in HAB.listar()}:
+                HAB.instalar_direto({'tipo': 'catalogo', 'valor': h['id']}, gotas=[])
+            return {'ok': True, 'gotas': HAB.ligar(h['id'], g['id'])}
+        except HB.Erro as ex:
+            raise RuntimeError(str(ex))
     if tipo == 'habilidade':
         h = next((x for x in HABILIDADES if x['id'] == a.get('id')), None)
         g = next((x for x in gotas() if x['id'] == a.get('gota')), None)
@@ -4672,6 +4721,198 @@ _SERVIR_EXTRA.update({
     'loja': _extra_loja, 'loja_buscar': _extra_loja_buscar, 'loja_detalhe': _extra_loja_detalhe,
     'loja_conectar': _extra_loja_conectar, 'loja_instalar': _extra_loja_instalar, 'loja_gerenciar': _extra_loja_gerenciar,
 })
+
+
+# ====================== Habilidades: pastas com SKILL.md (+ scripts) instaladas e ligadas em cada gota ======================
+# habilidades.py guarda em <pasta>/habilidades; aqui ficam as operações das telas (Loja › Habilidades), a migração das
+# habilidades antigas (texto dentro da personalidade) e o "transformar em habilidade" a partir de uma conversa.
+HAB = None
+if HB is not None:
+    try:
+        HAB = HB.Habilidades(PASTA, log=lambda t: log(t), catalogo=HABILIDADES)
+    except Exception as _ex:
+        log(f'habilidades indisponíveis: {_ex}')
+
+HAB_OFERECER = ('\nSe a pessoa te ensinar um passo a passo que vai se repetir (ou pedir para você "aprender" um jeito de fazer), '
+                'no fim ofereça guardar como habilidade com o botão [[opções: Transformar em habilidade]].')
+_hab_trab = {}   # trabalhos de "transformar em habilidade": id → {estado, texto, erro, gota, t}
+
+PROMPT_HAB = """Transforme o jeito de fazer a tarefa desta conversa numa HABILIDADE reutilizável (formato Agent Skills).
+Responda SÓ com o conteúdo de um arquivo SKILL.md, sem comentários antes ou depois, exatamente assim:
+---
+name: nome-curto-em-minusculas-com-hifens
+description: O que a habilidade faz e QUANDO usar (uma ou duas frases; é por ela que a gota decide usar).
+title: Nome bonito em português
+version: 1.0.0
+example: um pedido de exemplo que a pessoa faria
+---
+# Título
+
+## Quando usar
+…
+## Passo a passo
+1. …
+## Cuidados
+- …
+
+Regras: escreva em português do Brasil; generalize (troque nomes, datas e valores específicos por descrições); inclua os
+comandos, arquivos, sites e formatos que funcionaram; NUNCA ponha senhas, chaves, tokens ou dados pessoais (use
+{{cofre:nome}} quando precisar de um segredo); no máximo 120 linhas.
+{extra}
+Conversa (a mais recente por último):
+{conversa}"""
+
+
+def _hab_erro(f):
+    def g(*a, **k):
+        try:
+            return f(*a, **k)
+        except HB.Erro as ex:
+            raise RuntimeError(str(ex))
+    return g
+
+
+def habilidade_da_conversa(g, n=40, pedido=''):
+    """Pede para a própria gota (numa sessão separada) escrever um SKILL.md com o que foi feito na conversa."""
+    msgs, _ = conversa_ler(g['id'], limite=max(6, min(int(n or 40), 120)))
+    linhas = [f"{'Pessoa' if m.get('de') == 'eu' else g['nome'] if m.get('de') == 'ela' else 'Sistema'}: {str(m.get('texto') or '')[:3000]}"
+              for m in msgs if m.get('texto') and str(m.get('texto')).strip().lower() != 'transformar em habilidade']
+    if len(linhas) < 2:
+        raise RuntimeError('a conversa ainda está curta demais para virar habilidade')
+    conversa = _mascarar('\n\n'.join(linhas))[-40000:]
+    extra = f'O que a pessoa quer que a habilidade faça: {pedido[:500]}\n' if pedido else ''
+    r = rodar_sessao(g, 'habilidade', PROMPT_HAB.format(conversa=conversa, extra=extra), nova=True)
+    r = re.sub(r'^\s*```[a-zA-Z]*\s*\n', '', r.strip())
+    r = re.sub(r'\n```\s*$', '', r).strip()
+    i = r.find('---')
+    if i < 0:
+        raise RuntimeError('a gota não devolveu uma habilidade no formato certo; tente de novo')
+    texto = _mascarar(r[i:]) + '\n'
+    HB.info_de(texto)
+    return texto
+
+
+def _hab_trabalho(tid, g, n, pedido):
+    try:
+        _hab_trab[tid].update(estado='pronto', texto=habilidade_da_conversa(g, n, pedido))
+    except Exception as ex:
+        _hab_trab[tid].update(estado='erro', erro=str(ex)[:300])
+
+
+def _extra_habilidade(a, m):
+    """Loja › Habilidades: listar, prévia/instalar (link, git, zip, texto, pasta), ligar por gota, atualizar, voltar,
+    editar, remover e criar a partir de uma conversa."""
+    if HAB is None:
+        raise RuntimeError('as habilidades não estão disponíveis nesta versão da Gota')
+    acao = str(a.get('acao') or 'listar')
+    local = not m.get('de_aparelho')
+    hid = str(a.get('id') or '')
+    if acao == 'listar':
+        return {'instaladas': HAB.listar(), 'catalogo': HABILIDADES,
+                'gotas': [{'id': g['id'], 'nome': g['nome'], 'cor': g.get('cor', 'azul'), 'provedor': g.get('provedor')} for g in gotas()]}
+    if acao == 'ver':
+        return dict(HAB.pegar(hid), texto=HAB.ler(hid))
+    if acao == 'previa':
+        f = a.get('fonte') if isinstance(a.get('fonte'), dict) else None
+        return _hab_erro(HAB.previa)(f, token=a.get('token'), caminho=a.get('caminho'), local=local)
+    if acao == 'instalar':
+        gs = a.get('gotas') if isinstance(a.get('gotas'), list) else None
+        r = _hab_erro(HAB.instalar)(str(a.get('token') or ''), a.get('caminho'), gs)
+        log(f'habilidade {r["id"]} instalada ({"deste aparelho" if local else "de " + str(m.get("de_aparelho"))[:12]})')
+        return r
+    if acao == 'ligar':
+        return {'gotas': _hab_erro(HAB.ligar)(hid, str(a.get('gota') or ''), a.get('sim'))}
+    if acao == 'remover':
+        return _hab_erro(HAB.remover)(hid)
+    if acao == 'procurar':
+        r = _hab_erro(HAB.procurar_atualizacao)(hid)
+        if r.get('mudou'):
+            r['versao_atual'] = HAB.pegar(hid)['versao']
+        return r
+    if acao == 'atualizar':
+        return _hab_erro(HAB.atualizar)(hid)
+    if acao == 'voltar':
+        return _hab_erro(HAB.voltar)(hid)
+    if acao == 'editar':
+        return _hab_erro(HAB.editar)(hid, str(a.get('texto') or ''))
+    if acao == 'da_conversa':
+        g = gota(str(a.get('gota') or 'gota'))
+        if not gota_pronta(g):
+            raise RuntimeError('essa gota ainda não tem uma conta de IA conectada')
+        for k in [k for k, v in _hab_trab.items() if time.time() - v['t'] > 3600]:
+            _hab_trab.pop(k, None)
+        tid = secrets.token_hex(6)
+        _hab_trab[tid] = {'estado': 'rodando', 'gota': g['id'], 't': time.time()}
+        threading.Thread(target=_hab_trabalho, args=(tid, g, a.get('n') or 40, str(a.get('pedido') or '')), daemon=True).start()
+        return {'trabalho': tid}
+    if acao == 'trabalho':
+        t = _hab_trab.get(str(a.get('trabalho') or ''))
+        if not t:
+            raise RuntimeError('esse trabalho não existe mais')
+        return {k: v for k, v in t.items() if k != 't'}
+    raise RuntimeError('ação inválida')
+
+
+def habilidade_botao(g, verbo, rid=''):
+    """Botões do chat: "Transformar em habilidade" (escreve o rascunho) e "Instalar/Descartar habilidade XXXX"."""
+    if HAB is None:
+        return {'resposta': 'As habilidades não estão disponíveis nesta versão da Gota.'}
+    if verbo == 'transformar em habilidade':
+        publicar('trabalho', gota=g['id'], origem='habilidade', texto='Escrevendo a habilidade…')
+        try:
+            texto = habilidade_da_conversa(g)
+            p = HAB.previa({'tipo': 'texto', 'valor': texto})
+        except Exception as ex:
+            return {'resposta': f'Não consegui transformar em habilidade: {ex}'}
+        finally:
+            publicar('pronto', gota=g['id'], origem='habilidade', texto='')
+        inf = p['info']
+        corpo = inf['corpo'][:1800] + ('\n…' if len(inf['corpo']) > 1800 else '')
+        ja = ' (já existe uma com esse nome: instalar troca pela nova, e a anterior fica guardada para voltar)' if p.get('ja') else ''
+        r4 = p['token'][:4]
+        return {'resposta': f'Rascunho da habilidade **{inf["titulo"]}**{ja}\n\n{inf["descricao"]}\n\n{corpo}\n\n'
+                            f'Instalando, ela fica ligada nesta gota (dá para editar e ligar em outras em Loja › Habilidades).\n'
+                            f'[[opções: Instalar habilidade {r4} | Descartar habilidade {r4}]]'}
+    tok = next((t for t in os.listdir(HAB.prep) if t.startswith(rid)), None) if rid else None
+    if not tok:
+        return {'resposta': 'Esse rascunho já foi resolvido ou venceu (dura 1 hora).'}
+    if verbo == 'descartar habilidade':
+        shutil.rmtree(os.path.join(HAB.prep, tok), ignore_errors=True)
+        return {'resposta': 'Descartei o rascunho.'}
+    try:
+        h = HAB.instalar(tok, gotas=None)
+        gs = HAB.ligar(h['id'], g['id'], True)
+    except HB.Erro as ex:
+        return {'resposta': f'Não consegui instalar: {ex}'}
+    lembrar_gota(g['id'], f'(A habilidade "{h["titulo"]}" foi instalada e ligada para você: pasta {h["pasta"]}.)')
+    return {'resposta': f'Pronto: a habilidade **{h["titulo"]}** está instalada e ligada nesta gota'
+                        + (f' (e em mais {len(gs) - 1})' if len(gs) > 1 else '') + '. Em Loja › Habilidades dá para editar, ligar em outras gotas ou remover.'}
+
+
+def habilidades_migrar():
+    """Habilidades antigas ("[Habilidade: X] texto" dentro da personalidade) viram habilidades instaladas e ligadas."""
+    if HAB is None:
+        return
+    for g in gotas():
+        p = g.get('persona') or ''
+        achadas = [h for h in HABILIDADES if f'[Habilidade: {h["nome"]}]' in p]
+        if not achadas:
+            continue
+        try:
+            inst = {x['id'] for x in HAB.listar()}
+            for h in achadas:
+                if h['id'] not in inst:
+                    HAB.instalar_direto({'tipo': 'catalogo', 'valor': h['id']}, gotas=[])
+                    inst.add(h['id'])
+                HAB.ligar(h['id'], g['id'], True)
+                p = re.sub(r'\n?' + re.escape(f'[Habilidade: {h["nome"]}]') + r' [^\n]*', '', p).strip()
+            salvar_gota(dict(g, persona=p))
+            log(f'habilidades da {g["nome"]} migradas: {", ".join(h["id"] for h in achadas)}')
+        except Exception as ex:
+            log(f'migrar habilidades da {g.get("nome")}: {ex}')
+
+
+_SERVIR_EXTRA['habilidade'] = _extra_habilidade
 
 
 # ====================== Cofre: senhas, logins, chaves e tokens que as gotas usam sem ver ======================
@@ -6177,6 +6418,10 @@ if __name__ == '__main__':
     else:
         log(f'cofre indisponível: {globals().get("_erro_cofre")}')
     gotas()
+    if HAB is not None:
+        habilidades_migrar()
+    else:
+        log(f'habilidades indisponíveis: {globals().get("_erro_habilidades")}')
     pilulas()
     if I is not None:
         try:

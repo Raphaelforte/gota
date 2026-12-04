@@ -152,8 +152,8 @@ export function criarAcoesMsg(x) {
 
   async function menuHabilidades(ancora) {
     const c = x.atual(); if (!c) return;
-    if (!est.habilidades || est.habServ !== c.s) {
-      try { est.habilidades = (await x.op(c.s, 'habilidades', {})).habilidades || []; est.habServ = c.s; }
+    if (!est.habilidades || est.habServ !== c.s + '/' + c.g) {
+      try { est.habilidades = (await x.op(c.s, 'habilidades', { gota: c.g })).habilidades || []; est.habServ = c.s + '/' + c.g; }
       catch { est.habilidades = []; }
     }
     menuEm(ancora, [el('div', { class: 'menu-tit' }, 'Só para a próxima mensagem'),
