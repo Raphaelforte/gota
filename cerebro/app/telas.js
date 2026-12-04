@@ -50,7 +50,10 @@ function vazio(txt, sub, forma = 'gota', cor = 'azul') {
 /** Janela simples por cima (formulários). Devolve uma função para fechar. */
 function dialogo(titulo, corpo, botoes = []) {
   const fundo = h('div', { class: 'fundo-modal' });
-  const fechar = () => fundo.remove();
+  // Esc fecha só o diálogo de cima (o último aberto)
+  const tecla = ev => { if (ev.key === 'Escape' && !ev.defaultPrevented && [...document.querySelectorAll('.fundo-modal')].pop() === fundo) { ev.preventDefault(); fechar(); } };
+  const fechar = () => { fundo.remove(); document.removeEventListener('keydown', tecla); };
+  document.addEventListener('keydown', tecla);
   fundo.append(h('div', { class: 'modal modal-auto' },
     h('header', { class: 'modal-cab' }, h('button', { class: 'redondo', title: 'Fechar', onclick: fechar }, C.icone('fechar', 18)), h('b', {}, titulo)),
     h('div', { class: 'modal-corpo' }, ...[].concat(corpo)),
@@ -1522,19 +1525,19 @@ function indiceCrm(r) {
 
 /** Pede o CRM em páginas: com milhares de registros, tudo de uma vez não cabe numa mensagem da rede. */
 async function carregarCrm() {
-  for (let lim = 400; ; lim = Math.floor(lim / 2)) {
-    try {
-      let r = null;
-      for (let pag = 1; ; pag++) {
-        const x = await op('crm', { limite: lim, pagina: pag });
-        if (!r) r = x; else { r.clientes.push(...x.clientes); r.pagamentos.push(...x.pagamentos); }
-        if (x.paginas == null || pag >= x.paginas) return r;   // servidor sem páginas (versão antiga) já manda tudo
-      }
-    } catch (e) {
-      if (/página grande demais/i.test(e.message) && lim > 20) continue;   // registros com notas longas: menos por vez
+  let r = null, ini = 0, lim = 400;
+  for (;;) {
+    let x;
+    try { x = await op('crm', { limite: lim, inicio: ini }); } catch (e) {
+      if (/página grande demais/i.test(e.message) && lim > 10) { lim = Math.floor(lim / 2); continue; }   // notas longas: menos itens nesse trecho
       if (/grande demais/i.test(e.message)) throw new Error('O CRM deste servidor está grande demais para abrir daqui. Atualize a Gota nesse servidor e tente de novo.');
       throw e;
     }
+    if (!r) r = x; else { r.clientes.push(...x.clientes); r.pagamentos.push(...x.pagamentos); }
+    if (x.total_clientes == null) return r;   // servidor sem páginas (versão antiga) já manda tudo
+    ini += lim;
+    if (ini >= Math.max(x.total_clientes, x.total_pagamentos)) return r;
+    lim = Math.min(400, lim * 2);
   }
 }
 
@@ -1621,13 +1624,14 @@ async function telaCrm() {
       h('button', { class: 'link', onclick: ev => { ocultas = cols.filter(c => c.oculta).map(c => c.k); guardarPref(chaveOcultas, ocultas); desenhar(); ev.target.closest('.pop-tela')._fechar(); } }, 'Voltar ao padrão'));
   });
   btExp.addEventListener('click', () => {
-    const vs = ehTabela ? visiveis() : cols.filter(c => !c.oculta);
+    const vs = ehTabela ? visiveis() : cols.filter(c => !c.oculta), l = linhas();
+    if (!l.length) return C.aviso('Nenhuma linha para exportar com esse filtro.');
     const nome = `CRM ${aba} ${new Date().toISOString().slice(0, 10)}`;
-    const csv = csvDe(vs, linhas());
+    const csv = csvDe(vs, l);
     const local = servidoresV2().some(x => x.id === 'local');
     if (!local) return baixarCsv(csv, nome);   // na web: download do navegador
     // na janela do computador o download do navegador pode não funcionar: o cérebro grava em Downloads e abre
-    popover(btExp, h('div', { class: 'pop-tit' }, `Exportar ${linhas().length} linha(s) · ${vs.length} coluna(s)`),
+    popover(btExp, h('div', { class: 'pop-tit' }, `Exportar ${l.length === 1 ? '1 linha' : l.length.toLocaleString('pt-BR') + ' linhas'} · ${vs.length === 1 ? '1 coluna' : vs.length + ' colunas'}`),
       h('button', { class: 'menu-linha', onclick: async ev => { ev.target.closest('.pop-tela')._fechar(); try { const x = await C.apiOk('/servidores/op', { servidor: 'local', op: 'crm_exportar', args: { csv, nome } }); C.aviso('Salvo em ' + x.caminho); C.abrir({ caminho: x.caminho }); } catch (e) { C.aviso(e.message); } } },
         C.icone('pasta', 15), 'Salvar em Downloads e abrir'),
       h('button', { class: 'menu-linha', onclick: ev => { ev.target.closest('.pop-tela')._fechar(); baixarCsv(csv, nome); } }, C.icone('baixar', 15), 'Baixar pelo navegador'));
@@ -1652,23 +1656,52 @@ function baixarCsv(csv, nome) {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
+/** Quadro por etapa: arraste o cartão para outra coluna para mudar a etapa; até 50 cartões por coluna, com "Ver mais". */
 function kanbanCrm(r, clientes) {
+  const ix = indiceCrm(r);
+  T.crmKanbanMais = T.crmKanbanMais || {};
+  const cartao = c => {
+    const devido = (ix.pags.get(c.id) || []).filter(p => p.estado === 'pendente').reduce((s2, p) => s2 + +p.valor, 0);
+    return h('button', { class: 'cartao clicavel cli', draggable: 'true', title: 'Clique para abrir; arraste para outra etapa', onclick: () => editarCliente(c),
+      ondragstart: ev => { ev.dataTransfer.setData('text/plain', c.id); ev.dataTransfer.effectAllowed = 'move'; ev.currentTarget.classList.add('arrastando'); },
+      ondragend: ev => ev.currentTarget.classList.remove('arrastando') },
+    h('b', {}, c.nome || '(sem nome)'), c.empresa ? h('small', { class: 'fraco' }, ' · ' + c.empresa) : null,
+    c.email || c.telefone ? h('div', { class: 'fraco pequeno corta' }, [c.email, c.telefone].filter(Boolean).join(' · ')) : null,
+    devido ? h('div', { class: 'pequeno laranja-txt' }, 'a receber ' + reais(devido)) : null);
+  };
   return h('div', { class: 'kanban' }, ...r.etapas.map(et => {
     const cs = clientes.filter(c => (c.etapa || 'lead') === et);
-    return h('div', { class: 'coluna' }, h('div', { class: 'coluna-cab' }, NOMES_ETAPA[et], h('span', { class: 'etiqueta' }, String(cs.length))),
-      ...cs.map(c => {
-        const devido = r.pagamentos.filter(p => p.cliente === c.id && p.estado === 'pendente').reduce((s2, p) => s2 + +p.valor, 0);
-        return h('button', { class: 'cartao clicavel cli', onclick: () => editarCliente(c) }, h('b', {}, c.nome), c.empresa ? h('small', { class: 'fraco' }, ' · ' + c.empresa) : null,
-          c.email || c.telefone ? h('div', { class: 'fraco pequeno corta' }, [c.email, c.telefone].filter(Boolean).join(' · ')) : null,
-          devido ? h('div', { class: 'pequeno laranja-txt' }, 'a receber ' + reais(devido)) : null);
-      }));
+    let mostra = T.crmKanbanMais[et] || 50;
+    const lista = h('div', { class: 'coluna-lista' });
+    const desenhar = () => {
+      const resto = cs.length - mostra;
+      lista.replaceChildren(...cs.slice(0, mostra).map(cartao),
+        resto > 0 ? h('button', { class: 'link pequeno', onclick: () => { mostra += 50; T.crmKanbanMais[et] = mostra; desenhar(); } }, `Ver mais (${resto === 1 ? '1 restante' : resto.toLocaleString('pt-BR') + ' restantes'})`) : null);
+    };
+    desenhar();
+    const col = h('div', { class: 'coluna', 'data-etapa': et,
+      ondragover: ev => { if ([...ev.dataTransfer.types].includes('text/plain')) { ev.preventDefault(); col.classList.add('soltar'); } },
+      ondragleave: ev => { if (!col.contains(ev.relatedTarget)) col.classList.remove('soltar'); },
+      ondrop: async ev => {
+        ev.preventDefault(); col.classList.remove('soltar');
+        const c = ix.cli.get(ev.dataTransfer.getData('text/plain'));
+        if (!c || (c.etapa || 'lead') === et) return;
+        try { await op('crm_cliente', { cliente: { id: c.id, etapa: et } }); C.aviso(`${c.nome || 'Cliente'} agora está em ${NOMES_ETAPA[et]}.`); C.recarregar(); } catch (e) { C.aviso(e.message); }
+      } },
+    h('div', { class: 'coluna-cab' }, NOMES_ETAPA[et], h('span', { class: 'etiqueta' }, String(cs.length))), lista);
+    return col;
   }));
 }
 
+/** Resumo para "Perguntar à gota": no máximo 50 linhas de cada tipo (o CRM inteiro não cabe no pedido). */
 function resumoCrm(r) {
-  const nome = id => (r.clientes.find(c => c.id === id) || {}).nome || 'sem cliente';
-  return 'Clientes:\n' + r.clientes.map(c => `- ${c.nome} (${NOMES_ETAPA[c.etapa] || 'Lead'})${c.notas ? ': ' + c.notas.slice(0, 120) : ''}`).join('\n') +
-    '\n\nPagamentos pendentes:\n' + r.pagamentos.filter(p => p.estado === 'pendente').map(p => `- ${nome(p.cliente)}: ${reais(p.valor)} vence ${p.vencimento || '?'} (${p.descricao || ''})`).join('\n');
+  const ix = indiceCrm(r), MAX = 50;
+  const nome = id => (ix.cli.get(id) || {}).nome || 'sem cliente';
+  const ativos = r.clientes.filter(c => c.etapa !== 'perdido');
+  const pend = r.pagamentos.filter(p => p.estado === 'pendente').sort((a, b) => String(a.vencimento || '9').localeCompare(String(b.vencimento || '9')));
+  const mais = (n, tipo) => n > MAX ? `\n(e mais ${(n - MAX).toLocaleString('pt-BR')} ${tipo})` : '';
+  return 'Clientes:\n' + ativos.slice(0, MAX).map(c => `- ${c.nome} (${NOMES_ETAPA[c.etapa] || 'Lead'})${c.notas ? ': ' + c.notas.slice(0, 120) : ''}`).join('\n') + mais(ativos.length, 'clientes') +
+    '\n\nPagamentos pendentes (os que vencem primeiro):\n' + pend.slice(0, MAX).map(p => `- ${nome(p.cliente)}: ${reais(p.valor)} vence ${p.vencimento || '?'} (${p.descricao || ''})`).join('\n') + mais(pend.length, 'pagamentos pendentes');
 }
 
 function editarCliente(c) {
@@ -1677,7 +1710,7 @@ function editarCliente(c) {
   f.etapa = h('select', {}, ...Object.entries(NOMES_ETAPA).map(([k, n]) => h('option', { value: k, selected: (c.etapa || 'lead') === k }, n)));
   f.notas = h('textarea', { rows: 4 }, c.notas || '');
   const pags = c.id ? (T.crm.pagamentos || []).filter(p => p.cliente === c.id) : [];
-  const fechar = dialogo(c.id ? c.nome : 'Novo cliente', [inp('nome', 'Nome'), inp('empresa', 'Empresa'), inp('email', 'E-mail', 'email'), inp('telefone', 'Telefone'),
+  const fechar = dialogo(c.id ? c.nome || 'Cliente' : 'Novo cliente', [inp('nome', 'Nome'), inp('empresa', 'Empresa'), inp('email', 'E-mail', 'email'), inp('telefone', 'Telefone'),
     campo('Etapa', f.etapa), campo('Notas', f.notas),
     pags.length ? h('div', { class: 'pequeno', style: 'margin-top:10px' }, h('b', {}, 'Pagamentos'), ...pags.map(p => h('div', { class: 'fraco' }, `${(p.vencimento || '').split('-').reverse().join('/')} · ${reais(p.valor)} · ${p.estado}`))) : null], [
     botao('Salvar', async () => {
@@ -1686,6 +1719,7 @@ function editarCliente(c) {
     }, 'principal'),
     c.id ? botao('＋ Pagamento', () => { fechar(); editarPagamento({ cliente: c.id }); }) : null,
     c.id ? botao('Apagar', async () => { if (!confirm('Apagar este cliente?')) return; await op('crm_apagar', { tipo: 'cliente', id: c.id }); fechar(); C.recarregar(); }, 'link perigo-txt') : null].filter(Boolean));
+  f.nome.focus();
 }
 
 function editarPagamento(p) {
@@ -1703,6 +1737,7 @@ function editarPagamento(p) {
     }, 'principal'),
     p.link ? botao('Abrir link', () => C.abrir({ url: p.link })) : null,
     p.id ? botao('Apagar', async () => { if (!confirm('Apagar este pagamento?')) return; await op('crm_apagar', { tipo: 'pagamento', id: p.id }); fechar(); C.recarregar(); }, 'link perigo-txt') : null].filter(Boolean));
+  (p.cliente || p.id ? desc : cli).focus();
 }
 
 /** Divide um CSV em pedaços de até ~max caracteres, só em quebras de linha fora de aspas, repetindo o cabeçalho. */
@@ -1729,9 +1764,9 @@ async function textoCsv(f) {
 
 function importarCsv() {
   const arq = h('input', { type: 'file', accept: '.csv,text/csv' });
-  const origem = h('select', {}, ...[['mercadopago', 'Mercado Pago'], ['hotmart', 'Hotmart'], ['csv', 'Planilha (CSV)']].map(([k, n]) => h('option', { value: k }, n)));
+  const origem = h('select', {}, ...[['mercadopago', 'Mercado Pago'], ['hotmart', 'Hotmart'], ['csv', 'Planilha de pagamentos (CSV)'], ['clientes', 'Lista de clientes (CSV)']].map(([k, n]) => h('option', { value: k }, n)));
   const prog = h('p', { class: 'pequeno', hidden: true });
-  const fechar = dialogo('Importar pagamentos', [h('p', { class: 'fraco pequeno' }, 'Exporte o relatório de vendas/pagamentos em CSV (Mercado Pago › Relatórios, Hotmart › Vendas) e escolha o arquivo. A Gota acha as colunas de nome, valor, data e situação.'),
+  const fechar = dialogo('Importar CSV', [h('p', { class: 'fraco pequeno' }, 'Exporte o relatório de vendas/pagamentos em CSV (Mercado Pago › Relatórios, Hotmart › Vendas) e escolha o arquivo. A Gota acha as colunas de nome, valor, data e situação. Sem coluna de valor, o arquivo entra como lista de clientes (nome, e-mail, telefone, empresa).'),
     campo('De onde vem', origem), campo('Arquivo CSV', arq), prog], [
     botao('Importar', async () => {
       const f = arq.files[0]; if (!f) throw new Error('Escolha o arquivo.');
@@ -1739,20 +1774,20 @@ function importarCsv() {
       const texto = await textoCsv(f);
       const partes = partesCsv(texto, 40000);
       const total = partes.reduce((s, p) => s + Math.max(0, p.split('\n').filter(l => l.trim()).length - 1), 0);
-      let importados = 0, repetidos = 0, invalidas = 0, feitas = 0;
+      let importados = 0, novos = 0, repetidos = 0, invalidas = 0, feitas = 0, modo = 'pagamentos';
       prog.hidden = false;
       for (const p of partes) {
         prog.textContent = `Importando… ${feitas.toLocaleString('pt-BR')}/${total.toLocaleString('pt-BR')}`;
         const r = await op('crm_importar', { csv: p, origem: origem.value });
-        importados += r.importados || 0; repetidos += r.repetidos || 0; invalidas += r.invalidas || 0;
+        importados += r.importados || 0; novos += r.clientes_novos || 0; repetidos += r.repetidos || 0; invalidas += r.invalidas || 0; modo = r.modo || modo;
         feitas += Math.max(0, p.split('\n').filter(l => l.trim()).length - 1);
       }
       fechar();
-      const n = x => x.toLocaleString('pt-BR');
-      C.aviso((importados === 1 ? '1 pagamento importado.' : `${n(importados)} pagamentos importados.`) +
+      const n = x => x.toLocaleString('pt-BR'), cli = modo === 'clientes';
+      C.aviso((cli ? (novos === 1 ? '1 cliente importado.' : `${n(novos)} clientes importados.`) : (importados === 1 ? '1 pagamento importado.' : `${n(importados)} pagamentos importados.`)) +
         (repetidos ? (repetidos === 1 ? ' 1 já estava no CRM e foi pulado.' : ` ${n(repetidos)} já estavam no CRM e foram pulados.`) : '') +
-        (invalidas ? (invalidas === 1 ? ' 1 linha ficou de fora (valor ilegível ou aspas sem fechar).' : ` ${n(invalidas)} linhas ficaram de fora (valor ilegível ou aspas sem fechar).`) : ''));
-      T.crmAba = 'pagamentos'; C.recarregar();
+        (invalidas ? ` ${invalidas === 1 ? '1 linha ficou' : n(invalidas) + ' linhas ficaram'} de fora (${cli ? 'sem nome nem e-mail' : 'valor ilegível'} ou aspas sem fechar).` : ''));
+      T.crmAba = cli ? 'clientes' : 'pagamentos'; C.recarregar();
     }, 'principal')]);
 }
 

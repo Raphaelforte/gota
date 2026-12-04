@@ -97,6 +97,14 @@
 .crm-tabela th.ordenavel:hover, .crm-tabela th.ordenado { color:var(--texto); }
 .seta-ord { display:inline-block; width:10px; margin-left:3px; }
 .corta-cel { display:inline-block; max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
+/* números do topo: o "R$" não fica numa linha e o valor na outra; os 4 cartões cabem numa linha a 900 px */
+.grade.grade-num { grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); }
+.grade-num .cartao { container-type:inline-size; min-width:0; }
+.grade-num .numero { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:clamp(13px, 11cqw, 22px); }
+/* quadro por etapa: arrastar o cartão para outra coluna */
+.coluna-lista { display:flex; flex-direction:column; gap:8px; }
+.coluna.soltar { outline:2px dashed var(--acento); outline-offset:-2px; }
+.cartao.cli.arrastando { opacity:.45; }
 
 /* janelinha presa a um botão (Colunas, Exportar) */
 .pop-tela { position:fixed; z-index:40; display:flex; flex-direction:column; min-width:220px; max-height:70vh; overflow-y:auto; background:var(--menu); border:1px solid var(--borda); border-radius:var(--raio-l); padding:5px; box-shadow:var(--sombra); }

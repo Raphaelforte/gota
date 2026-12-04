@@ -83,7 +83,9 @@ igual((r['importados'], r['repetidos']), (0, 5), 'import de novo: nada duplicado
 
 # #17 aspa sem fechar
 r = S._extra_crm_importar({'csv': 'Nome;Valor\n"Fulano;10,00\nCiclano;20,00\nBeltrano;30,00\n', 'origem': 'csv'}, {})
-igual(r['invalidas'] >= 1, True, 'aspa sem fechar: avisada')
+igual((r['importados'], r['invalidas']), (0, 3), 'aspa sem fechar: as 3 linhas avisadas')
+r = S._extra_crm_importar({'csv': 'Nome;Valor\nZé;10,00\nLu;"30,00\nMia;40,00\n', 'origem': 'csv'}, {})
+igual((r['importados'], r['invalidas']), (1, 2), 'aspa sem fechar no meio')
 
 # #24 só clientes
 r = S._extra_crm_importar({'csv': 'Nome,Email,Telefone,Empresa\nZeca,zeca@x.com,11 99999-0000,Padaria\nAna,ana@x.com,,\n', 'origem': 'csv'}, {})
@@ -120,6 +122,11 @@ while True:
     pag += 1
 igual((vistos, p['total_pagamentos'], p['total_clientes']), (tp, tp, tc), 'páginas: todos os pagamentos')
 igual(len(S._extra_crm({'q': 'cliente 1999'}, {})['clientes']), 1, 'busca q')
+igual(S._extra_crm({'limite': 10, 'inicio': 4995}, {})['pagamentos'], c['pagamentos'][4995:5005], 'inicio')
+for i in range(60):   # notas longas com acento: a página passa do limite em bytes e a tela pede menos
+    S._extra_crm_cliente({'cliente': {'nome': f'Notas {i}', 'notas': 'á' * 3000}}, {})
+erro(lambda: S._extra_crm({'limite': 400, 'inicio': tc}, {}), 'página grande demais (bytes)')
+igual(len(S._extra_crm({'limite': 20, 'inicio': tc}, {})['clientes']), 20, 'página menor cabe')
 
 import shutil  # noqa: E402
 shutil.rmtree(_tmp, ignore_errors=True)

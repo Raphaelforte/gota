@@ -4421,8 +4421,8 @@ def _crm():
 
 
 def _extra_crm(a, m):
-    """Clientes e pagamentos com o resumo. Com "limite" (e "pagina", 1 = a primeira) vem por partes, para caber numa mensagem
-    da rede; "q" filtra pelo texto. O resumo vale para o CRM inteiro; total_* conta o que passou no filtro."""
+    """Clientes e pagamentos com o resumo. Com "limite" (e "pagina", 1 = a primeira, ou "inicio", a partir do item n) vem por
+    partes, para caber numa mensagem da rede; "q" filtra pelo texto. O resumo vale para o CRM inteiro; total_* conta o que passou no filtro."""
     c = _crm()
     hoje = time.strftime('%Y-%m-%d')
     for p in c['pagamentos']:
@@ -4447,14 +4447,14 @@ def _extra_crm(a, m):
     try:
         lim = max(0, int(a.get('limite') or 0))
         pag = max(1, int(a.get('pagina') or 1))
+        ini = max(0, int(a['inicio'])) if a.get('inicio') is not None else (pag - 1) * lim   # "inicio": a partir do item n
     except (TypeError, ValueError):
         raise RuntimeError('Página inválida.')
     if lim:
         tc, tp = len(c['clientes']), len(c['pagamentos'])
-        ini = (pag - 1) * lim
         c['clientes'], c['pagamentos'] = c['clientes'][ini:ini + lim], c['pagamentos'][ini:ini + lim]
         c.update(total_clientes=tc, total_pagamentos=tp, pagina=pag, paginas=max(1, -(-max(tc, tp) // lim)))
-        if len(json.dumps(c, ensure_ascii=False)) > 170000:   # não cabe numa mensagem da rede: a tela pede menos por vez
+        if len(json.dumps(c, ensure_ascii=False).encode()) > 170000:   # bytes (acentos contam 2): não cabe na mensagem da rede, a tela pede menos por vez
             raise RuntimeError('Página grande demais. Peça menos itens por vez.')
     return c
 
@@ -4630,7 +4630,7 @@ def _extra_crm_importar(a, m):
             # uma aspa sem fechar engole as linhas seguintes numa célula só: não dá para confiar nessa linha
             colada = [v for v in ln.values() if isinstance(v, str) and '\n' in v and sep in v]
             if colada or None in ln:
-                r['invalidas'] += 1 + sum(v.count('\n') for v in colada)
+                r['invalidas'] += 1 + sum(v.rstrip('\r\n').count('\n') for v in colada)
                 continue
             nome, email = cel(ln, c_nome, 80), cel(ln, c_email, 120)
             if so_clientes:
