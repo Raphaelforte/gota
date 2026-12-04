@@ -566,7 +566,7 @@ public class MainActivity extends Activity {
         int corPrevia = Ui.TEXTO_2;
         if (res != null && res.optBoolean("ocupada")) { previa = "pensando…"; corPrevia = Ui.ROXO; }
         else if (ult != null && !ult.optString("texto").isEmpty())
-            previa = ("eu".equals(ult.optString("de")) ? "Você: " : "") + Acoes.semAcoes(ult.optString("texto")).replace('\n', ' ');
+            previa = ("eu".equals(ult.optString("de")) ? "Você: " : "") + Md.plano(Acoes.semAcoes(ult.optString("texto"))).replace('\n', ' ');
         else if (!g.pronta) { previa = "conecte uma conta de IA"; corPrevia = Ui.LARANJA; }
         else previa = g.rotulo();
         if (!g.visivel) previa = "escondida da tela · " + previa;

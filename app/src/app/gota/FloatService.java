@@ -341,7 +341,7 @@ public class FloatService extends Service {
             if (bb.painel == null) bb.construirPainel();
             JSONObject x = new JSONObject();
             try { x.put("relogio", true); } catch (Exception ignored) {}
-            bb.enviarTexto("Relógio: " + tx.trim(), tx.trim(), x, resp -> Pulso.mostrarConversa(this, bb.g, null, Acoes.semAcoes(resp)));
+            bb.enviarTexto("Relógio: " + tx.trim(), tx.trim(), x, resp -> Pulso.mostrarConversa(this, bb.g, null, Md.plano(Acoes.semAcoes(resp))));
             return;
         }
         if ("CODIGO".equals(acao)) {
@@ -1451,7 +1451,11 @@ public class FloatService extends Service {
         TextView bolha(String s, boolean meu) {
             TextView t = new TextView(tela);
             java.util.List<JSONObject> acoes = meu ? new java.util.ArrayList<>() : Acoes.extrair(s);
-            t.setText(meu ? s : Acoes.semAcoes(s));
+            t.setText(meu ? s : Md.render(Acoes.semAcoes(s)));
+            if (!meu && t.getText() instanceof android.text.Spanned && ((android.text.Spanned) t.getText()).getSpans(0, t.length(), android.text.style.URLSpan.class).length > 0) {
+                t.setLinkTextColor(0xFF9DB8FF);
+                t.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+            }
             t.setTextColor(Color.WHITE);
             t.setTextSize(prefs.getBoolean("simples", false) ? 19 : 15);
             t.setLineSpacing(0, 1.18f);
@@ -1853,7 +1857,7 @@ public class FloatService extends Service {
             definirStatus(null);
             estado(GotaView.FALANDO);
             if (!painelAberto) gota.setNovidade(true);
-            if (falar && depois == null) dizer(Acoes.semAcoes(fim));
+            if (falar && depois == null) dizer(Md.plano(Acoes.semAcoes(fim)));
             h.postDelayed(() -> { if (gota.getEstado() == GotaView.FALANDO) estado(GotaView.FELIZ); },
                     Math.min(Math.max(fim.length() * 50L, 1400L), 6000L));
             if (!fila.isEmpty()) h.postDelayed(this::mandarFila, 700);
@@ -2201,7 +2205,7 @@ public class FloatService extends Service {
             t1.setTextSize(13);
             c.addView(t1);
             TextView t2 = new TextView(tela);
-            t2.setText(Acoes.semAcoes(e.optString("texto")));
+            t2.setText(Md.render(Acoes.semAcoes(e.optString("texto"))));
             t2.setTextColor(Color.WHITE);
             t2.setTextSize(15);
             t2.setPadding(0, dp(6), 0, dp(6));
@@ -2267,7 +2271,7 @@ public class FloatService extends Service {
             if (!painelAberto) {
                 gota.setNovidade(true);
                 etiqueta((titulo.isEmpty() ? "Mensagem nova" : titulo), 9000);
-                notificar(titulo, Acoes.semAcoes(e.optString("texto")), e.optString("id"));
+                notificar(titulo, Md.plano(Acoes.semAcoes(e.optString("texto"))), e.optString("id"));
             }
             Sons.tocar(FloatService.this, R.raw.gota_msg);
             widget((titulo.isEmpty() ? "Mensagem nova" : titulo), true);

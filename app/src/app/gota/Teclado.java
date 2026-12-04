@@ -200,7 +200,7 @@ public class Teclado extends InputMethodService {
             JSONArray hs = new JSONArray(new String(java.nio.file.Files.readAllBytes(new java.io.File(getFilesDir(), "historico-gota.json").toPath()), "UTF-8"));
             for (int i = hs.length() - 1; i >= 0 && ultima == null; i--) {
                 JSONObject o = hs.getJSONObject(i);
-                if (!o.optBoolean("eu")) ultima = Acoes.semAcoes(o.optString("t"));
+                if (!o.optBoolean("eu")) ultima = Md.plano(Acoes.semAcoes(o.optString("t")));
             }
         } catch (Exception ignored) {}
         if (ultima == null || ultima.isEmpty()) { dizer("Ainda não tem resposta no chat da Gota.", GotaView.PRECISA); return; }

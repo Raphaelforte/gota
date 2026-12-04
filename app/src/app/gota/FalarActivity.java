@@ -168,7 +168,7 @@ public class FalarActivity extends Activity {
         if (isFinishing()) return;
         ocupado = false;
         temAcoes = !Acoes.extrair(r).isEmpty();
-        String limpo = Acoes.semAcoes(r);
+        String limpo = Md.plano(Acoes.semAcoes(r));
         resposta.setText(limpo + (temAcoes ? "\n\nPreparei um botão: toque em Abrir o chat." : ""));
         gota.setEstado(GotaView.FALANDO);
         h.postDelayed(() -> gota.setEstado(GotaView.FELIZ), 3000);
