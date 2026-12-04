@@ -329,7 +329,7 @@ public class FloatService extends Service {
                 h.postDelayed(() -> tratar(it), 500);
                 return;
             }
-            Toast.makeText(this, "Essa gota não está no dock agora (veja Preferências › Dock).", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Essa gota não está no dock agora (veja Ajustes › Dock e gotinha).", Toast.LENGTH_LONG).show();
             return;
         }
         if (b == null) b = bolhaTerminal();
@@ -578,7 +578,8 @@ public class FloatService extends Service {
 
     // ---------- o app da Gota aberto: o dock sai da frente (senão cobre botões e textos do próprio app) ----------
 
-    /** Telas do app abertas agora (as transparentes, como Falar, Anexo e Teclado, não contam: elas convivem com o dock). */
+    /** Telas do app abertas agora (as transparentes, como Falar, Anexo e Teclado, não contam: elas convivem com o dock;
+     *  a tela Dock também não: ela mostra as mudanças de lado, altura e tamanho ao vivo, no próprio dock). */
     private static int telasAbertas = 0;
     private static boolean acompanhando = false;
     private boolean appNaFrente = false;
@@ -586,7 +587,7 @@ public class FloatService extends Service {
 
     private static boolean contaComoApp(android.app.Activity a) {
         return !(a instanceof FalarActivity || a instanceof AnexoActivity || a instanceof GravadorActivity
-                || a instanceof TrocarTeclado || a instanceof Captura);
+                || a instanceof TrocarTeclado || a instanceof Captura || a instanceof DockActivity);
     }
 
     /** Passa a contar as telas do app abertas (chamado pelo serviço e pela tela principal; só registra uma vez). */
@@ -2590,7 +2591,7 @@ public class FloatService extends Service {
             // "chat": ao voltar, a tela do dock reabre este mini chat (antes caía na lista do app)
             Intent i = new Intent(FloatService.this, DockActivity.class).putExtra("chat", chave()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             try { startActivity(i, android.app.ActivityOptions.makeBasic().setLaunchDisplayId(telaAtual).toBundle()); }
-            catch (Exception e) { Toast.makeText(FloatService.this, "Abra o app Gota › Preferências › Dock", Toast.LENGTH_LONG).show(); }
+            catch (Exception e) { Toast.makeText(FloatService.this, "Abra o app Gota › Ajustes › Dock e gotinha", Toast.LENGTH_LONG).show(); }
         }
 
         /** Abre o app de configuração na mesma tela em que a gota está. */

@@ -68,7 +68,7 @@ public class CofreActivity extends Activity {
     private TextView aviso;
     private String serv = "local", tipo = "", busca = "";
     private JSONObject estado = new JSONObject();
-    private JSONArray itens = new JSONArray(), gotas = new JSONArray(), servidores = new JSONArray(), servsConta = new JSONArray();
+    private JSONArray itens = new JSONArray(), gotas = new JSONArray(), servsConta = new JSONArray();
     private String euNome = "";
     private boolean temPinLista = false;   // o cofre que listou os itens tem PIN (itens compartilhados só vão para cofres com PIN)
     private long confirmadoAte = 0;   // depois da digital, 60 s sem perguntar de novo
@@ -84,15 +84,18 @@ public class CofreActivity extends Activity {
         boolean prints = (getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
                 && Cerebro.prefs(this).getBoolean("cofre_prints", false);   // só na versão de desenvolvimento, para os prints de teste
         if (!prints) getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);   // sem prints nem miniatura nos recentes
-        if (getIntent().getStringExtra("servidor") != null) serv = getIntent().getStringExtra("servidor");
+        if (getIntent().getStringExtra("servidor") != null) Ui.escolherServidor(this, getIntent().getStringExtra("servidor"));
+        serv = Ui.servidorEscolhido(this);
         raiz = new LinearLayout(this);
         raiz.setOrientation(LinearLayout.VERTICAL);
-        raiz.setPadding(dp(16), dp(10), dp(16), dp(40));
+        raiz.setPadding(dp(16), dp(4), dp(16), dp(40));
         setContentView(Ui.tela(this, raiz, 680));
-        LinearLayout topo = Ui.topo(this, "Cofre", true);
-        topo.addView(Ui.botaoIcone(this, Icone.MAIS, "Guardar no cofre", () -> editar(null)));
-        topo.addView(Ui.botaoIcone(this, Icone.PONTOS, "Mais opções", this::menu));
-        raiz.addView(topo);
+        // ‹ Cofre, o seletor de servidor (o mesmo de todas as telas), guardar e mais opções
+        LinearLayout topo = Ui.cabecalho(this, "Cofre", this::onBackPressed,
+                Ui.seletorServidor(this, id -> { serv = id; confirmadoAte = 0; carregar(); }),
+                Ui.botaoIcone(this, Icone.MAIS, "Guardar no cofre", () -> editar(null)),
+                Ui.botaoIcone(this, Icone.PONTOS, "Mais opções", this::menu));
+        raiz.addView(topo, Ui.sangrar(this));
         seletor = new LinearLayout(this);
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
@@ -107,7 +110,6 @@ public class CofreActivity extends Activity {
             corpo.addView(Ui.texto(this, "A Gota ainda está terminando de se instalar. Volte aqui quando ela terminar.", 15, false, Ui.TEXTO));
             return;
         }
-        carregarServidores();
         carregar();
     }
 
@@ -155,20 +157,6 @@ public class CofreActivity extends Activity {
         });
     }
 
-    private void carregarServidores() {
-        new Thread(() -> {
-            JSONArray out = new JSONArray();
-            try {
-                JSONArray l = Cerebro.chamar(this, "/servidores", new JSONObject(), 30_000, null).optJSONArray("servidores");
-                for (int i = 0; l != null && i < l.length(); i++) {
-                    JSONObject s = l.optJSONObject(i);
-                    if (s != null && s.optInt("v", 1) >= 2 && !s.optBoolean("trancado") && (s.optString("id").equals("local") || s.optBoolean("online"))) out.put(s);
-                }
-            } catch (Exception ignored) {}
-            runOnUiThread(() -> { servidores = out; desenharSeletor(); });
-        }).start();
-    }
-
     private boolean central() { JSONObject c = estado.optJSONObject("central"); return c != null && "central".equals(c.optString("modo")); }
     private String casaNome() { JSONObject c = estado.optJSONObject("central"); return c == null ? "" : c.optBoolean("sou_casa") ? "este servidor" : c.optString("casa_nome", "outro servidor"); }
 
@@ -180,14 +168,7 @@ public class CofreActivity extends Activity {
             seletor.addView(t, margemDir());
             return;
         }
-        if (servidores.length() < 2) return;
-        for (int i = 0; i < servidores.length(); i++) {
-            JSONObject s = servidores.optJSONObject(i);
-            String id = s.optString("id");
-            seletor.addView(pilula(id.equals("local") ? "Este celular" : s.optString("nome", "Servidor"), id.equals(serv), () -> {
-                serv = id; confirmadoAte = 0; desenharSeletor(); carregar();
-            }), margemDir());
-        }
+        // a escolha do servidor fica no seletor do cabeçalho
     }
 
     private void carregar() {

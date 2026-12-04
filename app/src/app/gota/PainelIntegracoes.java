@@ -42,7 +42,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Painel de Integrações: catálogo de servidores MCP, conectadas, destaques e ferramentas personalizadas.
- *  Usado embutido na aba Integrações das Configurações e na tela própria (IntegracoesActivity). */
+ *  Usado na Loja (IntegracoesActivity, embutido: sem o título grande nem o "Voltar", que ficam no cabeçalho da tela). */
 public class PainelIntegracoes {
     private static final int FUNDO = 0xFF171719, CARTAO = 0xFF212124, TEXTO_2 = 0xFF8E8E95, VERDE = 0xFF86EFAC, VERMELHO = 0xFFFCA5A5, ROXO = 0xFFA78BFA;
     private LinearLayout lista, conectadasBox, destaquesBox, resultadosBox;
@@ -272,15 +272,19 @@ public class PainelIntegracoes {
 
     private void montar() {
         lista.removeAllViews();
-        LinearLayout topo = new LinearLayout(act);
-        topo.setGravity(Gravity.CENTER_VERTICAL);
-        topo.addView(new GotaView(act, true), new LinearLayout.LayoutParams(dp(56), dp(56)));
-        LinearLayout t = caixa();
-        t.setPadding(dp(12), 0, 0, 0);
-        t.addView(texto("Integrações", 24, true, Color.WHITE));
-        t.addView(texto("Conecte apps (Notion, Canva, Stripe…) para a Gota usar quando você pedir. Você escolhe quais gotas usam cada um e se elas só leem ou também agem.", 14, false, TEXTO_2));
-        topo.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-        lista.addView(topo);
+        String desc = "Conecte apps (Notion, Canva, Stripe…) para a Gota usar quando você pedir. Você escolhe quais gotas usam cada um e se elas só leem ou também agem.";
+        if (embutido) lista.addView(texto(desc, 13, false, TEXTO_2));   // dentro da Loja: o cabeçalho da tela já diz onde está
+        else {
+            LinearLayout topo = new LinearLayout(act);
+            topo.setGravity(Gravity.CENTER_VERTICAL);
+            topo.addView(new GotaView(act, true), new LinearLayout.LayoutParams(dp(56), dp(56)));
+            LinearLayout t = caixa();
+            t.setPadding(dp(12), 0, 0, 0);
+            t.addView(texto("Integrações", 24, true, Color.WHITE));
+            t.addView(texto(desc, 14, false, TEXTO_2));
+            topo.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+            lista.addView(topo);
+        }
 
         aviso = texto("", 14, false, VERDE);
         aviso.setVisibility(View.GONE);

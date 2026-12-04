@@ -22,7 +22,7 @@ import org.json.JSONObject;
  * Tudo fica em Cerebro.prefs; o FloatService ouve as mudanças e aplica na hora:
  *   dock_mostrar (bool), dock_lado ("direita"|"esquerda"), dock_altura (0..1), dock_tamanho (70..140 %),
  *   dock_ocultar (bool), dock_remotas (bool), dock_gotas (JSON com "servidor/gota"; "[]" = todas).
- * Abre pelo app (Preferências › Dock), pela engrenagem do mini chat e pela notificação do dock.
+ * Abre pelo app (Ajustes › Dock e gotinha), pela engrenagem do mini chat e pela notificação do dock.
  */
 public class DockActivity extends Activity {
     private SharedPreferences prefs;

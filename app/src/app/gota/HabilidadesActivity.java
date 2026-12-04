@@ -50,28 +50,22 @@ public class HabilidadesActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        if (getIntent().getStringExtra("servidor") != null) serv = getIntent().getStringExtra("servidor");
+        if (getIntent().getStringExtra("servidor") != null) Ui.escolherServidor(this, getIntent().getStringExtra("servidor"));
+        serv = Ui.servidorEscolhido(this);
         raiz = new LinearLayout(this);
         raiz.setOrientation(LinearLayout.VERTICAL);
-        raiz.setPadding(dp(16), dp(10), dp(16), dp(40));
+        raiz.setPadding(dp(16), dp(4), dp(16), dp(40));
         setContentView(Ui.tela(this, raiz, 680));
-        // mesmo cabeçalho e mesmas abas da tela Mais: Habilidades parece (e funciona como) mais uma aba
-        LinearLayout topo = Ui.topo(this, "Mais", true);
-        topo.addView(Ui.botaoIcone(this, Icone.RAIO, "Criar de uma conversa", this::criarDaConversa));
-        topo.addView(Ui.botaoIcone(this, Icone.MAIS, "Instalar habilidade", this::instalar));
-        raiz.addView(topo);
-        raiz.addView(Ui.abasComFio(this, MaisActivity.ABAS, "habilidades", id -> {
-            if (id.equals("habilidades")) return;
-            startActivity(new Intent(this, MaisActivity.class).putExtra("aba", id).putExtra("servidor", serv)
-                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
-            finish();
-            overridePendingTransition(0, 0);
-        }), Ui.margem(-1, dp(6)));
-        seletor = new LinearLayout(this);
-        HorizontalScrollView hs = new HorizontalScrollView(this);
-        hs.setHorizontalScrollBarEnabled(false);
-        hs.addView(seletor);
-        raiz.addView(hs, Ui.margem(-1, dp(4)));
+        // cabeçalho como o das telas do app: ‹ Habilidades, o seletor de servidor (o mesmo de todas as telas) e as ações
+        LinearLayout topo = Ui.cabecalho(this, "Habilidades", this::onBackPressed, Ui.seletorServidor(this, id -> { serv = id; carregar(); }));
+        raiz.addView(topo, Ui.sangrar(this));
+        LinearLayout acoes = new LinearLayout(this);
+        acoes.addView(Ui.botao(this, "＋ Instalar", true, this::instalar), new LinearLayout.LayoutParams(0, dp(40), 1));
+        TextView criar = Ui.botao(this, "Criar de uma conversa", false, this::criarDaConversa);
+        LinearLayout.LayoutParams lc = new LinearLayout.LayoutParams(0, dp(40), 1);
+        lc.leftMargin = dp(8);
+        acoes.addView(criar, lc);
+        raiz.addView(acoes, Ui.margem(-1, dp(6)));
         aviso = Ui.aviso(this);
         raiz.addView(aviso, Ui.margem(-1, dp(8)));
         corpo = new LinearLayout(this);
@@ -81,7 +75,6 @@ public class HabilidadesActivity extends Activity {
             corpo.addView(Ui.texto(this, "A Gota ainda está terminando de se instalar. Volte aqui quando ela terminar.", 15, false, Ui.TEXTO));
             return;
         }
-        carregarServidores();
         carregar();
     }
 
@@ -125,32 +118,6 @@ public class HabilidadesActivity extends Activity {
             aviso.setTextColor(ruim ? Ui.VERMELHO : Ui.VERDE_T);
             aviso.setVisibility(s == null || s.isEmpty() ? View.GONE : View.VISIBLE);
         });
-    }
-
-    private void carregarServidores() {
-        new Thread(() -> {
-            JSONArray out = new JSONArray();
-            try {
-                JSONArray l = Cerebro.chamar(this, "/servidores", new JSONObject(), 30_000, null).optJSONArray("servidores");
-                for (int i = 0; l != null && i < l.length(); i++) {
-                    JSONObject s = l.optJSONObject(i);
-                    if (s != null && s.optInt("v", 1) >= 2 && !s.optBoolean("trancado") && (s.optString("id").equals("local") || s.optBoolean("online"))) out.put(s);
-                }
-            } catch (Exception ignored) {}
-            runOnUiThread(() -> { servidores = out; desenharSeletor(); });
-        }).start();
-    }
-
-    private void desenharSeletor() {
-        seletor.removeAllViews();
-        if (servidores.length() < 2) return;
-        for (int i = 0; i < servidores.length(); i++) {
-            JSONObject s = servidores.optJSONObject(i);
-            String id = s.optString("id");
-            seletor.addView(pilula(id.equals("local") ? "Este celular" : s.optString("nome", "Servidor"), id.equals(serv), () -> {
-                serv = id; desenharSeletor(); carregar();
-            }), margemDir());
-        }
     }
 
     private void carregar() {

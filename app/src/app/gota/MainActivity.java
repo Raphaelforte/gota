@@ -36,10 +36,19 @@ import java.util.concurrent.Executors;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Configuração: permissões, ligar/desligar, criar e editar gotas, chaves dos provedores. */
+/**
+ * Tela principal do app, com a barra de baixo: Conversas · Tarefas · Explorar · Ajustes.
+ * Conversas: a lista de gotas (deste celular e espelhos). Tarefas: Tópicos, Fluxos e Lembretes (PainelMais) do servidor
+ * escolhido no cabeçalho. Explorar: atalhos para Biblioteca, E-mail, CRM, Habilidades, Loja, Cofre, Uso e Servidores.
+ * Ajustes: busca + seções com página própria, no padrão das Configurações do PC. Antes do cadastro terminar, mostra os passos
+ * (sem a barra). Também edita as gotas.
+ */
 public class MainActivity extends Activity {
     private static final int FUNDO = Ui.FUNDO, CARTAO = Ui.PAINEL, TEXTO_2 = Ui.TEXTO_2;
-    private LinearLayout lista;
+    private LinearLayout lista, raiz, cabBox, navBox;
+    private ScrollView rolagem;
+    private boolean casca = false;   // barra de baixo e cabeçalho fixo visíveis (falsos nos passos do cadastro)
+    private android.graphics.Insets barras = android.graphics.Insets.NONE, teclado = android.graphics.Insets.NONE;
     private final ExecutorService rede = Executors.newSingleThreadExecutor();
     private final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
     private List<Gota> gotas = new ArrayList<>();
@@ -52,11 +61,52 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle b) {
         FloatService.acompanharApp(getApplication());   // o dock sai da frente enquanto o app está aberto
         super.onCreate(b);
+        if (b != null) { tab = b.getString("tab", tab); sub = b.getString("sub", sub); }
         lista = new LinearLayout(this);
         lista.setOrientation(LinearLayout.VERTICAL);
-        lista.setPadding(dp(16), dp(14), dp(16), dp(40));
-        ScrollView sv = Ui.tela(this, lista, largo() ? 760 : 600);
-        setContentView(sv);
+        lista.setPadding(dp(16), dp(6), dp(16), dp(28));
+        raiz = new LinearLayout(this);
+        raiz.setOrientation(LinearLayout.VERTICAL);
+        raiz.setBackgroundColor(FUNDO);
+        cabBox = new LinearLayout(this);
+        cabBox.setOrientation(LinearLayout.VERTICAL);
+        raiz.addView(cabBox, new LinearLayout.LayoutParams(-1, -2));
+        rolagem = new ScrollView(this);
+        rolagem.setFillViewport(true);
+        FrameLayout centro = new FrameLayout(this);
+        FrameLayout.LayoutParams lc = new FrameLayout.LayoutParams(Math.min(dp(largo() ? 760 : 600), getResources().getDisplayMetrics().widthPixels), -2);
+        lc.gravity = Gravity.CENTER_HORIZONTAL;
+        centro.addView(lista, lc);
+        rolagem.addView(centro);
+        raiz.addView(rolagem, new LinearLayout.LayoutParams(-1, 0, 1));
+        navBox = new LinearLayout(this);
+        navBox.setOrientation(LinearLayout.VERTICAL);
+        navBox.setBackgroundColor(0xFF1B1B1E);
+        raiz.addView(navBox, new LinearLayout.LayoutParams(-1, -2));
+        // borda a borda: o conteúdo fica entre a barra de status e a barra de baixo; com o teclado aberto a barra sai da frente
+        raiz.setOnApplyWindowInsetsListener((v, ins) -> {
+            barras = ins.getInsets(android.view.WindowInsets.Type.systemBars());
+            teclado = ins.getInsets(android.view.WindowInsets.Type.ime());
+            ajustarBordas();
+            return android.view.WindowInsets.CONSUMED;
+        });
+        setContentView(raiz);
+    }
+
+    private void ajustarBordas() {
+        boolean tec = teclado.bottom > barras.bottom;
+        boolean nav = casca && !tec;
+        navBox.setVisibility(nav ? View.VISIBLE : View.GONE);
+        navBox.setPadding(barras.left, 0, barras.right, barras.bottom);
+        raiz.setPadding(nav ? 0 : barras.left, barras.top, nav ? 0 : barras.right, tec ? teclado.bottom : nav ? 0 : barras.bottom);
+    }
+
+    /** Liga/desliga a casca (cabeçalho fixo + barra de baixo). Sem ela, a tela é só a lista rolável (cadastro). */
+    private void modoCasca(boolean ligar) {
+        casca = ligar;
+        if (!ligar) { cabBox.removeAllViews(); navBox.removeAllViews(); }
+        cabBox.setVisibility(ligar ? View.VISIBLE : View.GONE);
+        ajustarBordas();
     }
 
     @Override
@@ -82,7 +132,7 @@ public class MainActivity extends Activity {
             instalarMaos();
         } else if (getIntent().getBooleanExtra("teclado", false)) {   // ícone de teclado do mini chat com o Teclado da Gota desligado
             getIntent().removeExtra("teclado");
-            aba = "prefs";
+            tab = "ajustes"; sub = "voz";
             h.postDelayed(this::ligarTeclado, 300);
         } else if (getIntent().getBooleanExtra("maos", false)) {
             getIntent().removeExtra("maos");
@@ -95,6 +145,13 @@ public class MainActivity extends Activity {
                 if (st != null && st.getBoolean("acessibilidade")) Cerebro.prefs(this).edit().remove("maos_guia").apply();
                 guiaMaos();
             }, 600);
+        }
+        if (getIntent().getStringExtra("ir") != null) {   // atalho de outra tela/notificação (ex.: Mais antigo → Tarefas)
+            tab = getIntent().getStringExtra("ir");
+            sub = getIntent().getStringExtra("sub") == null ? "" : getIntent().getStringExtra("sub");
+            getIntent().removeExtra("ir");
+            getIntent().removeExtra("sub");
+            editando = false;
         }
         if (!editando) montar();
     }
@@ -159,53 +216,17 @@ public class MainActivity extends Activity {
         return topo;
     }
 
-    /** Atalho para os Servidores no topo, com a bolinha verde quando "Este celular é servidor" está ligado. */
-    private View botaoServidores() {
-        LinearLayout b = new LinearLayout(this);
-        b.setGravity(Gravity.CENTER_VERTICAL);
-        GradientDrawable g = Ui.contorno(this, 0x00000000, 8);
-        g.setStroke(Math.max(1, dp(1)), 0x29FFFFFF);
-        b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x1FFFFFFF), g, null));
-        b.setPadding(dp(10), 0, dp(12), 0);
-        if (ServidorService.ligado(this)) {
-            View p = Ui.ponto(this, Ui.VERDE, 7);
-            ((LinearLayout.LayoutParams) p.getLayoutParams()).rightMargin = dp(6);
-            b.addView(p);
-        }
-        b.addView(Ui.texto(this, "Servidores", 13, true, Ui.TEXTO));
-        b.setContentDescription(ServidorService.ligado(this) ? "Servidores (servidor ligado)" : "Servidores");
-        b.setOnClickListener(v -> startActivity(new Intent(this, ServidoresActivity.class)));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(32));
-        lp.leftMargin = dp(6);
-        b.setLayoutParams(lp);
-        return b;
-    }
-
-    /** Atalho para o Cofre (senhas, chaves e tokens que as gotas usam sem ver). */
-    private View botaoCofre() {
-        TextView t = Ui.botaoLinha(this, "Cofre", false, () -> startActivity(new Intent(this, CofreActivity.class)));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.leftMargin = dp(6);
-        t.setLayoutParams(lp);
-        return t;
-    }
-
-    /** Atalho para a tela "Mais" (tópicos, fluxos, uso, biblioteca, CRM). */
-    private View botaoMais() {
-        TextView t = Ui.botaoLinha(this, "Mais", false, () -> startActivity(new Intent(this, MaisActivity.class)));
-        return t;
-    }
-
     // ---------- tela principal ----------
 
     private void montar() {
-        if (painelInteg != null) painelInteg.pausar();   // a aba Integrações retoma o painel se continuar nela
+        if (painel != null) { painel.parar(); painel = null; }
         editando = false;
         lista.removeAllViews();
+        modoCasca(false);
         boolean sobrepor = Settings.canDrawOverlays(this);
         boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
         boolean notif = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
-        LinearLayout topo = cabecalho("Assistentes por cima de qualquer app.");
+        cabecalho("Assistentes por cima de qualquer app.");
         android.content.SharedPreferences pf = Cerebro.prefs(this);
 
         if (!pf.getBoolean("bemvindo", false)) { boasVindas(); return; }
@@ -256,46 +277,201 @@ public class MainActivity extends Activity {
                     .setPositiveButton("Entendi", null).show();
         }
 
-        topo.addView(botaoMais());
-        topo.addView(botaoCofre());
-        topo.addView(botaoServidores());
+        lista.removeAllViews();   // cadastro feito: a casca (cabeçalho + barra de baixo) no lugar do logo
+        desenharCasca(arquivos);
+    }
 
-        // ----- abas sublinhadas, como na janela do PC -----
-        String[][] nomes = {{"gotas", "Conversas"}, {"conexoes", "Conexões"}, {"integracoes", "Integrações"}, {"automacoes", "Automações"}, {"prefs", "Preferências"}};
-        lista.addView(Ui.abasComFio(this, nomes, aba, id -> { if (!id.equals(aba)) { aba = id; montar(); } }), Ui.margem(-1, dp(12)));
+    // ---------- casca: cabeçalho fixo, conteúdo e barra de baixo ----------
 
-        if (aba.equals("integracoes")) {
-            // o painel de integrações mora dentro da aba; ao voltar de outra tela, reaproveita (mantém busca e login em andamento)
-            if (painelInteg == null || corpoInteg == null) {
-                corpoInteg = new LinearLayout(this);
-                corpoInteg.setOrientation(LinearLayout.VERTICAL);
-                lista.addView(corpoInteg);
-                painelInteg = new PainelIntegracoes(this, corpoInteg, true);
-            } else {
-                if (corpoInteg.getParent() != null) ((ViewGroup) corpoInteg.getParent()).removeView(corpoInteg);
-                lista.addView(corpoInteg);
-                painelInteg.retomar();
-            }
-            carregarDados(null, null, null, null, null, null);
-            return;
-        }
-        painelInteg = null;
-        corpoInteg = null;
+    private String tab = "conversas", sub = "";   // sub: Tarefas = topicos|fluxos|lembretes; Explorar/Ajustes = página aberta ("" = raiz)
+    private PainelMais painel;
+    private static final String[][] NAV = {{"conversas", "Conversas"}, {"tarefas", "Tarefas"}, {"explorar", "Explorar"}, {"ajustes", "Ajustes"}};
+    private static final int[] NAV_IC = {Icone.CHAT, Icone.TAREFAS, Icone.EXPLORAR, Icone.CONFIG};
 
-        LinearLayout corpo = lista;   // os blocos de cada aba entram direto na lista, como antes
+    /** Vai para uma aba (e página dela). Usado pela barra de baixo, pelos atalhos e pelo PainelMais. */
+    void irPara(String t, String s) {
+        tab = t;
+        sub = s == null ? "" : s;
+        if (!editando) montar();
+        rolagem.scrollTo(0, 0);
+    }
+
+    private void desenharCasca(boolean arquivos) {
+        modoCasca(true);
+        navBox.removeAllViews();
+        navBox.addView(Ui.barraNav(this, NAV, NAV_IC, tab, id -> {
+            if (id.equals(tab) && (sub.isEmpty() || id.equals("tarefas"))) { rolagem.smoothScrollTo(0, 0); return; }
+            irPara(id, null);
+        }));
+        cabBox.removeAllViews();
         Blocos b = new Blocos();
-        if (aba.equals("gotas")) abaGotas(corpo, b);
-        else if (aba.equals("conexoes")) abaConexoes(corpo, b);
-        else if (aba.equals("automacoes")) abaAutomacoes(corpo, b);
-        else abaPrefs(corpo, b, arquivos);
+        switch (tab) {
+            case "tarefas": telaTarefas(); break;
+            case "explorar": telaExplorar(); break;
+            case "ajustes": telaAjustes(b, arquivos); break;
+            default:
+                tab = "conversas";
+                cabBox.addView(Ui.cabecalho(this, "Conversas", null, Ui.botaoIcone(this, Icone.MAIS, "Nova gota", () -> editar(null))));
+                abaGotas(lista, b);
+        }
         carregarDados(b.cartoes, b.ctas, b.provs, b.usoTxt, b.pils, b.semanal);
     }
 
-    private String aba = "gotas";
-    private PainelIntegracoes painelInteg;
-    private LinearLayout corpoInteg;
+    /** Seletor de servidor do cabeçalho: trocar redesenha a tela no servidor novo. */
+    private View seletor() { return Ui.seletorServidor(this, id -> { if (!editando) montar(); }); }
 
-    /** Blocos que o carregamento assíncrono preenche (null quando não estão na aba atual). */
+    /** Painel das telas por servidor (Tópicos, Fluxos, Lembretes, Uso, Biblioteca, CRM) dentro da lista. */
+    private void abrirPainel(String qual) {
+        TextView aviso = Ui.aviso(this);
+        lista.addView(aviso, Ui.margem(-1, dp(10)));
+        LinearLayout corpo = caixa();
+        lista.addView(corpo);
+        painel = new PainelMais(this, corpo, aviso);
+        painel.mostrar(qual, Ui.servidorEscolhido(this));
+    }
+
+    // ----- Tarefas: Tópicos · Fluxos · Lembretes -----
+    private void telaTarefas() {
+        if (!sub.equals("fluxos") && !sub.equals("lembretes")) sub = "topicos";
+        cabBox.addView(Ui.cabecalho(this, "Tarefas", null, seletor()));
+        String[][] seg = {{"topicos", "Tópicos"}, {"fluxos", "Fluxos"}, {"lembretes", "Lembretes"}};
+        lista.addView(Ui.segmentosLargos(this, seg, sub, id -> { if (!id.equals(sub)) irPara("tarefas", id); }), Ui.margem(-1, dp(6)));
+        abrirPainel(sub);
+    }
+
+    // ----- Explorar: grade de atalhos (Uso, Biblioteca e CRM abrem aqui mesmo, com o seletor de servidor) -----
+    private void telaExplorar() {
+        if (sub.equals("uso") || sub.equals("biblioteca") || sub.equals("crm")) {
+            String t = sub.equals("uso") ? "Uso" : sub.equals("crm") ? "CRM" : "Biblioteca";
+            cabBox.addView(Ui.cabecalho(this, t, () -> irPara("explorar", null), seletor()));
+            abrirPainel(sub);
+            return;
+        }
+        sub = "";
+        cabBox.addView(Ui.cabecalho(this, "Explorar", null));
+        lista.addView(titulo("Trabalho"));
+        lista.addView(Ui.grade(this, 3, new String[][]{{"Biblioteca", "Arquivos das gotas"}, {"E-mail", "Caixa e respostas"}, {"CRM", "Clientes e pagamentos"}},
+                new int[]{Icone.BIBLIOTECA, Icone.ENVELOPE, Icone.CRM},
+                new Runnable[]{() -> irPara("explorar", "biblioteca"), () -> startActivity(new Intent(this, EmailActivity.class)), () -> irPara("explorar", "crm")}));
+        lista.addView(titulo("Ferramentas"));
+        lista.addView(Ui.grade(this, 3, new String[][]{{"Habilidades", "Ensine tarefas às gotas"}, {"Loja", "Apps e integrações"}, {"Cofre", "Senhas e chaves"}},
+                new int[]{Icone.BRILHO, Icone.SACOLA, Icone.CADEADO},
+                new Runnable[]{() -> startActivity(new Intent(this, HabilidadesActivity.class)), () -> startActivity(new Intent(this, IntegracoesActivity.class)),
+                        () -> startActivity(new Intent(this, CofreActivity.class))}));
+        lista.addView(titulo("Conta"));
+        lista.addView(Ui.grade(this, 3, new String[][]{{"Uso", "Planos e consumo"}, {"Servidores", ServidorService.ligado(this) ? "Servidor ligado" : "Celular, PC e VPS"}},
+                new int[]{Icone.USO, Icone.COMPUTADOR},
+                new Runnable[]{() -> irPara("explorar", "uso"), () -> startActivity(new Intent(this, ServidoresActivity.class))}));
+    }
+
+    // ----- Ajustes: busca + seções com página própria (padrão das Configurações do PC) -----
+
+    /** {id, nome, descrição, palavras da busca}. */
+    private static final String[][] SECOES = {
+            {"geral", "Geral", "Seu nome, jeito de escrever, permissões", "nome apelido como me chamar estilo escrevo resumo semana semanal bateria tela apagada arquivos documentos agenda contatos calendário"},
+            {"aparencia", "Aparência", "Letra grande, cores e roupinhas", "aparência modo simples letra grande fonte cor cores roupinha roupa tamanho visual"},
+            {"notificacoes", "Notificações", "Avisos, sons e gota proativa", "notificação notificações aviso avisos som sons proativa compromisso códigos"},
+            {"voz", "Voz e relógio", "Microfone, teclado, relógio, celular bloqueado", "voz microfone falar ditar teclado relógio watch galaxy bloqueado tela bloqueada botão lateral"},
+            {"dock", "Dock e gotinha", "Mostrar, esconder, lado e tamanho", "dock gotinha gotinhas flutuante mostrar esconder lado altura tamanho ocultar borda tela"},
+            {"maos", "Uso do celular (Mãos)", "A Gota usa os apps por você", "mãos maos acessibilidade apps tocar ler tela banco botão rápido desligar"},
+            {"contas", "Contas de IA", "Conta Gota, Claude, ChatGPT e provedores", "conta contas claude chatgpt codex ia chave api provedor provedores openrouter gemini login renovar plano uso conta gota sincronizar"},
+            {"atalhos", "Atalhos do chat", "Botões no topo da conversa", "atalho atalhos pílula pílulas botões chat automações"},
+            {"backup", "Backup", "Guardar e restaurar num arquivo", "backup restaurar copia cópia arquivo senha"},
+            {"ajuda", "Ajuda e novidades", "Novidades, suporte e privacidade", "ajuda novidades suporte relatório privacidade dados versão dicas"},
+    };
+    private static final int[] SECOES_IC = {Icone.AJUSTES, Icone.PALETA, Icone.SINO, Icone.MIC, Icone.DOCK, Icone.MAO, Icone.CHAVE, Icone.RAIO, Icone.CAIXA, Icone.AJUDA};
+
+    /** Itens que a busca acha dentro das seções: {seção, título}. */
+    private static final String[][] ITENS_AJUSTES = {
+            {"geral", "Como a gota deve te chamar"}, {"geral", "Como eu escrevo"}, {"geral", "Resumo da semana"}, {"geral", "Funcionar com a tela apagada"},
+            {"geral", "Organizar seus arquivos"}, {"geral", "Agenda e contatos do celular"},
+            {"aparencia", "Modo simples (letra grande)"}, {"aparencia", "Cores e roupinhas das gotas"}, {"aparencia", "Tamanho e lado das gotinhas"},
+            {"notificacoes", "Permitir notificações"}, {"notificacoes", "Sons das gotas"}, {"notificacoes", "Gota proativa"},
+            {"voz", "Microfone"}, {"voz", "Teclado da Gota"}, {"voz", "Conversar pelo relógio"}, {"voz", "Falar com o celular bloqueado"},
+            {"dock", "Mostrar as gotinhas na tela"}, {"dock", "Ajustes do dock"},
+            {"maos", "Mãos da Gota"}, {"maos", "Desligar as Mãos sozinha"}, {"maos", "Botão rápido das Mãos"},
+            {"contas", "Conta Gota"}, {"contas", "Conectar conta do Claude"}, {"contas", "Conectar conta do ChatGPT"}, {"contas", "Provedores e chaves de API"}, {"contas", "Uso dos planos"},
+            {"atalhos", "Novo atalho"}, {"backup", "Fazer backup"}, {"backup", "Restaurar um backup"},
+            {"ajuda", "Novidades"}, {"ajuda", "Enviar relatório para o suporte"}, {"ajuda", "Como a Gota trata seus dados"},
+    };
+
+    private String buscaAjustes = "";
+
+    private static String semAcento(String s) {
+        return java.text.Normalizer.normalize(s == null ? "" : s, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "").toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private int indiceSecao(String id) {
+        for (int i = 0; i < SECOES.length; i++) if (SECOES[i][0].equals(id)) return i;
+        return -1;
+    }
+
+    private void telaAjustes(Blocos b, boolean arquivos) {
+        int k = indiceSecao(sub);
+        if (k >= 0) {
+            cabBox.addView(Ui.cabecalho(this, SECOES[k][1], () -> irPara("ajustes", null)));
+            switch (sub) {
+                case "geral": secGeral(b, arquivos); break;
+                case "aparencia": secAparencia(); break;
+                case "notificacoes": secNotificacoes(); break;
+                case "voz": secVoz(); break;
+                case "dock": secDock(); break;
+                case "maos": secMaos(); break;
+                case "contas": secContas(b); break;
+                case "atalhos": secAtalhos(b); break;
+                case "backup": secBackup(); break;
+                default: secAjuda();
+            }
+            return;
+        }
+        sub = "";
+        cabBox.addView(Ui.cabecalho(this, "Ajustes", null));
+        EditText[] e = new EditText[1];
+        lista.addView(Ui.busca(this, "Buscar nos ajustes…", e), Ui.margem(-1, dp(6)));
+        LinearLayout res = caixa();
+        lista.addView(res);
+        e[0].setText(buscaAjustes);
+        Runnable desenhar = () -> desenharAjustes(res);
+        e[0].addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence c, int a, int x, int n) {}
+            public void onTextChanged(CharSequence c, int a, int x, int n) {}
+            public void afterTextChanged(android.text.Editable s) { buscaAjustes = s.toString().trim(); desenhar.run(); }
+        });
+        desenhar.run();
+    }
+
+    private void desenharAjustes(LinearLayout res) {
+        res.removeAllViews();
+        String q = semAcento(buscaAjustes);
+        if (q.isEmpty()) {
+            List<View> l = new ArrayList<>();
+            for (int i = 0; i < SECOES.length; i++) l.add(linhaSecao(i));
+            res.addView(new View(this), new LinearLayout.LayoutParams(1, dp(8)));
+            por(res, l);
+            return;
+        }
+        // resultados: itens das seções primeiro (vão direto para a página), depois as seções
+        List<View> l = new ArrayList<>();
+        for (String[] it : ITENS_AJUSTES) {
+            int k = indiceSecao(it[0]);
+            if (!semAcento(it[1]).contains(q)) continue;
+            l.add(Ui.linha(this, Ui.icone(this, SECOES_IC[k], Ui.TEXTO_2, 20), it[1], SECOES[k][1],
+                    Ui.icone(this, Icone.SETA, Ui.TEXTO_3, 16), () -> irPara("ajustes", it[0])));
+        }
+        for (int i = 0; i < SECOES.length; i++)
+            if (semAcento(SECOES[i][1] + " " + SECOES[i][2] + " " + SECOES[i][3]).contains(q)) l.add(linhaSecao(i));
+        if (l.isEmpty()) { res.addView(texto("Nada encontrado com \"" + buscaAjustes + "\".", 13.5f, false, TEXTO_2), Ui.margem(-1, dp(14))); return; }
+        res.addView(new View(this), new LinearLayout.LayoutParams(1, dp(8)));
+        por(res, l);
+    }
+
+    private View linhaSecao(int i) {
+        String id = SECOES[i][0];
+        return Ui.linha(this, Ui.icone(this, SECOES_IC[i], Ui.TEXTO_2, 20), SECOES[i][1], SECOES[i][2],
+                Ui.icone(this, Icone.SETA, Ui.TEXTO_3, 16), () -> irPara("ajustes", id));
+    }
+
+    /** Blocos que o carregamento assíncrono preenche (null quando não estão na tela atual). */
     private static final class Blocos {
         LinearLayout cartoes, ctas, provs, pils;
         TextView usoTxt;
@@ -305,19 +481,14 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        if (painelInteg != null) painelInteg.pausar();
+        if (painel != null) painel.parar();
     }
 
     @Override
     protected void onSaveInstanceState(Bundle s) {
         super.onSaveInstanceState(s);
-        s.putString("aba", aba);
-    }
-
-    @Override
-    protected void onRestoreInstanceState(Bundle s) {
-        super.onRestoreInstanceState(s);
-        aba = s.getString("aba", aba);
+        s.putString("tab", tab);
+        s.putString("sub", sub);
     }
 
     private boolean largo() { return getResources().getConfiguration().screenWidthDp >= 840; }
@@ -354,27 +525,17 @@ public class MainActivity extends Activity {
     private LinearLayout listaConversas, abasConversas;
 
     private void abaGotas(LinearLayout corpo, Blocos b) {
-        LinearLayout acoes = new LinearLayout(this);
-        acoes.addView(Ui.botao(this, FloatService.rodando ? "Trazer as gotas para esta tela" : "Mostrar as gotas nesta tela", true, this::ligar),
-                new LinearLayout.LayoutParams(0, dp(40), 1));
-        if (FloatService.rodando) {
-            TextView esc = Ui.botao(this, "Esconder", false, () -> {
-                stopService(new Intent(this, FloatService.class));
-                Cerebro.prefs(this).edit().putBoolean("ligado", false).apply();
-                lista.postDelayed(this::montar, 300);
-            });
-            LinearLayout.LayoutParams le = new LinearLayout.LayoutParams(-2, dp(40));
-            le.leftMargin = dp(8);
-            acoes.addView(esc, le);
+        if (!FloatService.rodando) {   // gotinhas escondidas: um aviso discreto para trazer de volta (o resto fica em Ajustes › Dock e gotinha)
+            LinearLayout av = Ui.bloco(this);
+            av.addView(Ui.linha(this, Ui.icone(this, Icone.DOCK, Ui.TEXTO_2, 20), "As gotinhas estão escondidas",
+                    "Elas ficam na lateral, por cima de qualquer app.", Ui.botaoLinha(this, "Mostrar", true, this::ligar), null));
+            corpo.addView(av, Ui.margem(-1, dp(8)));
         }
-        corpo.addView(acoes, Ui.margem(-1, dp(14)));
-
         LinearLayout lb = new LinearLayout(this);
         lb.setGravity(Gravity.CENTER_VERTICAL);
         EditText[] e = new EditText[1];
         lb.addView(Ui.busca(this, "Buscar conversa…", e), new LinearLayout.LayoutParams(0, -2, 1));
-        lb.addView(Ui.botaoIcone(this, Icone.MAIS, "Nova gota", () -> editar(null)));
-        corpo.addView(lb, Ui.margem(-1, dp(12)));
+        corpo.addView(lb, Ui.margem(-1, dp(8)));
         e[0].setText(buscaLista);
         e[0].addTextChangedListener(new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence c, int a, int x, int n) {}
@@ -401,7 +562,7 @@ public class MainActivity extends Activity {
                 JSONArray sv = r.optJSONArray("servidores");
                 if (sv == null) return;
                 Cerebro.prefs(this).edit().putString("lista_servidores", sv.toString()).apply();
-                runOnUiThread(() -> { servidoresLista = sv; if (!editando && aba.equals("gotas")) desenharLista(); });
+                runOnUiThread(() -> { servidoresLista = sv; if (!editando && tab.equals("conversas") && listaConversas != null) desenharLista(); });
             } catch (Exception ignored) {}   // cérebro antigo ou sem rede: fica só a lista local
         }, "lista").start();
     }
@@ -747,73 +908,12 @@ public class MainActivity extends Activity {
         Cerebro.prefs(this).edit().putBoolean("ligado", true).apply();
     }
 
-    // ----- aba Conexões: contas, provedores, uso, e-mail, agenda -----
-    private void abaConexoes(LinearLayout corpo, Blocos b) {
-        // Conta Gota (sincronização entre aparelhos) no topo
-        android.content.SharedPreferences cg = Sincronia.prefs(this);
-        boolean logado = Sincronia.logado(this);
-        String estado = !logado ? "entrar" : cg.getBoolean("conflito", false) || !Sincronia.temFrase(this) ? "ver" : "✓ " + cg.getString("email", "");
-        corpo.addView(titulo("Sincronização e servidores"));
-        List<View> topo = new ArrayList<>();
-        topo.add(Ui.linha(this, Ui.icone(this, Icone.NUVEM, Ui.TEXTO_2, 20), "Conta Gota",
-                "Gotas, atalhos, preferências, conversas e memória iguais em todos os seus aparelhos, trancados com uma frase que só você sabe.",
-                Ui.estado(this, estado, logado && estado.startsWith("✓")), () -> startActivity(new Intent(this, ContaActivity.class))));
-        // Servidores: este celular, computadores e VPS da conta
-        topo.add(Ui.linha(this, Ui.icone(this, Icone.COMPUTADOR, Ui.TEXTO_2, 20), "Servidores", "Este celular, computador, VPS",
-                Ui.estado(this, ServidorService.ligado(this) ? "● servidor ligado" : "abrir", ServidorService.ligado(this)),
-                () -> startActivity(new Intent(this, ServidoresActivity.class))));
-        por(corpo, topo);
+    // ----- seções dos Ajustes (cada uma com página própria) -----
 
-        corpo.addView(titulo("Contas"));
-        b.ctas = caixa();
-        corpo.addView(b.ctas);
-        corpo.addView(botao("+  Conectar conta do Claude", false, () -> conectar("claude")));
-        corpo.addView(botao("+  Conectar conta do ChatGPT (Codex)", false, () -> conectar("codex")));
-
-        corpo.addView(titulo("Provedores"));
-        b.provs = caixa();
-        corpo.addView(b.provs);
-
-        corpo.addView(titulo("Uso dos planos"));
-        b.usoTxt = texto("Carregando…", 14, false, TEXTO_2);
-        b.usoTxt.setBackground(Ui.contorno(this, CARTAO, 10));
-        b.usoTxt.setPadding(dp(14), dp(12), dp(14), dp(12));
-        corpo.addView(b.usoTxt);
-
-        corpo.addView(titulo("E-mail e agenda"));
-        List<View> l = new ArrayList<>();
-        l.add(linhaAcao("E-mail (pelo app de e-mail do celular, sem senha; ou senha de app para a caixa inteira)", "abrir", false,
-                () -> startActivity(new Intent(this, EmailActivity.class))));
-        boolean agCt = Aparelho.pode(this, Manifest.permission.READ_CALENDAR) && Aparelho.pode(this, Manifest.permission.WRITE_CALENDAR)
-                && Aparelho.pode(this, Manifest.permission.READ_CONTACTS);
-        l.add(linhaAcao("Agenda e contatos do celular (a Gota usa a agenda do próprio aparelho, inclusive a do Google, e marca compromissos com o seu toque de confirmação)", agCt ? "✓ permitido" : "permitir", agCt,
-                () -> requestPermissions(new String[]{Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR, Manifest.permission.READ_CONTACTS}, 31)));
-        por(corpo, l);
-    }
-
-    // ----- aba Automações: lembretes, atalhos do chat, gota proativa -----
-    private void abaAutomacoes(LinearLayout corpo, Blocos b) {
-        corpo.addView(titulo("Lembretes e rotinas"));
-        por(corpo, linhaAcao("Lembretes e rotinas", "ver", false, this::verLembretes));
-
-        corpo.addView(titulo("Atalhos do chat"));
-        corpo.addView(texto("Botões no topo da conversa. Toque para editar.", 13, false, TEXTO_2));
-        b.pils = caixa();
-        corpo.addView(b.pils);
-        corpo.addView(botao("+  Novo atalho", false, () -> editarPilula(-1)));
-
-        corpo.addView(titulo("Gota proativa"));
-        por(corpo, chave("Gota proativa\nAvisa antes dos compromissos e oferece copiar códigos que chegam", Cerebro.prefs(this).getBoolean("proativa", false), v -> {
-            Cerebro.prefs(this).edit().putBoolean("proativa", v).apply();
-            if (v && !Aparelho.pode(this, Manifest.permission.READ_CALENDAR)) requestPermissions(new String[]{Manifest.permission.READ_CALENDAR}, 32);
-            if (v) Toast.makeText(this, "Para os códigos, as Mãos da Gota precisam estar com \"Ler notificações\" ligado.", Toast.LENGTH_LONG).show();
-        }));
-    }
-
-    // ----- aba Preferências: tudo que liga/desliga num lugar só -----
-    private void abaPrefs(LinearLayout corpo, Blocos bl, boolean arquivos) {
-        corpo.addView(titulo("Preferências"));
-        corpo.addView(texto("Como a gota deve te chamar", 13, false, TEXTO_2));
+    /** Geral: como a gota te chama, jeito de escrever, resumo da semana e as permissões de fundo. */
+    private void secGeral(Blocos bl, boolean arquivos) {
+        lista.addView(titulo("Você"));
+        lista.addView(texto("Como a gota deve te chamar", 13, false, TEXTO_2));
         EditText apelido = campo("Seu nome ou apelido", Cerebro.prefs(this).getString("apelido", ""), false);
         apelido.addTextChangedListener(new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence c, int a, int b, int n) {}
@@ -828,26 +928,81 @@ public class MainActivity extends Activity {
                 lista.postDelayed(enviar, 900);
             }
         });
-        corpo.addView(apelido);
+        lista.addView(apelido);
         List<View> l = new ArrayList<>();
-        l.add(chave("Sons das gotas", Cerebro.prefs(this).getBoolean("sons", true),
-                v -> Cerebro.prefs(this).edit().putBoolean("sons", v).apply()));
-        // Dock: lado, altura, tamanho, ocultar, gotas dos outros servidores e quais gotas aparecem (DockActivity)
-        l.add(Ui.linha(this, Ui.icone(this, Icone.DOCK, Ui.TEXTO_2, 20), "Dock", "Lado, altura, tamanho, ocultar e quais gotas aparecem",
-                Ui.icone(this, Icone.SETA, Ui.TEXTO_3, 16), () -> startActivity(new Intent(this, DockActivity.class))));
-        View semanal = chave("Resumo da semana (segunda, 8h)", true, v -> rede.submit(() -> {
+        l.add(linhaAcao("Como eu escrevo (a Gota imita nas mensagens)", "contar", false, this::editarEstilo));
+        View semanal = chave("Resumo da semana\nToda segunda, às 8h, no chat", true, v -> rede.submit(() -> {
             try { Cerebro.chamar(this, "/config", new JSONObject().put("semanal", v), 15000, null); } catch (Exception ignored) {}
         }));
         bl.semanal = (Switch) ((LinearLayout) semanal).getChildAt(1);
         l.add(semanal);
-        l.add(chave("Modo simples\nLetra grande, voz e passo a passo", Cerebro.prefs(this).getBoolean("simples", false), v -> {
+        por(lista, l);
+
+        lista.addView(titulo("Permissões"));
+        l = new ArrayList<>();
+        boolean bateria = Linux.livreDaBateria(this);
+        l.add(linhaAcao("Funcionar com a tela apagada (sem isso o Android pode pausar a Gota no meio de uma tarefa)", bateria ? "✓ liberado" : "liberar", bateria, () -> Linux.pedirLiberacaoBateria(this)));
+        l.add(linhaAcao("Organizar seus arquivos (Documentos, Downloads e fotos, quando você pedir)", arquivos ? "✓ permitido" : "permitir", arquivos, this::pedirArquivos));
+        boolean agCt = Aparelho.pode(this, Manifest.permission.READ_CALENDAR) && Aparelho.pode(this, Manifest.permission.WRITE_CALENDAR)
+                && Aparelho.pode(this, Manifest.permission.READ_CONTACTS);
+        l.add(linhaAcao("Agenda e contatos do celular (a Gota usa a agenda do aparelho, inclusive a do Google, e marca compromissos com o seu toque de confirmação)", agCt ? "✓ permitido" : "permitir", agCt,
+                () -> requestPermissions(new String[]{Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR, Manifest.permission.READ_CONTACTS}, 31)));
+        por(lista, l);
+    }
+
+    /** Aparência: letra grande (modo simples), cores e roupinhas de cada gota, tamanho das gotinhas. */
+    private void secAparencia() {
+        lista.addView(titulo("Texto e leitura"));
+        por(lista, chave("Modo simples\nLetra grande, voz e passo a passo", Cerebro.prefs(this).getBoolean("simples", false), v -> {
             Cerebro.prefs(this).edit().putBoolean("simples", v).apply();
             FloatService.definirFala(this, v);
             rede.submit(() -> { try { Cerebro.chamar(this, "/config", new JSONObject().put("simples", v), 15000, null); } catch (Exception ignored) {} });
             startService(new Intent(this, FloatService.class).setAction("RECARREGAR"));
         }));
-        l.add(linhaAcao("Como eu escrevo (a Gota imita nas mensagens)", "contar", false, this::editarEstilo));
-        l.add(chave("Conversar pelo relógio (Galaxy Watch e outros)", Cerebro.prefs(this).getBoolean("relogio", false), v -> {
+        lista.addView(titulo("Gotas"));
+        List<View> l = new ArrayList<>();
+        l.add(Ui.linha(this, null, "Cores e roupinhas das gotas", "Cada gota tem a sua cor, roupinha e personalidade",
+                Ui.icone(this, Icone.SETA, Ui.TEXTO_3, 16), this::escolherGotaParaEditar));
+        l.add(Ui.linha(this, null, "Tamanho e lado das gotinhas", "Lado, altura, tamanho e quais gotas aparecem na tela",
+                Ui.icone(this, Icone.SETA, Ui.TEXTO_3, 16), () -> startActivity(new Intent(this, DockActivity.class))));
+        por(lista, l);
+        lista.addView(texto("Da época: gorro em dezembro, chapéu de festa no Ano-Novo, flor em junho.", 12.5f, false, TEXTO_2));
+    }
+
+    private void escolherGotaParaEditar() {
+        if (gotas.isEmpty()) { Toast.makeText(this, "Nenhuma gota ainda. Crie uma em Conversas › ＋.", Toast.LENGTH_LONG).show(); return; }
+        String[] nomes = new String[gotas.size()];
+        for (int i = 0; i < nomes.length; i++) nomes[i] = gotas.get(i).nome;
+        Ui.dialogo(this).setTitle("Qual gota?").setItems(nomes, (d, w) -> editar(gotas.get(w))).setNegativeButton("Cancelar", null).show();
+    }
+
+    /** Notificações: a permissão do Android, os sons e a gota proativa. */
+    private void secNotificacoes() {
+        boolean notif = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
+        List<View> l = new ArrayList<>();
+        l.add(linhaAcao("Permitir notificações (respostas, lembretes e avisos quando o chat está fechado)", notif ? "✓ permitido" : "permitir", notif,
+                () -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 33)));
+        l.add(chave("Sons das gotas", Cerebro.prefs(this).getBoolean("sons", true),
+                v -> Cerebro.prefs(this).edit().putBoolean("sons", v).apply()));
+        l.add(chave("Gota proativa\nAvisa antes dos compromissos e oferece copiar códigos que chegam", Cerebro.prefs(this).getBoolean("proativa", false), v -> {
+            Cerebro.prefs(this).edit().putBoolean("proativa", v).apply();
+            if (v && !Aparelho.pode(this, Manifest.permission.READ_CALENDAR)) requestPermissions(new String[]{Manifest.permission.READ_CALENDAR}, 32);
+            if (v) Toast.makeText(this, "Para os códigos, as Mãos da Gota precisam estar com \"Ler notificações\" ligado.", Toast.LENGTH_LONG).show();
+        }));
+        lista.addView(new View(this), new LinearLayout.LayoutParams(1, dp(8)));
+        por(lista, l);
+        lista.addView(texto("Os lembretes e rotinas ficam em Tarefas › Lembretes.", 12.5f, false, TEXTO_2));
+    }
+
+    /** Voz e relógio: microfone, Teclado da Gota, relógio e celular bloqueado. */
+    private void secVoz() {
+        boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        List<View> l = new ArrayList<>();
+        l.add(linhaAcao("Microfone (para falar com a Gota)", mic ? "✓ permitido" : "permitir", mic,
+                () -> requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 34)));
+        boolean tec = tecladoLigado();
+        l.add(linhaAcao("Teclado da Gota (ditar e escrever em qualquer app)", tec ? "trocar" : "ligar", false, this::ligarTeclado));
+        l.add(chave("Conversar pelo relógio\nGalaxy Watch e outros, pelas notificações", Cerebro.prefs(this).getBoolean("relogio", false), v -> {
             Cerebro.prefs(this).edit().putBoolean("relogio", v).apply();
             Pulso.convite(this, v);
             if (v) new AlertDialog.Builder(this, Ui.DIALOGO).setTitle("Gota no relógio")
@@ -859,13 +1014,40 @@ public class MainActivity extends Activity {
                     .setPositiveButton("Entendi", null).show();
         }));
         l.add(linhaAcao("Falar com a Gota com o celular bloqueado", "como", false, this::guiaBloqueado));
-        por(corpo, l);
+        lista.addView(new View(this), new LinearLayout.LayoutParams(1, dp(8)));
+        por(lista, l);
+        lista.addView(texto("Segure a gota para ditar em qualquer app.", 12.5f, false, TEXTO_2));
+    }
 
-        corpo.addView(titulo("Recursos extras"));
-        l = new ArrayList<>();
-        boolean bateria = Linux.livreDaBateria(this);
-        l.add(linhaAcao("Funcionar com a tela apagada", bateria ? "✓ liberado" : "liberar", bateria, () -> Linux.pedirLiberacaoBateria(this)));
-        l.add(linhaAcao("Organizar seus arquivos", arquivos ? "✓ permitido" : "permitir", arquivos, this::pedirArquivos));
+    /** Dock e gotinha: mostrar/esconder as gotinhas, trazer para esta tela e os ajustes do dock. */
+    private void secDock() {
+        List<View> l = new ArrayList<>();
+        l.add(chave("Mostrar as gotinhas na tela\nNa lateral, por cima de qualquer app (somem enquanto o app da Gota está aberto)", FloatService.rodando, v -> {
+            if (v) {   // sem fechar o app: as gotinhas aparecem quando a pessoa sair (enquanto o app está aberto elas ficam fora da frente)
+                Intent i = new Intent(this, FloatService.class).putExtra("tela", getDisplay() != null ? getDisplay().getDisplayId() : 0);
+                startForegroundService(i);
+                Cerebro.prefs(this).edit().putBoolean("ligado", true).apply();
+                Toast.makeText(this, "Pronto: as gotinhas aparecem na lateral quando você sair do app.", Toast.LENGTH_LONG).show();
+            } else {
+                stopService(new Intent(this, FloatService.class));
+                Cerebro.prefs(this).edit().putBoolean("ligado", false).apply();
+            }
+        }));
+        if (FloatService.rodando && getDisplay() != null && getDisplay().getDisplayId() != 0)   // tela externa (DeX, monitor)
+            l.add(linhaAcao("Trazer as gotas para esta tela", "trazer", false, this::ligar));
+        l.add(Ui.linha(this, null, "Ajustes do dock", "Lado, altura, tamanho, ocultar e quais gotas aparecem",
+                Ui.icone(this, Icone.SETA, Ui.TEXTO_3, 16), () -> startActivity(new Intent(this, DockActivity.class))));
+        lista.addView(new View(this), new LinearLayout.LayoutParams(1, dp(8)));
+        por(lista, l);
+        lista.addView(texto("Toque na gota para falar · arraste para o meio para abrir o chat · toque duas vezes para um carinho · "
+                + "em qualquer app, Compartilhar › Gota manda arquivos para ela.", 12.5f, false, TEXTO_2));
+    }
+
+    /** Uso do celular (Mãos): instalar, ligar/desligar, desligar sozinha e o botão rápido. */
+    private void secMaos() {
+        lista.addView(texto("Com as Mãos, a Gota usa os apps por você quando você pedir: lê a tela, toca, escreve e rola. "
+                + "Ela pede sua permissão antes de enviar, pagar, comprar ou apagar.", 13, false, TEXTO_2), Ui.margem(-1, dp(8)));
+        List<View> l = new ArrayList<>();
         boolean maosOk = MaosPonte.instalado(this) && MaosPonte.versaoInstalada(this) >= MaosPonte.VERSAO;
         if (!maosOk) l.add(linhaAcao("Mãos da Gota (usar os apps por você)", maosEstado(), false, this::guiaMaos));
         else {
@@ -883,23 +1065,86 @@ public class MainActivity extends Activity {
                         getSystemService(android.app.StatusBarManager.class).requestAddTileService(
                                 new android.content.ComponentName(this, MaosTile.class), "Mãos da Gota",
                                 android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_maos_tile), getMainExecutor(), r -> {})));
+            l.add(linhaAcao("Passo a passo e permissões", "ver", false, this::guiaMaos));
         }
-        boolean teclado = tecladoLigado();
-        l.add(linhaAcao("Teclado da Gota (ditar e escrever em qualquer app)", teclado ? "trocar" : "ligar", teclado, this::ligarTeclado));
-        por(corpo, l);
+        por(lista, l);
+    }
 
-        corpo.addView(titulo("Backup"));
-        corpo.addView(texto("Guarda gotas, atalhos, conversas e memória num arquivo seu (Drive, e-mail, pendrive…). "
-                + "Logins e chaves nunca vão junto.", 13, false, TEXTO_2));
-        corpo.addView(botao("Fazer backup", false, this::fazerBackup));
-        corpo.addView(botao("Restaurar um backup", false, this::escolherBackup));
+    /** Contas de IA: Conta Gota, logins do Claude e do ChatGPT, provedores (chaves de API) e uso dos planos. */
+    private void secContas(Blocos b) {
+        android.content.SharedPreferences cg = Sincronia.prefs(this);
+        boolean logado = Sincronia.logado(this);
+        String estado = !logado ? "entrar" : cg.getBoolean("conflito", false) || !Sincronia.temFrase(this) ? "ver" : "✓ " + cg.getString("email", "");
+        lista.addView(titulo("Conta Gota"));
+        por(lista, Ui.linha(this, Ui.icone(this, Icone.NUVEM, Ui.TEXTO_2, 20), "Conta Gota",
+                "Gotas, atalhos, preferências, conversas e memória iguais em todos os seus aparelhos, trancados com uma frase que só você sabe.",
+                Ui.estado(this, estado, logado && estado.startsWith("✓")), () -> startActivity(new Intent(this, ContaActivity.class))));
 
-        corpo.addView(titulo("Ajuda"));
-        corpo.addView(botao("Enviar relatório para o suporte", false, () -> rede.submit(() -> Relatorio.enviar(this))));
-        corpo.addView(botao("Como a Gota trata seus dados", false, this::mostrarPrivacidade));
+        lista.addView(titulo("Contas"));
+        b.ctas = caixa();
+        lista.addView(b.ctas);
+        lista.addView(botao("+  Conectar conta do Claude", false, () -> conectar("claude")));
+        lista.addView(botao("+  Conectar conta do ChatGPT (Codex)", false, () -> conectar("codex")));
 
-        corpo.addView(texto("Segure a gota para ditar em qualquer app · toque duas vezes para um carinho · "
-                + "em qualquer app, Compartilhar → Gota manda arquivos para ela.", 13, false, TEXTO_2));
+        lista.addView(titulo("Provedores"));
+        b.provs = caixa();
+        lista.addView(b.provs);
+
+        lista.addView(titulo("Uso dos planos"));
+        b.usoTxt = texto("Carregando…", 14, false, TEXTO_2);
+        b.usoTxt.setBackground(Ui.contorno(this, CARTAO, 10));
+        b.usoTxt.setPadding(dp(14), dp(12), dp(14), dp(12));
+        lista.addView(b.usoTxt);
+        TextView mais = texto("Uso detalhado por dia, provedor e gota em Explorar › Uso ›", 13, false, Ui.ROXO);
+        mais.setPadding(dp(4), dp(8), 0, 0);
+        mais.setOnClickListener(v -> irPara("explorar", "uso"));
+        lista.addView(mais);
+    }
+
+    /** Atalhos do chat: os botões no topo da conversa. */
+    private void secAtalhos(Blocos b) {
+        lista.addView(texto("Botões no topo da conversa. Toque para editar.", 13, false, TEXTO_2), Ui.margem(-1, dp(8)));
+        b.pils = caixa();
+        lista.addView(b.pils);
+        lista.addView(botao("+  Novo atalho", false, () -> editarPilula(-1)));
+    }
+
+    private void secBackup() {
+        lista.addView(texto("Guarda gotas, atalhos, conversas e memória num arquivo seu (Drive, e-mail, pendrive…). "
+                + "Logins e chaves nunca vão junto.", 13, false, TEXTO_2), Ui.margem(-1, dp(8)));
+        lista.addView(botao("Fazer backup", true, this::fazerBackup));
+        lista.addView(botao("Restaurar um backup", false, this::escolherBackup));
+    }
+
+    /** Ajuda e novidades: o que mudou nesta versão, dicas rápidas, suporte e privacidade. */
+    private void secAjuda() {
+        lista.addView(titulo("Nesta versão"));
+        List<View> l = new ArrayList<>();
+        l.add(Ui.linha(this, Ui.icone(this, Icone.EXPLORAR, Ui.TEXTO_2, 20), "Navegação nova",
+                "Barra de baixo com Conversas, Tarefas, Explorar e Ajustes, como no computador.", null, null));
+        l.add(Ui.linha(this, Ui.icone(this, Icone.TAREFAS, Ui.TEXTO_2, 20), "Tarefas",
+                "Tópicos, fluxos e lembretes num lugar só. Lembretes e rotinas agora são fluxos simples, com o mesmo horário.", null, null));
+        l.add(Ui.linha(this, Ui.icone(this, Icone.COMPUTADOR, Ui.TEXTO_2, 20), "Um seletor de servidor",
+                "No topo das telas de cada servidor: \"Este celular ▾\" vale para Tarefas, Uso, Biblioteca, CRM, Habilidades e Cofre.", null, null));
+        l.add(Ui.linha(this, Ui.icone(this, Icone.DOCK, Ui.TEXTO_2, 20), "Gotinhas fora da frente",
+                "Enquanto o app da Gota está aberto, as gotinhas somem da borda e voltam quando você sai.", null, null));
+        por(lista, l);
+        lista.addView(titulo("Ajuda rápida"));
+        l = new ArrayList<>();
+        l.add(Ui.linha(this, null, "Falar", "Toque na gota da lateral (ou segure para ditar em qualquer app).", null, null));
+        l.add(Ui.linha(this, null, "Abrir o chat", "Arraste a gota para o meio da tela, ou toque numa conversa aqui.", null, null));
+        l.add(Ui.linha(this, null, "Mandar arquivos", "Em qualquer app, Compartilhar › Gota.", null, null));
+        l.add(Ui.linha(this, null, "Editar uma gota", "Em Conversas, segure a gota › Editar.", null, null));
+        por(lista, l);
+        lista.addView(titulo("Suporte"));
+        l = new ArrayList<>();
+        l.add(Ui.linha(this, null, "Enviar relatório para o suporte", "Escolha por onde mandar (e-mail, WhatsApp…)", Ui.icone(this, Icone.SETA, Ui.TEXTO_3, 16),
+                () -> { rede.submit(() -> Relatorio.enviar(this)); Toast.makeText(this, "Preparando o relatório…", Toast.LENGTH_SHORT).show(); }));
+        l.add(Ui.linha(this, null, "Como a Gota trata seus dados", null, Ui.icone(this, Icone.SETA, Ui.TEXTO_3, 16), this::mostrarPrivacidade));
+        por(lista, l);
+        String versao = "";
+        try { versao = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) {}
+        lista.addView(texto("Gota " + versao + " · cérebro " + Atualizador.versaoInstalada(this), 12, false, Ui.TEXTO_3), Ui.margem(-1, dp(14)));
     }
 
     /** Busca gotas, provedores e contas (o editor de gota precisa deles em qualquer aba) e preenche só os blocos presentes. */
@@ -1318,8 +1563,15 @@ public class MainActivity extends Activity {
         boolean nova = original == null;
         if (!nova) { g.id = original.id; g.nome = original.nome; g.cor = original.cor; g.provedor = original.provedor; g.modelo = original.modelo; g.persona = original.persona; g.visivel = original.visivel; }
         else { g.nome = ""; g.cor = Gota.CORES[gotas.size() % Gota.CORES.length]; }
+        if (painel != null) { painel.parar(); painel = null; }
         lista.removeAllViews();
-        cabecalho(nova ? "Nova gota" : "Editar " + original.nome);
+        modoCasca(true);   // cabeçalho com ‹ e sem a barra de baixo (volta para onde estava)
+        navBox.removeAllViews();
+        navBox.setVisibility(View.GONE);
+        cabBox.addView(Ui.cabecalho(this, nova ? "Nova gota" : "Editar " + original.nome, this::montar));
+        casca = false;
+        ajustarBordas();
+        rolagem.scrollTo(0, 0);
 
         lista.addView(titulo("Nome"));
         EditText nome = campo("Ex.: Finanças, Estudos, Ideias…", g.nome, false);
@@ -1532,7 +1784,12 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (editando) montar(); else super.onBackPressed();
+        if (editando) { montar(); return; }
+        if (!casca) { super.onBackPressed(); return; }   // passos do cadastro
+        if (painel != null && painel.voltar()) return;   // tópico aberto → lista de tópicos
+        if (!sub.isEmpty() && !tab.equals("tarefas")) { irPara(tab, null); return; }   // página de Explorar/Ajustes → raiz
+        if (!tab.equals("conversas")) { irPara("conversas", null); return; }
+        super.onBackPressed();
     }
 
     @Override
@@ -1585,8 +1842,8 @@ public class MainActivity extends Activity {
         lista.addView(botao("Conectar o ChatGPT", true, () -> conectar("codex")));
         lista.addView(botao("Tenho uma chave de API", false, () -> {
             Cerebro.prefs(this).edit().putBoolean("conta_ok", true).apply();
-            montar();
-            Toast.makeText(this, "Cole a chave em Provedores, mais abaixo", Toast.LENGTH_LONG).show();
+            irPara("ajustes", "contas");
+            Toast.makeText(this, "Cole a chave em Provedores, aqui embaixo", Toast.LENGTH_LONG).show();
         }));
         lista.addView(botao("Fazer isso depois", false, () -> { Cerebro.prefs(this).edit().putBoolean("conta_ok", true).apply(); montar(); }));
         rede.submit(() -> {
@@ -1731,41 +1988,7 @@ public class MainActivity extends Activity {
         return Ui.linha(this, null, tit, desc, Ui.estado(this, estado, ok), ok ? null : acao);
     }
 
-    // ---------- lembretes, estilo, tela bloqueada ----------
-
-    private void verLembretes() {
-        rede.submit(() -> {
-            try {
-                JSONArray l = Cerebro.chamar(this, "/lembretes", new JSONObject(), 15000, null).optJSONArray("lembretes");
-                runOnUiThread(() -> {
-                    if (l == null || l.length() == 0) {
-                        new AlertDialog.Builder(this, Ui.DIALOGO).setTitle("Lembretes e rotinas")
-                                .setMessage("Nenhum por enquanto. Peça no chat, por exemplo:\n• \"me lembra de tomar o remédio todo dia às 8\"\n• \"toda sexta às 18h me manda um resumo dos e-mails\"")
-                                .setPositiveButton("Ok", null).show();
-                        return;
-                    }
-                    String[] itens = new String[l.length()];
-                    for (int i = 0; i < l.length(); i++) {
-                        JSONObject o = l.optJSONObject(i);
-                        itens[i] = (o.optString("tarefa").isEmpty() ? "Lembrete: " : "Rotina: ") + o.optString("texto") + "\n    " + o.optString("descricao");
-                    }
-                    new AlertDialog.Builder(this, Ui.DIALOGO).setTitle("Toque para apagar")
-                            .setItems(itens, (d, w) -> {
-                                JSONObject o = l.optJSONObject(w);
-                                new AlertDialog.Builder(this, Ui.DIALOGO).setMessage("Apagar \"" + o.optString("texto") + "\"?")
-                                        .setPositiveButton("Apagar", (d2, w2) -> rede.submit(() -> {
-                                            try { Cerebro.chamar(this, "/lembretes/apagar", new JSONObject().put("id", o.optString("id")), 15000, null); } catch (Exception ignored) {}
-                                            runOnUiThread(this::verLembretes);
-                                        }))
-                                        .setNegativeButton("Cancelar", null).show();
-                            })
-                            .setPositiveButton("Fechar", null).show();
-                });
-            } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "Não consegui ver: " + e.getMessage(), Toast.LENGTH_LONG).show());
-            }
-        });
-    }
+    // ---------- estilo, tela bloqueada ----------
 
     private void editarEstilo() {
         rede.submit(() -> {

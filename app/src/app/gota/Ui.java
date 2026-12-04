@@ -443,6 +443,256 @@ final class Ui {
         return String.format(java.util.Locale.ROOT, "%02d/%02d", k.get(java.util.Calendar.DAY_OF_MONTH), k.get(java.util.Calendar.MONTH) + 1);
     }
 
+    // ---------- navegação do app: barra de baixo, grade de atalhos e seletor de servidor ----------
+
+    /** Barra de navegação fixa embaixo (Conversas · Tarefas · Explorar · Ajustes): ícone de traço + rótulo; o item ativo
+     *  ganha a "pílula" elevada atrás do ícone e o texto claro. itens: {id, rótulo}; icones na mesma ordem. */
+    static LinearLayout barraNav(Context c, String[][] itens, int[] icones, String ativo, java.util.function.Consumer<String> escolher) {
+        LinearLayout l = new LinearLayout(c);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setBackgroundColor(0xFF1B1B1E);
+        l.addView(fio(c));
+        LinearLayout fila = new LinearLayout(c);
+        fila.setGravity(Gravity.CENTER_VERTICAL);
+        fila.setPadding(dp(c, 6), dp(c, 6), dp(c, 6), dp(c, 6));
+        for (int i = 0; i < itens.length; i++) {
+            String id = itens[i][0];
+            boolean on = id.equals(ativo);
+            LinearLayout col = new LinearLayout(c);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setGravity(Gravity.CENTER_HORIZONTAL);
+            col.setPadding(0, dp(c, 4), 0, dp(c, 4));
+            col.setBackground(toque(c, 0, 12));
+            FrameLayout pil = new FrameLayout(c);
+            if (on) pil.setBackground(fundo(c, ELEVADO, 15));
+            Icone ic = new Icone(c, icones[i], on ? TEXTO : TEXTO_2);
+            pil.addView(ic, new FrameLayout.LayoutParams(dp(c, 22), dp(c, 22), Gravity.CENTER));
+            col.addView(pil, new LinearLayout.LayoutParams(dp(c, 56), dp(c, 30)));
+            TextView t = texto(c, itens[i][1], 11.5f, on, on ? TEXTO : TEXTO_2);
+            t.setSingleLine(true);
+            t.setPadding(0, dp(c, 3), 0, 0);
+            col.addView(t);
+            col.setContentDescription(itens[i][1] + (on ? " (aberta)" : ""));
+            col.setSelected(on);
+            col.setOnClickListener(v -> escolher.accept(id));
+            fila.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        l.addView(fila);
+        return l;
+    }
+
+    /** Grade de atalhos (Explorar): quadrados com ícone de traço, nome e uma linha de descrição; "colunas" por fileira.
+     *  itens: {rótulo, descrição}; icones e acoes na mesma ordem. */
+    static LinearLayout grade(Context c, int colunas, String[][] itens, int[] icones, Runnable[] acoes) {
+        LinearLayout g = new LinearLayout(c);
+        g.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout fila = null;
+        for (int i = 0; i < itens.length; i++) {
+            if (i % colunas == 0) {
+                fila = new LinearLayout(c);
+                fila.setBaselineAligned(false);
+                LinearLayout.LayoutParams lf = new LinearLayout.LayoutParams(-1, -2);
+                if (i > 0) lf.topMargin = dp(c, 8);
+                g.addView(fila, lf);
+            }
+            LinearLayout q = new LinearLayout(c);
+            q.setOrientation(LinearLayout.VERTICAL);
+            q.setPadding(dp(c, 12), dp(c, 14), dp(c, 10), dp(c, 12));
+            q.setMinimumHeight(dp(c, 96));
+            q.setBackground(new RippleDrawable(ColorStateList.valueOf(0x1FFFFFFF), contorno(c, PAINEL, 12), null));
+            q.addView(icone(c, icones[i], TEXTO, 24));
+            TextView t = umaLinha(texto(c, itens[i][0], 14, true, TEXTO));
+            t.setPadding(0, dp(c, 10), 0, 0);
+            q.addView(t);
+            if (itens[i][1] != null && !itens[i][1].isEmpty()) {
+                TextView d = texto(c, itens[i][1], 11.5f, false, TEXTO_2);
+                d.setMaxLines(2);
+                d.setEllipsize(TextUtils.TruncateAt.END);
+                d.setPadding(0, dp(c, 2), 0, 0);
+                q.addView(d);
+            }
+            Runnable r = acoes[i];
+            q.setOnClickListener(v -> { if (r != null) r.run(); });
+            q.setContentDescription(itens[i][0]);
+            LinearLayout.LayoutParams lq = new LinearLayout.LayoutParams(0, -1, 1);
+            if (i % colunas > 0) lq.leftMargin = dp(c, 8);
+            fila.addView(q, lq);
+        }
+        if (fila != null) for (int k = fila.getChildCount(); k < colunas; k++) {   // completa a última fileira (mesma largura)
+            LinearLayout.LayoutParams lq = new LinearLayout.LayoutParams(0, 1, 1);
+            lq.leftMargin = dp(c, 8);
+            fila.addView(new View(c), lq);
+        }
+        return g;
+    }
+
+    /** Controle segmentado de largura inteira (Tópicos | Fluxos | Lembretes), padrão da janela do PC. */
+    static LinearLayout segmentosLargos(Context c, String[][] itens, String ativo, java.util.function.Consumer<String> escolher) {
+        LinearLayout l = segmentos(c, itens, ativo, escolher);
+        for (int i = 0; i < l.getChildCount(); i++) l.getChildAt(i).setLayoutParams(new LinearLayout.LayoutParams(0, dp(c, 34), 1));
+        return l;
+    }
+
+    // ----- servidor escolhido: um só para todas as telas que mostram dados de um servidor -----
+
+    static final String PREF_SERVIDOR = "servidor_tela";
+
+    /** Servidores que dá para abrir agora (este celular + os da conta online, com cérebro novo), da última lista guardada. */
+    static java.util.List<org.json.JSONObject> servidoresAbertos(Context c) {
+        java.util.List<org.json.JSONObject> out = new java.util.ArrayList<>();
+        try {
+            org.json.JSONArray l = new org.json.JSONArray(Cerebro.prefs(c).getString("lista_servidores", "[]"));
+            for (int i = 0; i < l.length(); i++) {
+                org.json.JSONObject s = l.optJSONObject(i);
+                if (s == null) continue;
+                boolean local = s.optString("id").equals("local");
+                if (local || (s.optInt("v", 1) >= 2 && !s.optBoolean("trancado") && s.optBoolean("online"))) out.add(s);
+            }
+        } catch (Exception ignored) {}
+        boolean temLocal = false;
+        for (org.json.JSONObject s : out) temLocal |= s.optString("id").equals("local");
+        if (!temLocal) try { out.add(0, new org.json.JSONObject().put("id", "local")); } catch (Exception ignored) {}
+        return out;
+    }
+
+    /** O servidor escolhido no topo ("local" = este celular). Se ele saiu da lista (offline, removido), volta a ser este celular. */
+    static String servidorEscolhido(Context c) {
+        String id = Cerebro.prefs(c).getString(PREF_SERVIDOR, "local");
+        for (org.json.JSONObject s : servidoresAbertos(c)) if (s.optString("id").equals(id)) return id;
+        return "local";
+    }
+
+    static void escolherServidor(Context c, String id) { Cerebro.prefs(c).edit().putString(PREF_SERVIDOR, id).apply(); }
+
+    static String nomeServidor(org.json.JSONObject s) {
+        return s == null || s.optString("id").equals("local") ? "Este celular" : s.optString("nome", "Servidor");
+    }
+
+    /** Busca a lista de servidores (/servidores) fora da tela, guarda e avisa na tela (depois pode ser null). */
+    static void atualizarServidores(Activity a, Runnable depois) {
+        new Thread(() -> {
+            try {
+                org.json.JSONArray sv = Cerebro.chamar(a, "/servidores", new org.json.JSONObject(), 30000, null).optJSONArray("servidores");
+                if (sv != null) Cerebro.prefs(a).edit().putString("lista_servidores", sv.toString()).apply();
+            } catch (Exception ignored) {}   // sem rede: fica a última lista
+            if (depois != null) a.runOnUiThread(() -> { if (!a.isFinishing()) depois.run(); });
+        }, "servidores").start();
+    }
+
+    /**
+     * Seletor de servidor do cabeçalho: "[ícone] Este celular ▾". Abre um menu no estilo do app com os servidores que dá para
+     * abrir agora e "Gerenciar servidores". A escolha vale para todas as telas por servidor (Tarefas, Uso, Biblioteca, CRM,
+     * Habilidades, Cofre). mudou recebe o id escolhido (só quando muda).
+     */
+    static LinearLayout seletorServidor(Activity a, java.util.function.Consumer<String> mudou) {
+        LinearLayout b = new LinearLayout(a);
+        b.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable g = fundo(a, 0x00000000, 8);
+        g.setStroke(Math.max(1, dp(a, 1)), 0x29FFFFFF);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x1FFFFFFF), g, null));
+        b.setPadding(dp(a, 9), 0, dp(a, 6), 0);
+        b.setMinimumHeight(dp(a, 34));
+        Runnable[] desenhar = new Runnable[1];
+        desenhar[0] = () -> {
+            b.removeAllViews();
+            String id = servidorEscolhido(a);
+            org.json.JSONObject atual = null;
+            for (org.json.JSONObject s : servidoresAbertos(a)) if (s.optString("id").equals(id)) atual = s;
+            Icone ic = icone(a, iconePlataforma(atual), TEXTO_2, 16);
+            ((LinearLayout.LayoutParams) ic.getLayoutParams()).rightMargin = dp(a, 6);
+            b.addView(ic);
+            TextView t = umaLinha(texto(a, nomeServidor(atual), 13, true, TEXTO));
+            t.setMaxWidth(dp(a, 150));
+            b.addView(t);
+            Icone seta = icone(a, Icone.ABAIXO, TEXTO_2, 16);
+            ((LinearLayout.LayoutParams) seta.getLayoutParams()).leftMargin = dp(a, 2);
+            b.addView(seta);
+            b.setContentDescription("Servidor: " + nomeServidor(atual) + ". Toque para trocar.");
+        };
+        desenhar[0].run();
+        b.setOnClickListener(v -> menuServidores(a, b, id -> {
+            if (!id.equals(servidorEscolhido(a))) { escolherServidor(a, id); desenhar[0].run(); mudou.accept(id); }
+        }));
+        b.setTag(desenhar[0]);   // quem hospeda pode redesenhar depois de atualizar a lista: ((Runnable) v.getTag()).run()
+        atualizarServidores(a, desenhar[0]);
+        return b;
+    }
+
+    private static void menuServidores(Activity a, View ancora, java.util.function.Consumer<String> escolher) {
+        LinearLayout m = new LinearLayout(a);
+        m.setOrientation(LinearLayout.VERTICAL);
+        m.setBackground(contorno(a, ELEVADO, 10));
+        m.setPadding(0, dp(a, 4), 0, dp(a, 4));
+        m.setElevation(dp(a, 8));
+        android.widget.PopupWindow pw = new android.widget.PopupWindow(m, dp(a, 250), -2, true);
+        pw.setOutsideTouchable(true);
+        pw.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+        pw.setElevation(dp(a, 8));
+        String atual = servidorEscolhido(a);
+        TextView cab = texto(a, "Mostrar dados de", 11.5f, true, TEXTO_3);
+        cab.setPadding(dp(a, 14), dp(a, 6), dp(a, 14), dp(a, 4));
+        m.addView(cab);
+        for (org.json.JSONObject s : servidoresAbertos(a)) {
+            String id = s.optString("id");
+            boolean on = id.equals(atual);
+            LinearLayout l = new LinearLayout(a);
+            l.setGravity(Gravity.CENTER_VERTICAL);
+            l.setMinimumHeight(dp(a, 44));
+            l.setPadding(dp(a, 14), 0, dp(a, 12), 0);
+            l.setBackground(toque(a, 0, 0));
+            Icone ic = icone(a, iconePlataforma(s), on ? TEXTO : TEXTO_2, 18);
+            ((LinearLayout.LayoutParams) ic.getLayoutParams()).rightMargin = dp(a, 10);
+            l.addView(ic);
+            l.addView(umaLinha(texto(a, nomeServidor(s), 14, on, on ? TEXTO : TEXTO_2)), new LinearLayout.LayoutParams(0, -2, 1));
+            if (on) l.addView(icone(a, Icone.CHECK, TEXTO, 16));
+            l.setOnClickListener(v -> { pw.dismiss(); escolher.accept(id); });
+            m.addView(l);
+        }
+        View f = fio(a);
+        ((LinearLayout.LayoutParams) f.getLayoutParams()).setMargins(0, dp(a, 4), 0, dp(a, 4));
+        m.addView(f);
+        LinearLayout g = new LinearLayout(a);
+        g.setGravity(Gravity.CENTER_VERTICAL);
+        g.setMinimumHeight(dp(a, 44));
+        g.setPadding(dp(a, 14), 0, dp(a, 12), 0);
+        g.setBackground(toque(a, 0, 0));
+        Icone gi = icone(a, Icone.CONFIG, TEXTO_2, 18);
+        ((LinearLayout.LayoutParams) gi.getLayoutParams()).rightMargin = dp(a, 10);
+        g.addView(gi);
+        g.addView(texto(a, "Gerenciar servidores", 14, false, TEXTO_2));
+        g.setOnClickListener(v -> { pw.dismiss(); a.startActivity(new android.content.Intent(a, ServidoresActivity.class)); });
+        m.addView(g);
+        pw.showAsDropDown(ancora, ancora.getWidth() - dp(a, 250), dp(a, 4));
+    }
+
+    /** Para pôr o cabeçalho() numa lista que já tem 16dp de margem: estica até as bordas (o cabeçalho tem a própria margem). */
+    static LinearLayout.LayoutParams sangrar(Context c) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.leftMargin = -dp(c, 16);
+        lp.rightMargin = -dp(c, 16);
+        return lp;
+    }
+
+    /** Cabeçalho de tela: ‹ (opcional), título grande e, à direita, o que vier em "direita" (seletor de servidor, botões). */
+    static LinearLayout cabecalho(Activity a, String titulo, Runnable voltar, View... direita) {
+        LinearLayout l = new LinearLayout(a);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setMinimumHeight(dp(a, 52));
+        l.setPadding(dp(a, voltar != null ? 6 : 16), dp(a, 4), dp(a, 12), dp(a, 4));
+        if (voltar != null) l.addView(botaoIcone(a, Icone.VOLTAR, "Voltar", voltar));
+        TextView t = umaLinha(texto(a, titulo, 20, true, TEXTO));
+        t.setPadding(voltar != null ? dp(a, 4) : 0, 0, dp(a, 8), 0);
+        l.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        for (View v : direita) if (v != null) {
+            soltar(v);
+            LinearLayout.LayoutParams lp = v.getLayoutParams() instanceof LinearLayout.LayoutParams
+                    ? (LinearLayout.LayoutParams) v.getLayoutParams() : new LinearLayout.LayoutParams(-2, -2);
+            lp.leftMargin = dp(a, 6);
+            l.addView(v, lp);
+        }
+        return l;
+    }
+
     /** Remove a view do pai (para reaproveitar). */
     static void soltar(View v) { if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v); }
 

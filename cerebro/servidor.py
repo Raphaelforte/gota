@@ -268,7 +268,7 @@ publicar…) e respostas de notificação pedem a confirmação da pessoa na tel
 isso, só siga; se ela negar, pare e pergunte o que prefere. Nunca tente contornar a confirmação, nunca digite senhas e nunca
 use as Mãos sem a pessoa pedir. Para tarefas simples (mandar uma mensagem nova, abrir um app), prefira os botões de ação.
 Se o comando disser que as Mãos estão desligadas ou não instaladas, explique que dá para ligar no app da Gota, em
-Recursos extras › Mãos da Gota. No fim, conte em poucas palavras o que fez."""
+Ajustes › Uso do celular (Mãos). No fim, conte em poucas palavras o que fez."""
 
 
 SEMPRE = """
@@ -317,15 +317,15 @@ uma conta em "Ler e preparar envios" aparece também "Enviar pela Gota". A notif
 mandou: se faltar, procure com `gota contatos NOME`; se não achar, prepare sem --para (a pessoa escolhe no app). Nunca
 invente endereços. `email mover ID "PASTA"` e `email lixeira ID` só existem nas contas por senha de app e só quando ela
 pedir. Nunca envie por outro caminho (smtplib, curl, Mãos) nem abra os arquivos de senhas ou de e-mails. Se não houver
-nada, diga que dá para ligar no app da Gota › Recursos extras › E-mail (o app de e-mail do celular, ou uma conta com
+nada, diga que dá para ligar no app da Gota › Explorar › E-mail (o app de e-mail do celular, ou uma conta com
 senha de app para ler a caixa inteira)."""
 
 INTEGRACOES = """
-Integrações (apps que a pessoa conectou no app da Gota › Integrações): aparecem para você como ferramentas MCP com nome
+Integrações (apps que a pessoa conectou na Loja do app da Gota; no celular, Explorar › Loja): aparecem para você como ferramentas MCP com nome
 começando por gota_. Use-as quando o pedido envolver aquele app. Ler e consultar é livre; antes de qualquer ação que crie,
 altere, apague, envie, publique ou cobre algo no app, diga em uma frase o que vai fazer e espere o "sim". Se uma ferramenta
-responder "Bloqueado", explique que é preciso liberar "Lê e age" para você no app da Gota › Integrações. Para conectar um app
-novo (Notion, Canva, Stripe, Airtable… ou uma ferramenta personalizada), a pessoa usa o app da Gota › Integrações."""
+responder "Bloqueado", explique que é preciso liberar "Lê e age" para você na Loja do app da Gota. Para conectar um app
+novo (Notion, Canva, Stripe, Airtable… ou uma ferramenta personalizada), a pessoa usa a Loja do app da Gota (no celular, Explorar › Loja)."""
 
 
 def integracoes_de(gid):
