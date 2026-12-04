@@ -746,7 +746,7 @@ div.linha-espelho:hover { background:rgba(255,255,255,.04); }
   #pilulas { flex-wrap:wrap; overflow:visible; }
   .vista { padding:8px 10px 10px; }
 }
-#contador { align-self:center; font-size:11.5px; color:var(--fraco); white-space:nowrap; font-variant-numeric:tabular-nums; }
+#contador { align-self:center; font-size:11.5px; color:var(--fraco); white-space:nowrap; font-variant-numeric:tabular-nums; } #contador.erro-txt { color:var(--vermelho); }
 
 /* mensagens: títulos com tamanhos diferentes (# > ## > ###), riscado, código com rolagem visível,
    opções lado a lado (nenhuma parece escolhida) e a conversa somindo suave embaixo das pílulas */

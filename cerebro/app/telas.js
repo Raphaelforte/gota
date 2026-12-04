@@ -194,7 +194,7 @@ function desenharPlanos(planos, l) {
     for (const i of p.itens) {
       c.append(h('div', { class: 'pequeno linha-entre' }, h('span', {}, i.nome), h('b', {}, (100 - i.pct) + '% restante')),
         h('div', { class: 'medidor' + (i.pct >= 80 ? ' alto' : '') }, h('i', { style: `width:${Math.min(100, i.pct)}%` })),
-        i.renova ? h('small', { class: 'fraco' }, 'renova ' + i.renova) : null);
+        i.renova ? h('small', { class: 'fraco' }, 'renova ' + i.renova) : '');   // append(null) escreve "null"
     }
     if (p.obs && p.itens.length) c.append(h('p', { class: 'fraco pequeno' }, p.obs));
     planos.append(c);
@@ -841,8 +841,8 @@ async function editorFluxo() {
     avisoSel.hidden = !E.ferramenta && n < 2;
     if (avisoSel.hidden) return;
     avisoSel.replaceChildren(h('span', {}, n ? (n === 1 ? '1 selecionado' : `${n} selecionados`) : 'Arraste para marcar nós'),
-      n ? h('button', { class: 'fx-ic-bt', title: 'Apagar seleção', 'aria-label': 'Apagar seleção', onclick: () => tirarNos(selNos()) }, C.icone('lixo', 14)) : null,
-      n ? h('button', { class: 'fx-ic-bt', title: 'Duplicar seleção', 'aria-label': 'Duplicar seleção', onclick: () => duplicar(selNos()) }, C.icone('copiar', 14)) : null,
+      n ? h('button', { class: 'fx-ic-bt', title: 'Apagar seleção', 'aria-label': 'Apagar seleção', onclick: () => tirarNos(selNos()) }, C.icone('lixo', 14)) : '',
+      n ? h('button', { class: 'fx-ic-bt', title: 'Duplicar seleção', 'aria-label': 'Duplicar seleção', onclick: () => duplicar(selNos()) }, C.icone('copiar', 14)) : '',   // replaceChildren(null) escreve "null"
       h('button', { class: 'fx-ic-bt', title: 'Sair da seleção (Esc)', 'aria-label': 'Sair da seleção', onclick: () => { selecionar(); ferramenta(false); } }, C.icone('fechar', 13)));
   }
   // tela estreita (celular): painéis viram folhas de baixo e a barra fica compacta
@@ -1789,7 +1789,7 @@ async function telaCrm() {
   const desenhar = () => {
     const l = linhas(), vs = visiveis();
     conta.textContent = `${l.length} ${aba === 'clientes' ? (l.length === 1 ? 'cliente' : 'clientes') : (l.length === 1 ? 'pagamento' : 'pagamentos')}` + (l.length < todos.length ? ` de ${todos.length}` : '');
-    btCols.replaceChildren(C.icone('colunas', 15), 'Colunas', ocultas.length ? h('span', { class: 'conta-sub' }, 'ocultas: ' + ocultas.length) : null);
+    btCols.replaceChildren(C.icone('colunas', 15), 'Colunas', ...(ocultas.length ? [h('span', { class: 'conta-sub' }, 'ocultas: ' + ocultas.length)] : []));
     if (!l.length) return caixa.replaceChildren(vazio('Nada com esse filtro.', 'Mude a busca ou a situação para ver mais linhas.'));
     if (!ehTabela) return caixa.replaceChildren(kanbanCrm(r, l));
     const abrir = aba === 'clientes' ? editarCliente : editarPagamento;
@@ -1863,7 +1863,7 @@ function kanbanCrm(r, clientes) {
     const desenhar = () => {
       const resto = cs.length - mostra;
       lista.replaceChildren(...cs.slice(0, mostra).map(cartao),
-        resto > 0 ? h('button', { class: 'link pequeno', onclick: () => { mostra += 50; T.crmKanbanMais[et] = mostra; desenhar(); } }, `Ver mais (${resto === 1 ? '1 restante' : resto.toLocaleString('pt-BR') + ' restantes'})`) : null);
+        ...(resto > 0 ? [h('button', { class: 'link pequeno', onclick: () => { mostra += 50; T.crmKanbanMais[et] = mostra; desenhar(); } }, `Ver mais (${resto === 1 ? '1 restante' : resto.toLocaleString('pt-BR') + ' restantes'})`)] : []));   // replaceChildren escreve "null" na tela
     };
     desenhar();
     const col = h('div', { class: 'coluna', 'data-etapa': et,
@@ -2577,7 +2577,7 @@ function gerador(aoUsar) {
   let atual = '';
   const gerar = async () => {
     T.genTam = +tam.value; T.genSim = sim.checked; T.genPal = pal.checked;
-    tam.disabled = pal.checked;   // frase de palavras: sempre 5 palavras e um número (o tamanho não vale)
+    tam.disabled = tam.hidden = sim.disabled = pal.checked;   // frase de palavras: sempre 5 palavras e um número (tamanho e símbolos não valem; sem a barra o texto não quebra palavra por palavra)
     rot.textContent = pal.checked ? '5 palavras e um número (o tamanho não muda)' : tam.value + ' caracteres';
     try { atual = (await opCofre('gerar', { tamanho: +tam.value, simbolos: sim.checked, palavras: pal.checked })).senha; saida.textContent = atual; } catch (e) { saida.textContent = e.message; }
   };
@@ -2843,7 +2843,7 @@ function ajustesCofre(corpo, e) {
   };
   const c = e.central || {}, central = c.modo === 'central';
   corpo.replaceChildren(h('div', { class: 'loja-tit' }, h('h2', {}, 'Ajustes do cofre'), h('p', { class: 'fraco' }, `${qtdC(e.itens || 0, 'item', 'itens')} · trancado no disco ${central && !c.sou_casa ? 'do ' + c.casa_nome : 'deste servidor'} (nada em texto puro).`)),
-    e.modo_pedido ? cartaoModoPedido(e.modo_pedido) : null,
+    ...(e.modo_pedido ? [cartaoModoPedido(e.modo_pedido)] : []),   // replaceChildren escreve "null" na tela
     h('div', { class: 'cfg-sec' }, 'Onde fica o cofre'),
     h('div', { class: 'cfg-grupo' },
       linha(central ? (c.sou_casa ? 'Cofre central neste servidor' : 'Cofre central no ' + c.casa_nome) : 'Cada servidor tem o seu',

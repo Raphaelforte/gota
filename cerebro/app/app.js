@@ -1350,8 +1350,8 @@ async function conectar(prov, servidor = 'local', conta = null) {
     return false;
   };
   box.replaceChildren(el('h3', {}, (conta ? 'Renovar o Claude por 1 ano' : prov === 'claude' ? 'Conectar o Claude' : 'Conectar o ChatGPT') + (servidor === 'local' ? '' : ' no servidor')), st,
-    prov === 'claude' && r.ano === false ? el('p', { class: 'fraco pequeno' }, 'O Claude Code daqui é antigo: este será o login normal (vence em algumas semanas). Atualize o Claude Code para o login de 1 ano.') : null,
-    r.url ? el('p', { class: 'pequeno' }, 'Não abriu? ', el('a', { href: r.url, onclick: ev => { ev.preventDefault(); abrir({ url: r.url }); } }, 'abra o login')) : null,
+    prov === 'claude' && r.ano === false ? el('p', { class: 'fraco pequeno' }, 'O Claude Code daqui é antigo: este será o login normal (vence em algumas semanas). Atualize o Claude Code para o login de 1 ano.') : '',   // replaceChildren(null) escreve "null"
+    r.url ? el('p', { class: 'pequeno' }, 'Não abriu? ', el('a', { href: r.url, onclick: ev => { ev.preventDefault(); abrir({ url: r.url }); } }, 'abra o login')) : '',
     r.precisa_codigo ? el('div', {}, cod, el('div', { class: 'linha' }, el('button', { class: 'principal', onclick: async () => {
       if (!cod.value.trim()) return;
       st.textContent = 'Conferindo…'; st.className = 'fraco';

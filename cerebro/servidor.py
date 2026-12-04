@@ -4836,7 +4836,7 @@ def _extra_crm_importar(a, m):
             if not ref and (marca(cid, valor, data, desc) in vistos or (not c_desc and marca(cid, valor, data, origem) in vistos)):
                 r['repetidos'] += 1   # (o segundo teste pega o que foi importado antes com a descrição antiga, igual à origem)
                 continue
-            cl, _ = cliente_de(nome, email)
+            cl, _ = cliente_de(nome, email, {'telefone': cel(ln, c_tel, 40), 'empresa': cel(ln, c_emp, 80)})   # cliente novo leva telefone e empresa da planilha
             p = _crm_novo_item(None, {'cliente': cl['id'] if cl else '', 'descricao': desc, 'valor': '%.2f' % valor, 'vencimento': data,
                                       'estado': estado, 'pago_em': data if estado == 'pago' else '', 'origem': origem, 'ref': ref},
                                CAMPOS_PAGAMENTO)

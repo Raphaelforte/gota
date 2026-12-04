@@ -99,7 +99,7 @@
 .seta-ord { display:inline-block; width:10px; margin-left:3px; }
 .corta-cel { display:inline-block; max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
 /* números do topo: o "R$" não fica numa linha e o valor na outra; os 4 cartões cabem numa linha a 900 px */
-.grade.grade-num { grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); }
+.grade.grade-num { grid-template-columns:repeat(auto-fill, minmax(clamp(clamp(calc(25% - 8px), (600px - 100%) * 999, calc(50% - 6px)), (300px - 100%) * 999, 100%), 1fr)); }   /* 4 cartões, 2+2 abaixo de 600 px (nunca 3+1), 1 por linha abaixo de 300 px */
 .grade-num .cartao { container-type:inline-size; min-width:0; }
 .grade-num .numero { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:clamp(13px, 11cqw, 22px); }
 /* quadro por etapa: arrastar o cartão para outra coluna */
@@ -128,6 +128,7 @@
 .cofre input.alternador, .modal input.alternador, .cofre-pedido input.alternador { appearance:none; -webkit-appearance:none; width:34px; height:20px; border-radius:10px; background:rgba(255,255,255,.16); position:relative; cursor:pointer; margin:0; padding:0; border:0; flex-shrink:0; transition:background .15s; }
 .cofre input.alternador::after, .modal input.alternador::after, .cofre-pedido input.alternador::after { content:''; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#fff; transition:transform .15s; }
 .cofre input.alternador:checked, .modal input.alternador:checked, .cofre-pedido input.alternador:checked { background:#3b82f6; }
+.cofre input.alternador:disabled, .modal input.alternador:disabled { opacity:.4; cursor:default; }
 .cofre input.alternador:checked::after, .modal input.alternador:checked::after, .cofre-pedido input.alternador:checked::after { transform:translateX(14px); }
 .cofre-lista { display:flex; flex-direction:column; gap:1px; border:1px solid var(--borda, rgba(255,255,255,.08)); border-radius:10px; overflow:hidden; }
 .cofre-linha { display:flex; align-items:center; gap:12px; padding:10px 12px; cursor:pointer; background:rgba(255,255,255,.015); }
