@@ -454,7 +454,8 @@ class Habilidades:
         reg = self._ler().get(inf['id'])
         avisos = []
         if scripts:
-            avisos.append(f'Traz {len(scripts)} script(s): as gotas com terminal podem rodá-los. Instale só de quem você confia.')
+            avisos.append(f'Traz {"1 script" if len(scripts) == 1 else str(len(scripts)) + " scripts"}: as gotas com terminal podem '
+                          f'{"rodá-lo" if len(scripts) == 1 else "rodá-los"}. Instale só de quem você confia.')
         if re.search(r'(curl|wget)[^\n|]*\|\s*(ba)?sh|rm\s+-rf\s+[~/]|base64\s+-d[^\n]*\|\s*(ba)?sh', texto + ''.join(
                 open(p, errors='replace').read(200000) for rel, p in arqs if rel in scripts and os.path.getsize(p) < 200000)):
             avisos.append('Tem comandos que baixam e rodam coisas da internet ou apagam pastas: leia antes.')

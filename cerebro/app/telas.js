@@ -2106,7 +2106,7 @@ async function atualizarHab(x) {
 
 function avisosHab(p) {
   return [p.avisos && p.avisos.length ? h('div', { class: 'hab-aviso' }, C.icone('alerta', 16), h('div', {}, ...p.avisos.map(a => h('p', {}, a)))) : null,
-    h('details', {}, h('summary', { class: 'pequeno' }, `${p.arquivos.length} arquivo(s)` + (p.scripts.length ? `, ${p.scripts.length} script(s)` : '')), h('pre', { class: 'pequeno hab-arqs' }, p.arquivos.join('\n')))];
+    h('details', {}, h('summary', { class: 'pequeno' }, (p.arquivos.length === 1 ? '1 arquivo' : p.arquivos.length + ' arquivos') + (p.scripts.length ? ', ' + (p.scripts.length === 1 ? '1 script' : p.scripts.length + ' scripts') : '')), h('pre', { class: 'pequeno hab-arqs' }, p.arquivos.join('\n')))];
 }
 
 /** "github.com/dono/repo" (sem https://, como a dica da tela) vira "https://github.com/dono/repo". */
