@@ -1666,6 +1666,7 @@ async function telaLoja() {
     navItem('loja', 'Apps', null, T.lojaAba === 'apps', ir('apps')),
     navItem('gotas', 'Gotas prontas', null, T.lojaAba === 'gotas', ir('gotas')),
     navItem('brilho', 'Habilidades', null, T.lojaAba === 'habilidades', ir('habilidades')),
+    navItem('enviar', 'Canais', null, T.lojaAba === 'canais', ir('canais'), 'Falar com as gotas pelo Telegram'),
     navItem('check', 'Seus apps', nSeus, T.lojaAba === 'seus', ir('seus'), 'Apps conectados e gotas prontas instaladas'),
     ...(r.conectadas || []).slice(0, 8).map(x => h('button', { class: 'lado-bt lado-sub', title: x.nome + ' · ' + (EST_APP[x.estado] || [x.estado])[0], onclick: ir('seus') },
       h('i', { class: 'ponto-est ' + ((EST_APP[x.estado] || [])[1] || '') }), h('span', { class: 'lado-txt' }, x.nome),
@@ -1731,6 +1732,12 @@ async function telaLoja() {
         h('div', { class: 'abas-tela' }, ...r.gotas.map(g => h('button', { class: 'chip-op' + (hb.em.includes(g.id) ? ' sel' : ''), title: hb.em.includes(g.id) ? 'Tirar desta gota' : 'Ligar nesta gota',
           onclick: async () => { try { await op('loja_instalar', { tipo: 'habilidade', id: hb.id, gota: g.id }); C.recarregar(); } catch (e) { C.aviso(e.message); } } }, (hb.em.includes(g.id) ? '✓ ' : '') + g.nome)))))));
   }
+  if (T.lojaAba === 'canais') {
+    nos.push(tit('Canais', 'Fale com uma gota fora do app. As mensagens chegam e saem por este servidor; só os chats que você vincular são atendidos.'));
+    let c = null;
+    try { c = await op('canais', { acao: 'estado' }); } catch (e) { nos.push(h('p', { class: 'fraco' }, 'Este servidor ainda não tem canais (atualize a Gota lá).')); }
+    if (c) nos.push(cartaoTelegram(c));
+  }
   if (T.lojaAba === 'seus') {
     nos.push(tit('Seus apps', 'O que está conectado neste servidor e o que cada gota pode fazer com cada app.'));
     const cs = r.conectadas || [];
@@ -1768,6 +1775,49 @@ async function telaLoja() {
 }
 
 /** Seus apps › Gerenciar: o que cada gota pode fazer, entrar de novo e desconectar. */
+// ----- Canais (Loja): Telegram -----
+
+const EST_TG = { ligado: ['Ligado', 'verde'], sem_token: ['Sem acesso ao token', 'laranja'], erro: ['Com erro', 'vermelha'], parado: ['Parado', 'laranja'], desligado: ['Desligado', ''] };
+
+function cartaoTelegram(c) {
+  const t = c.telegram, gs = c.gotas || [];
+  const ctx = h('div', { class: 'canal-cartao' });
+  const cab = h('div', { class: 'app-linha' }, h('span', { class: 'app-logo', style: 'background:#229ED9' }, 'T'),
+    h('span', { class: 'app-txt' }, h('b', {}, 'Telegram', t.bot ? h('span', { class: 'fraco papel-loja' }, '@' + t.bot) : null),
+      h('small', {}, t.bot ? 'Mensagens para o bot vão para a gota escolhida, e a resposta volta no Telegram (com os botões).' : 'Crie um bot no @BotFather (/newbot), copie o token e cole aqui.')),
+    t.bot ? h('span', { class: 'etiqueta ' + ((EST_TG[t.estado] || [])[1] || '') }, (EST_TG[t.estado] || [t.estado])[0]) : null);
+  ctx.append(cab);
+  if (t.erro && t.estado !== 'ligado') ctx.append(h('p', { class: 'erro-txt pequeno' }, t.erro));
+  if (!t.bot) {
+    const tok = h('input', { type: 'password', autocomplete: 'off', placeholder: '123456789:ABC…' });
+    const sg = h('select', {}, ...gs.map(g => h('option', { value: g.id }, g.nome)));
+    ctx.append(h('div', { class: 'canal-form' }, campo('Token do bot', tok), campo('Gota que responde', sg),
+      h('p', { class: 'fraco pequeno' }, 'O token fica guardado no Cofre (nenhuma gota tem acesso a ele).'),
+      botao('Ligar o Telegram', async () => { const r = await op('canais', { acao: 'telegram_token', token: tok.value.trim(), gota: sg.value }); tok.value = ''; mostrarCodigoTg(r); }, 'principal')));
+    return ctx;
+  }
+  const sg = h('select', {}, ...gs.map(g => h('option', { value: g.id, selected: g.id === t.gota }, g.nome)));
+  sg.addEventListener('change', async () => { try { await op('canais', { acao: 'gota', gota: sg.value }); C.aviso('Pronto: agora a ' + sg.selectedOptions[0].textContent + ' responde no Telegram.'); } catch (e) { C.aviso(e.message); } });
+  ctx.append(h('div', { class: 'canal-form' }, campo('Gota que responde', sg)),
+    h('div', { class: 'cat-cab' }, h('h3', {}, 'Chats vinculados', h('span', { class: 'fraco' }, String(t.chats.length)))),
+    t.chats.length ? h('div', { class: 'lista-seus' }, ...t.chats.map(x => h('div', { class: 'app-linha' }, h('span', { class: 'app-txt' }, h('b', {}, x.nome), h('small', { class: 'fraco' }, 'desde ' + dataCurta(x.t))),
+      botao('Desvincular', async () => { await op('canais', { acao: 'desvincular', chat: x.id }); C.recarregar(); }, 'secundario'))))
+      : h('p', { class: 'fraco pequeno' }, 'Nenhum chat ainda. Toque em "Vincular meu Telegram".'),
+    h('div', { class: 'linha' },
+      botao('Vincular meu Telegram', async () => mostrarCodigoTg(await op('canais', { acao: 'codigo' })), 'principal'),
+      botao(t.ativo ? 'Pausar' : 'Ligar', async () => { await op('canais', { acao: 'ligar', ativo: !t.ativo }); C.recarregar(); }, 'secundario'),
+      botao('Remover', async () => { if (!confirm('Remover o canal do Telegram? O token sai do cofre e os chats são desvinculados.')) return; await op('canais', { acao: 'remover' }); C.recarregar(); }, 'secundario')));
+  return ctx;
+}
+
+function mostrarCodigoTg(r) {
+  dialogo('Vincular o Telegram', [h('p', {}, 'No Telegram, abra o bot ', h('b', {}, '@' + r.bot), ' e mande este código (vale 10 minutos):'),
+    h('div', { class: 'canal-codigo' }, r.codigo),
+    r.link ? h('p', {}, h('a', { href: r.link, target: '_blank', rel: 'noopener' }, 'Abrir o bot no Telegram'), h('span', { class: 'fraco pequeno' }, ' (o código já vai junto)')) : null,
+    h('p', { class: 'fraco pequeno' }, 'Depois de vincular, feche esta janela: o chat aparece na lista.')],
+    [botao('Pronto', async ev => { ev.target.closest('.fundo-modal').remove(); C.recarregar(); }, 'principal')]);
+}
+
 // ----- Habilidades (Loja): instalar de link/zip/texto/pasta, ligar por gota, atualizar, voltar, editar, criar de uma conversa -----
 
 const ORIGEM_HAB = o => ({ git: 'Git', url: 'Link', zip: 'Arquivo .zip', texto: 'Texto', pasta: 'Pasta', gota: 'Gota' })[o.tipo] || o.tipo || '?';

@@ -4915,6 +4915,232 @@ def habilidades_migrar():
 _SERVIR_EXTRA['habilidade'] = _extra_habilidade
 
 
+# ====================== Canais: falar com uma gota pelo Telegram ======================
+# A pessoa cria um bot no @BotFather e cola o token (ele fica no cofre, item "telegram-bot", sem nenhuma gota liberada).
+# O cérebro busca as mensagens (getUpdates, sem servidor público) e só atende os chats vinculados por um código de
+# 6 dígitos que aparece na tela (vale 10 min). Botões [[opções: …]] viram botões do Telegram.
+TG_ITEM = 'telegram-bot'
+_tg = {'estado': 'desligado', 'erro': '', 'bot': '', 'codigo': None, 'thread': None, 'parar': False}
+_tg_trava = threading.Lock()
+
+
+def _tg_cfg():
+    return ler_json(CONFIG, {}).get('telegram') or {}
+
+
+def _tg_salvar_cfg(c):
+    with _trava_global:
+        cfg = ler_json(CONFIG, {})
+        cfg['telegram'] = c
+        gravar_json(CONFIG, cfg)
+
+
+def _tg_token():
+    if COFRE is None:
+        return None
+    try:
+        COFRE.abrir()
+        return COFRE.valor(TG_ITEM, 'token')
+    except Exception:
+        return None
+
+
+def _tg_api(token, metodo, dados=None, timeout=70):
+    req = urllib.request.Request(f'https://api.telegram.org/bot{token}/{metodo}', data=json.dumps(dados or {}).encode(),
+                                 headers={'Content-Type': 'application/json'})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            o = json.loads(r.read())
+    except urllib.error.HTTPError as ex:
+        try:
+            o = json.loads(ex.read())
+        except Exception:
+            raise RuntimeError(f'Telegram respondeu {ex.code}')
+    if not o.get('ok'):
+        raise RuntimeError(str(o.get('description') or 'erro do Telegram')[:200])
+    return o.get('result')
+
+
+def _tg_partes(texto):
+    """Tira os botões do texto e devolve (texto, [[rótulos]]) para o teclado do Telegram."""
+    botoes = []
+    def tirar(m):
+        botoes.append([x.strip() for x in m.group(1).split('|') if x.strip()][:6])
+        return ''
+    t = re.sub(r'\[\[\s*op[çc][õo]es\s*:\s*([^\]]+)\]\]', tirar, texto or '', flags=re.I).strip()
+    return t or '…', [b for b in botoes if b]
+
+
+def _tg_enviar(token, chat, texto):
+    t, botoes = _tg_partes(_mascarar(texto))
+    pedacos = [t[i:i + 3900] for i in range(0, len(t), 3900)] or ['…']
+    for i, p in enumerate(pedacos):
+        d = {'chat_id': chat, 'text': p, 'disable_web_page_preview': True}
+        if i == len(pedacos) - 1 and botoes:
+            d['reply_markup'] = {'inline_keyboard': [[{'text': b[:60], 'callback_data': b[:60]} for b in linha] for linha in botoes]}
+        _tg_api(token, 'sendMessage', d, timeout=30)
+
+
+def _tg_atender(token, chat, nome, texto):
+    c = _tg_cfg()
+    gid = c.get('gota') or gotas()[0]['id']
+    try:
+        _tg_api(token, 'sendChatAction', {'chat_id': chat, 'action': 'typing'}, timeout=10)
+    except Exception:
+        pass
+    try:
+        r = conversar({'gota': gid, 'texto': texto}, origem='telegram')
+        resp = r.get('resposta') or r.get('erro') or '(sem resposta)'
+    except Exception as ex:
+        resp = f'Não consegui responder: {ex}'
+    _tg_enviar(token, chat, resp)
+
+
+def _tg_laco():
+    """Busca as mensagens do bot enquanto o canal estiver ligado."""
+    falhas = 0
+    while not _tg['parar']:
+        token = _tg_token()
+        if not token:
+            _tg.update(estado='sem_token', erro='o cofre está trancado ou o token sumiu' if COFRE is not None else 'sem cofre')
+            time.sleep(20)
+            continue
+        c = _tg_cfg()
+        try:
+            ups = _tg_api(token, 'getUpdates', {'offset': int(c.get('offset') or 0), 'timeout': 50,
+                                                 'allowed_updates': ['message', 'callback_query']}, timeout=70)
+            falhas = 0
+            _tg.update(estado='ligado', erro='')
+        except Exception as ex:
+            falhas += 1
+            _tg.update(estado='erro', erro=str(ex)[:200])
+            time.sleep(min(300, 5 * 2 ** min(falhas, 6)))
+            continue
+        for u in ups or []:
+            c = _tg_cfg()
+            c['offset'] = int(u.get('update_id', 0)) + 1
+            _tg_salvar_cfg(c)
+            cb = u.get('callback_query')
+            msg = u.get('message') or (cb or {}).get('message') or {}
+            chat = (msg.get('chat') or {}).get('id')
+            de = (cb or {}).get('from') or msg.get('from') or {}
+            texto = (cb or {}).get('data') if cb else msg.get('text')
+            if cb:
+                try:
+                    _tg_api(token, 'answerCallbackQuery', {'callback_query_id': cb.get('id')}, timeout=10)
+                except Exception:
+                    pass
+            if not chat:
+                continue
+            vinc = {str(x.get('id')) for x in c.get('chats') or []}
+            if str(chat) not in vinc:
+                cod = re.sub(r'\D', '', str(texto or ''))[-6:]
+                pend = _tg.get('codigo')
+                if pend and len(cod) == 6 and hmac.compare_digest(cod, pend[0]) and time.time() < pend[1] and msg.get('chat', {}).get('type') == 'private':
+                    _tg['codigo'] = None
+                    nome = ' '.join(x for x in (de.get('first_name'), de.get('last_name')) if x) or de.get('username') or str(chat)
+                    c['chats'] = (c.get('chats') or []) + [{'id': chat, 'nome': nome[:60], 't': int(time.time())}]
+                    _tg_salvar_cfg(c)
+                    log(f'telegram: chat vinculado ({nome[:30]})')
+                    publicar('aviso', texto=f'Telegram vinculado: {nome[:40]}')
+                    _tg_enviar(token, chat, f'Pronto! Agora você fala com a {nome_da_gota(c.get("gota") or gotas()[0]["id"])} por aqui.')
+                else:
+                    if pend and len(cod) == 6:
+                        pend[2] += 1
+                        if pend[2] >= 5:
+                            _tg['codigo'] = None   # muitas tentativas: o código morre
+                    try:
+                        _tg_enviar(token, chat, 'Este bot é particular. Para usar, abra a Gota › Loja › Canais › Telegram e mande aqui o código que aparece lá.')
+                    except Exception:
+                        pass
+                continue
+            if not texto:
+                try:
+                    _tg_enviar(token, chat, 'Por enquanto eu só entendo mensagens de texto por aqui.')
+                except Exception:
+                    pass
+                continue
+            threading.Thread(target=_tg_atender, args=(token, chat, de, str(texto)[:4000]), daemon=True).start()
+    _tg.update(estado='desligado')
+
+
+def tg_iniciar():
+    with _tg_trava:
+        if _tg['thread'] is not None and _tg['thread'].is_alive():
+            return
+        if not _tg_cfg().get('ativo'):
+            return
+        _tg['parar'] = False
+        _tg['thread'] = threading.Thread(target=_tg_laco, daemon=True)
+        _tg['thread'].start()
+
+
+def _extra_canais(a, m):
+    acao = str(a.get('acao') or 'estado')
+    c = _tg_cfg()
+    if acao == 'telegram_token':
+        if COFRE is None:
+            raise RuntimeError('o canal do Telegram guarda o token no cofre, que não está disponível aqui')
+        tok = str(a.get('token') or '').strip()
+        if not re.fullmatch(r'\d{5,15}:[A-Za-z0-9_-]{30,60}', tok):
+            raise RuntimeError('isso não parece um token de bot (pegue no @BotFather: /newbot)')
+        eu = _tg_api(tok, 'getMe', timeout=20)
+        COFRE.abrir()
+        atual = next((x for x in COFRE.listar() if x['nome'] == TG_ITEM), None)
+        COFRE.salvar({'id': atual['id'] if atual else None, 'tipo': 'token', 'titulo': 'Bot do Telegram (canal da Gota)', 'nome': TG_ITEM,
+                      'campos': {'servico': 'telegram @' + str(eu.get('username') or ''), 'token': tok}, 'gotas': []}, origem='canais')
+        COFRE.auditar(acao='mudar' if atual else 'criar', gota='', itens=[TG_ITEM], motivo='canal do Telegram', origem='canais')
+        c.update(ativo=True, bot=str(eu.get('username') or ''), gota=str(a.get('gota') or c.get('gota') or gotas()[0]['id']))
+        if atual is None or not c.get('bot_id') == eu.get('id'):
+            c.update(chats=[], offset=0, bot_id=eu.get('id'))
+        _tg_salvar_cfg(c)
+        tg_iniciar()
+        acao = 'codigo'
+    if acao == 'codigo':
+        if not c.get('ativo'):
+            raise RuntimeError('ligue o canal primeiro')
+        cod = f'{secrets.randbelow(10 ** 6):06d}'
+        _tg['codigo'] = [cod, time.time() + 600, 0]
+        return {'codigo': cod, 'link': f'https://t.me/{c.get("bot")}?start={cod}' if c.get('bot') else '', 'bot': c.get('bot')}
+    if acao == 'gota':
+        g = gota(str(a.get('gota') or ''))
+        c['gota'] = g['id']
+        _tg_salvar_cfg(c)
+    elif acao == 'desvincular':
+        c['chats'] = [x for x in c.get('chats') or [] if str(x.get('id')) != str(a.get('chat'))]
+        _tg_salvar_cfg(c)
+    elif acao == 'ligar':
+        c['ativo'] = bool(a.get('ativo'))
+        _tg_salvar_cfg(c)
+        if c['ativo']:
+            tg_iniciar()
+        else:
+            _tg['parar'] = True
+    elif acao == 'remover':
+        _tg['parar'] = True
+        _tg_salvar_cfg({})
+        if COFRE is not None:
+            try:
+                COFRE.abrir()
+                x = next((i for i in COFRE.listar() if i['nome'] == TG_ITEM), None)
+                if x:
+                    COFRE.apagar(x['id'])
+                    COFRE.auditar(acao='apagar', gota='', itens=[TG_ITEM], motivo='canal do Telegram removido', origem='canais')
+            except Exception as ex:
+                log(f'telegram: {ex}')
+        c = {}
+    elif acao != 'estado':
+        raise RuntimeError('ação inválida')
+    vivo = _tg['thread'] is not None and _tg['thread'].is_alive()
+    return {'telegram': {'ativo': bool(c.get('ativo')), 'bot': c.get('bot') or '', 'gota': c.get('gota') or '',
+                         'chats': [{'id': x.get('id'), 'nome': x.get('nome'), 't': x.get('t')} for x in c.get('chats') or []],
+                         'estado': _tg['estado'] if vivo else ('desligado' if not c.get('ativo') else 'parado'), 'erro': _tg['erro']},
+            'gotas': [{'id': g['id'], 'nome': g['nome']} for g in gotas()]}
+
+
+_SERVIR_EXTRA['canais'] = _extra_canais
+
+
 # ====================== Cofre: senhas, logins, chaves e tokens que as gotas usam sem ver ======================
 # Os valores ficam trancados em <pasta>/cofre (cofre.py). A gota escreve {{cofre:nome}} num comando; o gancho do Claude
 # troca o comando por "cofre usar --gancho T" e o comando `cofre` (CLI) pede os valores aqui, roda e esconde os valores
@@ -6422,6 +6648,10 @@ if __name__ == '__main__':
     else:
         log(f'cofre indisponível: {globals().get("_erro_cofre")}')
     gotas()
+    try:
+        tg_iniciar()
+    except Exception as ex:
+        log(f'telegram: {ex}')
     if HAB is not None:
         habilidades_migrar()
     else:

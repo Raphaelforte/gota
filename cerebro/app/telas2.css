@@ -172,3 +172,9 @@
 .hab-varias { max-height:55vh; overflow-y:auto; }
 .modal-corpo details { margin:6px 0; }
 .loja-barra { flex-wrap:wrap; }
+
+/* Canais (Loja) */
+.canal-cartao { display:flex; flex-direction:column; gap:10px; max-width:640px; }
+.canal-form { display:flex; flex-direction:column; gap:8px; max-width:420px; }
+.canal-form input, .canal-form select { width:100%; }
+.canal-codigo { font:600 34px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing:8px; text-align:center; padding:14px; margin:10px 0; border-radius:var(--raio-l); background:rgba(127,127,127,.12); }
