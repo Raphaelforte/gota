@@ -1417,7 +1417,7 @@ async function editarGota(g, servidor = 'local') {
     voltarLista();
   };
   $('#conteudo-config').replaceChildren(el('h3', {}, novo ? 'Nova gota' : 'Editar ' + g.nome),
-    novo ? el('details', { class: 'sugestoes-caixa' }, el('summary', {}, 'Começar de uma sugestão pronta'), sugestoes) : null,
+    novo ? el('details', { class: 'sugestoes-caixa' }, el('summary', {}, 'Começar de uma sugestão pronta'), sugestoes) : '',
     el('div', { class: 'editor-gota' }, previa, el('div', { style: 'flex:1;min-width:0' },
       el('label', {}, 'Nome', nome), el('label', {}, 'Papel (aparece ao lado do nome)', papel), el('label', {}, 'Pasta', pasta))),
     el('label', {}, 'Cor'), cores_, el('label', {}, 'Forma'), formas, el('label', {}, 'Roupa', selRoupa),
@@ -1596,7 +1596,7 @@ async function abaRede() {
         opcao('Frase de segurança', modo === 'criar' ? 'Pelo menos 8 caracteres e diferente da senha. Nunca sai dos seus aparelhos.' : 'Nunca sai dos seus aparelhos.', frase),
         modo === 'criar' ? opcao('Repita a frase', '', frase2) : null];
     form.append(...grupo(modo === 'recuperar' ? 'Esqueci a senha' : '', DESC[modo], ...linhas, opcao('Nome deste computador', '', nomeAp),
-      opcao('', '', el('div', { class: 'linha' }, msg, bt))));
+      opcao('', '', el('div', { class: 'linha' }, msg, bt))).filter(Boolean));
     return [modo === 'recuperar' ? el('button', { class: 'link', type: 'button', onclick: () => trocar('entrar') }, '‹ Voltar para Entrar') : abas, form,
       modo === 'entrar' ? el('p', { class: 'pequeno' }, el('button', { class: 'link', type: 'button', onclick: () => trocar('recuperar') }, 'Esqueci a senha')) : null,
       el('p', { class: 'fraco pequeno' }, 'Sem senha por perto? Em Servidores, mostre o QR e leia com o app do celular.')];
