@@ -261,6 +261,22 @@ function janelaEspelho(titulo) {
   return { corpo, fechar, tit };
 }
 
+/** Confirmação dentro da janela (no lugar do confirm() do navegador). Enter confirma, Esc ou clicar fora cancela. */
+function confirmar(titulo, texto, sim = 'Confirmar', perigo = false) {
+  return new Promise(ok => {
+    const j = janelaEspelho(titulo);
+    j.corpo.closest('.modal').classList.add('modal-confirmar');
+    const fim = v => { document.removeEventListener('keydown', tecla, true); j.fechar(); ok(v); };
+    const tecla = ev => { if (ev.key === 'Escape') { ev.stopPropagation(); fim(false); } };
+    document.addEventListener('keydown', tecla, true);
+    const bt = el('button', { class: perigo ? 'perigo' : 'principal', onclick: () => fim(true) }, sim);
+    j.corpo.replaceChildren(el('p', {}, texto), el('div', { class: 'linha', style: 'justify-content:flex-end' }, el('button', { class: 'secundario', onclick: () => fim(false) }, 'Cancelar'), bt));
+    j.corpo.closest('.fundo-modal').addEventListener('click', ev => { if (ev.target === ev.currentTarget) fim(false); });
+    j.corpo.closest('.modal').querySelector('.modal-cab .redondo').addEventListener('click', () => fim(false));
+    bt.focus();
+  });
+}
+
 /** Adicionar gota de outro aparelho: escolhe o aparelho → escolhe a gota → ela entra na lista (espelho, não cópia). */
 async function adicionarEspelho() {
   const j = janelaEspelho('Adicionar gota de outro aparelho');
@@ -374,7 +390,7 @@ function desenharCab() {
   $('#cab-nome').replaceChildren(c.nome, c.papel ? el('em', { class: 'papel' }, c.papel) : '');
   $('#anexar').hidden = true;   // anexar fica no menu "+" (e arrastar/colar continua valendo)
   const pt = $('#parte'); if (pt && !pt.hidden && pt._k !== k) pt.hidden = true;
-  $('#texto').placeholder = 'Mensagem para ' + c.nome + '…';
+  $('#texto').placeholder = innerWidth < 560 || c.nome.length > 18 ? 'Mensagem…' : 'Mensagem para ' + c.nome + '…';
   const ocupada = !!est.ocupada[k];
   const b = $('#enviar'); b.replaceChildren(icone(ocupada && c.v >= 2 ? 'parar' : 'enviar', 20));
   b.classList.toggle('parar', ocupada && c.v >= 2);
@@ -391,14 +407,18 @@ function prontoParaEnviar() {
   b.classList.toggle('pronto', b.classList.contains('parar') || !!$('#texto').value.trim() || est.anexos.length > 0);
 }
 
+const recorte = (t, n) => { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : t; };
+
 function saudacao(c) {
   const h = new Date().getHours(), nome = est.nome;
   const oi = h < 5 ? 'Ainda acordado' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
-  const abre = oi + (nome ? ', ' + nome : '') + (h < 5 ? '? 🌙' : h < 12 ? '! ☀️' : h < 18 ? '! 👋' : '! 🌙');
-  if (!c.local) return [abre, `Aqui é a ${c.nome}, do ${c.servidor_nome}. Eu rodo lá e respondo aqui, com a conversa completa.`];
-  if (c.pronta === false) return [abre, `Aqui é a ${c.nome}. Para a gente começar, conecte uma conta de IA (Claude ou ChatGPT). É rapidinho!`];
+  const abre = oi + (nome ? ', ' + nome : '') + (h < 5 ? '?' : '!');
+  // "a gota E-mail" (o artigo fica com "gota", serve para qualquer nome) e o papel dela, se tiver
+  const quem = (/^gota$/i.test(c.nome.trim()) ? 'a Gota' : `a gota ${c.nome}`) + (c.papel ? `, ${c.papel.toLowerCase()}` : '');
+  if (!c.local) return [abre, `Aqui é ${quem}, do ${c.servidor_nome}. Eu rodo lá e respondo aqui, com a conversa completa.`];
+  if (c.pronta === false) return [abre, `Aqui é ${quem}. Para a gente começar, conecte uma conta de IA (Claude ou ChatGPT). É rapidinho!`];
   const conv = ['Em que posso te ajudar agora?', 'O que vamos resolver juntos?', 'Quer que eu adiante alguma coisa pra você?', 'Tô por aqui. É só pedir!'];
-  return [abre, `Aqui é a ${c.nome}. ${conv[(new Date().getDate() + h) % conv.length]}`];
+  return [abre, `Aqui é ${quem}. ${conv[(new Date().getDate() + h) % conv.length]}`];
 }
 
 /** Histórico de antes (guardado só neste computador pela janela antiga) — aparece antes do histórico do cérebro. */
@@ -449,8 +469,9 @@ function desenharMensagens(rolarFim) {
     const cv = el('canvas', { class: 'gota-grande' });
     box.append(el('div', { class: 'ola' }, cv, el('p', {}, el('b', {}, a)), el('p', {}, b),
       c.local && c.pronta === false ? el('p', {}, el('button', { class: 'principal', onclick: () => abrirConfig('contas') }, 'Conectar agora')) : null,
-      el('p', { class: 'fraco' }, c.local ? 'Posso organizar arquivos, pesquisar, escrever, instalar programas e falar com as gotas dos seus outros servidores.'
-        : 'Ações que não têm volta (enviar, apagar, pagar…) eu confirmo com você antes.')));
+      el('p', { class: 'fraco' }, c.local && (est.personas || {})[c.g] ? 'Como você me descreveu: “' + recorte(est.personas[c.g], 200) + '”'
+        : c.local ? 'Posso organizar arquivos, pesquisar, escrever, instalar programas e falar com as gotas dos seus outros servidores.'
+          : 'Ações que não têm volta (enviar, apagar, pagar…) eu confirmo com você antes.')));
     cv._gota = new Desenho(cv, { cor: c.cor, roupa: c.roupa, forma: c.forma });
   }
   if (!l) box.append(el('p', { class: 'fraco pequeno centro' }, 'Carregando a conversa…'));
@@ -477,9 +498,9 @@ function desenharMensagens(rolarFim) {
     const ops = ultima ? opcoesDe(m.texto) : [];
     if (ops.length) {
       const col = el('div', { class: 'opcoes' });
-      ops.forEach((o, j) => {
+      ops.forEach(o => {
         const vis = o.replace(/\s+[0-9a-f]{4}$/, '');
-        col.append(el('button', { class: 'opcao' + (j === 0 ? ' primeira' : ''), disabled: !!est.ocupada[k], onclick: () => enviar(o, vis === o ? o : `${vis} (${o.slice(-4)})`) }, vis));
+        col.append(el('button', { class: 'opcao', disabled: !!est.ocupada[k], onclick: () => enviar(o, vis === o ? o : `${vis} (${o.slice(-4)})`) }, vis));
       });
       box.append(col);
     }
@@ -552,7 +573,13 @@ function ditar() {
   const base = $('#texto').value ? $('#texto').value.replace(/\s*$/, ' ') : '';
   r.onresult = ev => { $('#texto').value = base + [...ev.results].map(x => x[0].transcript).join(''); ajustarTexto(); };
   r.onend = () => { ditado = null; b.classList.remove('ditando'); };
-  r.onerror = ev => { if (ev.error !== 'aborted' && ev.error !== 'no-speech') aviso('Ditado: ' + (ev.error === 'not-allowed' ? 'o microfone não foi liberado.' : ev.error)); };
+  r.onerror = ev => {
+    if (ev.error === 'aborted' || ev.error === 'no-speech') return;
+    aviso(ev.error === 'not-allowed' || ev.error === 'service-not-allowed'
+      ? 'O microfone está bloqueado para a Gota. Para liberar, clique no cadeado (ou no ícone de microfone) ao lado do endereço, escolha Microfone › Permitir e toque no microfone de novo.'
+      : ev.error === 'audio-capture' ? 'Não achei nenhum microfone ligado neste computador.'
+        : ev.error === 'network' ? 'O ditado precisa de internet. Confira a conexão e tente de novo.' : 'O ditado não funcionou agora. Tente de novo.');
+  };
   try { r.start(); ditado = r; b.classList.add('ditando'); } catch (e) { aviso(e.message); }
 }
 
@@ -564,7 +591,7 @@ async function desenharModelos() {
   const k = chave(c.s, c.g), cfg = est.cfgConv[k] || {};
   esf.value = cfg.esforco || ''; esf.hidden = c.v < 2;
   sel.hidden = c.v < 2;
-  sel.replaceChildren(el('option', { value: '' }, 'Modelo da gota'));
+  sel.replaceChildren(el('option', { value: '' }, 'Modelo padrão'));
   if (c.v < 2) return;
   const prov = c.efetivo || c.provedor;
   const mk = c.s + ':' + prov;
@@ -575,8 +602,15 @@ async function desenharModelos() {
       est.modelos[mk] = (r.modelos || []).filter(Boolean).slice(0, 200);
     } catch {}
   }
-  for (const m of est.modelos[mk]) sel.append(el('option', { value: m, selected: m === cfg.modelo }, m.replace(/^claude-/, '')));
-  if (cfg.modelo && !est.modelos[mk].includes(cfg.modelo)) sel.append(el('option', { value: cfg.modelo, selected: true }, cfg.modelo));
+  for (const m of est.modelos[mk]) sel.append(el('option', { value: m, selected: m === cfg.modelo }, nomeModelo(m)));
+  if (cfg.modelo && !est.modelos[mk].includes(cfg.modelo)) sel.append(el('option', { value: cfg.modelo, selected: true }, nomeModelo(cfg.modelo)));
+  sel.hidden = sel.options.length < 2;   // sem lista de modelos (gota Automática sem conta, Codex…): não mostra um seletor vazio
+}
+
+/** "claude-opus-5-5" → "Opus 5.5", "gpt-5.1-codex" → "GPT 5.1 Codex" (o id continua sendo o valor). */
+function nomeModelo(m) {
+  const t = String(m || '').replace(/^claude-/, '').replace(/-(\d+)-(\d+)(?=$|-)/, ' $1.$2').replace(/[-_]/g, ' ').trim();
+  return t.replace(/\bgpt\b/gi, 'GPT').replace(/(^|\s)([a-z])/g, (x, e, l) => e + l.toUpperCase());
 }
 
 function salvarCfgConv() {
@@ -895,6 +929,7 @@ async function reiniciarServidor(sid) {
 }
 
 function mostrarVista(v) {
+  if (v !== est.vista) $('#aviso').hidden = true;   // o aviso era da tela anterior
   est.vista = v;
   fecharMenu();
   $('#vista-gotas').hidden = v !== 'gotas';
@@ -1539,11 +1574,16 @@ async function abaNovidades() {
 // ---------- início ----------
 
 async function carregarBasico() {
-  const [p, c, pl] = await Promise.all([api('/provedores', {}), api('/config', {}).catch(() => ({})), api('/pilulas', {}).catch(() => ({}))]);
+  const [p, c, pl] = await Promise.all([api('/provedores', {}), api('/config', {}).catch(() => ({})), api('/pilulas', {}).catch(() => ({})), carregarPersonas()]);
   est.provedores = p.provedores || [];
   est.nome = (c.nome || '').split(' ')[0];
   const PC = new Set(['organizar', 'ideias', 'uso', 'semana']);
   est.pilulas = (pl.pilulas || []).filter(x => PC.has(x.id) || (x.texto && !/notifica|maos|mãos|print/i.test(x.texto) && !x.acao));
+}
+
+/** Personalidade de cada gota daqui (a saudação de uma conversa vazia mostra o jeito dela). */
+async function carregarPersonas() {
+  try { est.personas = Object.fromEntries(((await api('/gotas', {})).gotas || []).filter(g => g.persona).map(g => [g.id, g.persona])); } catch {}
 }
 
 function semAcesso() {
@@ -1613,7 +1653,9 @@ $('#form-msg').addEventListener('submit', ev => {
   ev.preventDefault();
   const c = convAtual();
   if (c && est.ocupada[chave(c.s, c.g)] && c.v >= 2) { api('/servidores/parar', { servidor: c.s, gota: c.g }).catch(e => aviso(e.message)); return; }
-  let t = $('#texto').value; $('#texto').value = ''; ajustarTexto();
+  let t = $('#texto').value;
+  if (t.length > MAX_TEXTO) { aviso(`A mensagem tem ${t.length.toLocaleString('pt-BR')} caracteres; o máximo é ${MAX_TEXTO.toLocaleString('pt-BR')}. Divida em partes ou anexe como arquivo.`); return; }
+  $('#texto').value = ''; ajustarTexto();
   if (est.citacao && t.trim()) { t = '> ' + est.citacao + '\n\n' + t; est.citacao = ''; const q = $('#citacao-resp'); if (q) q.remove(); }
   if (est.habilidade && t.trim()) {   // habilidade só nesta mensagem: a instrução vai junto, mas o chat mostra só o seu texto
     const h = est.habilidade; est.habilidade = null; desenharHabilidade();
@@ -1621,7 +1663,15 @@ $('#form-msg').addEventListener('submit', ev => {
   }
   enviar(t);
 });
-function ajustarTexto() { const t = $('#texto'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 140) + 'px'; prontoParaEnviar(); }
+const MAX_TEXTO = 12000;   // o cérebro aceita um pouco mais (citação e habilidade vão junto); passou disso, avisa em vez de cortar
+function ajustarTexto() {
+  const t = $('#texto'), n = t.value.length, cont = $('#contador');
+  t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 140) + 'px';
+  cont.hidden = n < MAX_TEXTO * 0.8;
+  cont.textContent = n.toLocaleString('pt-BR') + ' / ' + MAX_TEXTO.toLocaleString('pt-BR');
+  cont.classList.toggle('erro-txt', n > MAX_TEXTO);
+  prontoParaEnviar();
+}
 $('#texto').addEventListener('input', ajustarTexto);
 $('#texto').addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.isComposing && (prefs.enterEnvia ? !ev.shiftKey : (ev.ctrlKey || ev.metaKey))) { ev.preventDefault(); if ($('#texto').value.trim() || est.anexos.length) $('#form-msg').requestSubmit(); } });
 $('#texto').addEventListener('paste', ev => { const fs = [...(ev.clipboardData?.files || [])]; if (fs.length) { ev.preventDefault(); anexar(fs); } });
@@ -1635,7 +1685,7 @@ vg.addEventListener('drop', ev => { ev.preventDefault(); vg.classList.remove('ar
 $('#avatar').addEventListener('dblclick', () => avatar && avatar.carinho());
 $('#nova-conversa').addEventListener('click', async () => {
   const c = convAtual(); if (!c || est.ocupada[chave(c.s, c.g)]) return;
-  if (!confirm(`Começar uma conversa nova com a ${c.nome}? Ela esquece o contexto desta conversa (a memória de longo prazo continua).`)) return;
+  if (!await confirmar('Começar uma conversa nova?', `${c.nome} esquece o contexto desta conversa. A memória de longo prazo continua, e as mensagens antigas continuam aqui para você ler.`, 'Nova conversa')) return;
   try { if (c.v >= 2) await apiOk('/servidores/nova', { servidor: c.s, gota: c.g }); else { guardar('gota-hist-v1-' + chave(c.s, c.g), []); est.conv[chave(c.s, c.g)] = []; desenharMensagens(true); } }
   catch (e) { aviso(e.message); }
 });

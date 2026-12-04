@@ -745,3 +745,26 @@ div.linha-espelho:hover { background:rgba(255,255,255,.04); }
   #pilulas { flex-wrap:wrap; overflow:visible; }
   .vista { padding:8px 10px 10px; }
 }
+#contador { align-self:center; font-size:11.5px; color:var(--fraco); white-space:nowrap; font-variant-numeric:tabular-nums; }
+
+/* mensagens: títulos com tamanhos diferentes (# > ## > ###), riscado, código com rolagem visível,
+   opções lado a lado (nenhuma parece escolhida) e a conversa somindo suave embaixo das pílulas */
+.rico-titulo.n1 { font-size:1.3em; line-height:1.3; }
+.rico-titulo.n2 { font-size:1.14em; }
+.rico-titulo.n3 { font-size:1em; }
+.msg del { opacity:.7; }
+.msg .rico-bloco { max-width:100%; }
+.rico-bloco pre { scrollbar-width:thin; scrollbar-color:rgba(255,255,255,.34) rgba(255,255,255,.05); }
+.rico-bloco pre::-webkit-scrollbar { height:9px; }
+.rico-bloco pre::-webkit-scrollbar-thumb { background:rgba(255,255,255,.34); border-radius:8px; }
+.rico-bloco pre::-webkit-scrollbar-track { background:rgba(255,255,255,.05); }
+.opcoes { flex-direction:row; flex-wrap:wrap; max-width:82%; }
+.opcoes .opcao { align-self:auto; }
+#mensagens { padding-top:14px; -webkit-mask-image:linear-gradient(to bottom, transparent 0, #000 18px); mask-image:linear-gradient(to bottom, transparent 0, #000 18px); }
+#texto::placeholder { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.modal.modal-confirmar { width:min(440px, 100%); height:auto; }
+/* pergunta à parte: empurra o chat para o lado (em vez de cobrir as suas mensagens, que ficam à direita) */
+@media (min-width: 761px) {
+  #vista-gotas:has(> #parte:not([hidden])) { max-width:1300px; padding-right:calc(min(380px, 40%) + 20px); }
+  #vista-gotas #parte { width:min(380px, 40%); }
+}

@@ -2800,10 +2800,40 @@ def responder_com(g, texto, anexos):
             else responder_api(g, texto, anexos))
 
 
+def msg_sem_ia(g, remoto=False):
+    """O que a gota responde quando não tem conta de IA (o chat e a "pergunta à parte" usam o mesmo texto)."""
+    if g['provedor'] == 'auto':
+        msg = ('Para eu conseguir responder, conecte uma conta de IA: toque na engrenagem aqui em cima '
+               'e escolha Claude ou ChatGPT. Leva menos de um minuto!')
+    elif g['provedor'] in ('claude', 'codex'):
+        nome_p = 'do Claude' if g['provedor'] == 'claude' else 'do ChatGPT'
+        msg = (f'Esta gota usa a sua conta {nome_p}, que ainda não está conectada: toque na engrenagem '
+               'aqui em cima e depois em Conectar.')
+    else:
+        msg = (f'Esta gota usa o {CATALOGO[g["provedor"]]["nome"].split(" (")[0]}, que precisa de uma chave: '
+               'toque na engrenagem e cole a chave em Provedores.')
+    if PC:
+        msg = (msg.replace('toque na engrenagem aqui em cima e escolha', 'clique em Configurações (a engrenagem embaixo, à esquerda) › Contas de IA e escolha')
+               .replace('toque na engrenagem aqui em cima', 'clique em Configurações (a engrenagem embaixo, à esquerda)')
+               .replace('toque na engrenagem', 'clique em Configurações').replace('depois em Conectar', 'depois em Contas de IA › Conectar')
+               .replace('em Provedores', 'em Contas de IA'))
+    if SEM_TELA:   # VPS: não há janela aqui; a conta se conecta pela janela/app de outro aparelho
+        msg = (f'Para eu conseguir responder, conecte uma conta de IA neste servidor ({nome_local()}): abra a Gota no '
+               'computador › menu de servidores (no topo da lista) › Configurações do servidor › Contas de IA.')
+    elif remoto:
+        msg += f' (Isso é no aparelho {nome_local()}.)'
+    return msg
+
+
+MAX_MSG_CHAT = 16000   # caracteres de uma mensagem do chat (a janela avisa e não deixa passar de 12.000; o resto é folga para citação/habilidade)
+
+
 def conversar(d, origem='app'):
     """Uma mensagem para uma gota deste cérebro. d: {gota, texto, anexos, mostrar?, relogio?, bloqueado?}.
     origem: 'app' (o app/janela daqui) ou 'remoto:<aparelho>' (outro aparelho da conta, pela rede v2)."""
-    texto = (d.get('texto') or '').strip()[:4000]
+    texto = (d.get('texto') or '').strip()
+    cortada = len(texto) > MAX_MSG_CHAT
+    texto = texto[:MAX_MSG_CHAT]
     anexos = anexos_validos(d.get('anexos'))
     if not texto and not anexos:
         return {'erro': 'mensagem vazia', '_codigo': 400}
@@ -2819,8 +2849,11 @@ def conversar(d, origem='app'):
         texto, mostrar_c, guardados = cofre_no_chat(texto, d.get('mostrar'))
         if guardados:
             d = dict(d, mostrar=mostrar_c)
-    conversa_add(gid0, 'eu', str(d.get('mostrar') or texto)[:4000], origem=origem,
+    conversa_add(gid0, 'eu', str(d.get('mostrar') or texto)[:MAX_MSG_CHAT], origem=origem,
                  anexos=[os.path.basename(a)[16:] for a in anexos])
+    if cortada:   # nunca corta calado: avisa no chat (e a gota sabe que o fim ficou de fora)
+        conversa_add(gid0, 'sistema', f'A mensagem passou de {MAX_MSG_CHAT:,} caracteres; o final ficou de fora.'.replace(',', '.'), origem=origem)
+        texto += '\n\n[Nota da Gota: a mensagem era maior e foi cortada aqui; avise a pessoa se faltar alguma parte.]'
     if guardados:
         texto += ('\n\n[Nota da Gota: o que parecia senha/chave nesta mensagem foi guardado no cofre e trocado por '
                   + ', '.join('{{cofre:%s}}' % x['nome'] for x in guardados)
@@ -2833,24 +2866,7 @@ def conversar(d, origem='app'):
         if r_:   # "Editar": vira um pedido para a gota reescrever
             texto = r_
     if not gota_pronta(g):
-        if g['provedor'] == 'auto':
-            msg = ('Para eu conseguir responder, conecte uma conta de IA: toque na engrenagem ⚙️ aqui em cima '
-                   'e escolha Claude ou ChatGPT. Leva menos de um minuto!')
-        elif g['provedor'] in ('claude', 'codex'):
-            nome_p = 'do Claude' if g['provedor'] == 'claude' else 'do ChatGPT'
-            msg = (f'Esta gota usa a sua conta {nome_p}, que ainda não está conectada: toque na engrenagem ⚙️ '
-                   'aqui em cima e depois em Conectar.')
-        else:
-            msg = (f'Esta gota usa o {CATALOGO[g["provedor"]]["nome"].split(" (")[0]}, que precisa de uma chave: '
-                   'toque na engrenagem ⚙️ e cole a chave em Provedores.')
-        if PC:
-            msg = msg.replace('toque na engrenagem ⚙️ aqui em cima', 'clique em ⚙️ Configurações (embaixo, à esquerda)') \
-                     .replace('toque na engrenagem ⚙️', 'clique em ⚙️ Configurações').replace('depois em Conectar', 'depois em Contas de IA › Conectar').replace('em Provedores', 'em Contas de IA')
-        if SEM_TELA:   # VPS: não há janela aqui; a conta se conecta pela janela/app de outro aparelho
-            msg = (f'Para eu conseguir responder, conecte uma conta de IA neste servidor ({nome_local()}): abra a Gota no '
-                   'computador › menu de servidores (no topo da lista) › ⚙️ Configurações do servidor › Contas de IA.')
-        elif remoto:
-            msg += f' (Isso é no aparelho {nome_local()}.)'
+        msg = msg_sem_ia(g, remoto)
         msg += cartao_cofre(guardados)
         conversa_add(gid0, 'ela', msg, origem=origem, lida=lida)
         return {'resposta': msg}
@@ -3017,7 +3033,7 @@ def servir_v2(op, a, m):
             if isinstance(x, dict) and x.get('blob'):
                 dados = REDE.blob_baixar(x['blob'])
                 caminhos.append(salvar_arquivo(str(x.get('nome') or 'anexo'), base64.b64encode(dados).decode()))
-        d = {'gota': gid, 'texto': str(a.get('texto') or '')[:4000], 'anexos': caminhos, 'mostrar': a.get('mostrar'),
+        d = {'gota': gid, 'texto': str(a.get('texto') or '')[:MAX_MSG_CHAT + 1], 'anexos': caminhos, 'mostrar': a.get('mostrar'),
              'modelo_conversa': a.get('modelo'), 'esforco': a.get('esforco')}
         if not d['texto'] and not caminhos:
             raise RuntimeError('mensagem vazia')
@@ -3229,6 +3245,9 @@ def _extra_pergunta(a, m):
     _perguntas[pid] = {'id': pid, 'gota': gid, 'pergunta': texto, 'estado': 'trabalhando', 'resposta': '', 't': time.time()}
     for velho in sorted(_perguntas, key=lambda k: _perguntas[k]['t'])[:-30]:
         _perguntas.pop(velho, None)
+    if not gota_pronta(gota(gid)):   # sem conta de IA: o mesmo aviso do chat, como resposta normal (não como erro)
+        _perguntas[pid].update(estado='pronta', resposta=msg_sem_ia(gota(gid), bool((m or {}).get('de_aparelho'))))
+        return {'id': pid, 'estado': 'pronta'}
 
     def rodar():
         p = _perguntas.get(pid)
@@ -6801,7 +6820,7 @@ def servidor_chamar(d, op, args, timeout=40):
 
 def servidor_enviar(d):
     sid = str(d.get('servidor') or 'local')
-    args = {'gota': str(d.get('gota') or ''), 'texto': str(d.get('texto') or '')[:4000], 'mostrar': d.get('mostrar'),
+    args = {'gota': str(d.get('gota') or ''), 'texto': str(d.get('texto') or '')[:MAX_MSG_CHAT + 1], 'mostrar': d.get('mostrar'),
             'modelo': d.get('modelo'), 'esforco': d.get('esforco')}
     if sid == 'local':
         args['anexos'] = []

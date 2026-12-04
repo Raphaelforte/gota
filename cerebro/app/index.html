@@ -58,7 +58,7 @@
         <canvas id="avatar" class="avatar"></canvas>
         <div class="nomes"><div id="cab-nome"></div><div id="cab-estado"></div></div>
         <select id="sel-modelo" title="Modelo desta conversa"></select>
-        <select id="sel-esforco" title="Esforço desta conversa">
+        <select id="sel-esforco" title="Esforço desta conversa (fica salvo neste computador). Rápido: responde curto, sem pesquisar a fundo. Profundo: pensa com mais cuidado antes de responder.">
           <option value="">Normal</option><option value="rapido">Rápido</option><option value="profundo">Profundo</option>
         </select>
         <button id="nova-conversa" class="redondo" title="Nova conversa"></button>
@@ -71,7 +71,8 @@
       <div id="anexos"></div>
       <form id="form-msg">
         <button id="mais-comp" type="button" class="redondo r38" title="Mais: anexar, habilidade, pergunta à parte, nova conversa"></button>
-        <textarea id="texto" rows="1" placeholder="Pergunte qualquer coisa…" maxlength="4000"></textarea>
+        <textarea id="texto" rows="1" placeholder="Pergunte qualquer coisa…"></textarea>
+        <small id="contador" hidden></small>
         <input id="arquivo" type="file" multiple hidden>
         <button id="anexar" type="button" class="redondo r38" title="Anexar arquivo"></button>
         <button id="enviar" class="enviar" type="submit" title="Enviar"></button>
