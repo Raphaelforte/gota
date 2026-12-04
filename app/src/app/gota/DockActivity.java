@@ -50,7 +50,7 @@ public class DockActivity extends Activity {
     private void montar() {
         lista.removeAllViews();
         lista.addView(Ui.topo(this, "Dock", true));
-        TextView sub = Ui.texto(this, "As gotas na borda da tela, prontas para uma conversa rápida por cima de qualquer app.", 13, false, Ui.TEXTO_2);
+        TextView sub = Ui.texto(this, "As gotas na borda da tela, prontas para uma conversa rápida por cima de qualquer app. Enquanto o app da Gota está aberto, elas saem da frente e voltam quando você sai.", 13, false, Ui.TEXTO_2);
         sub.setPadding(0, 0, 0, dp(4));
         lista.addView(sub);
 

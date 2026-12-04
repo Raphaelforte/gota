@@ -50,6 +50,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle b) {
+        FloatService.acompanharApp(getApplication());   // o dock sai da frente enquanto o app está aberto
         super.onCreate(b);
         lista = new LinearLayout(this);
         lista.setOrientation(LinearLayout.VERTICAL);
@@ -587,7 +588,7 @@ public class MainActivity extends Activity {
         if (!g.visivel) l.setAlpha(0.6f);
 
         if (it.servidor == null) {
-            l.setOnClickListener(x -> editar(g));   // como antes: tocar abre a gota para editar
+            l.setOnClickListener(x -> abrirConversa(g.id));   // tocar abre a conversa; Editar fica no toque longo
             l.setOnLongClickListener(x -> { menuConversa(it); return true; });
         } else {
             l.setOnClickListener(x -> abrirConversa(it.servidor + "/" + g.id));

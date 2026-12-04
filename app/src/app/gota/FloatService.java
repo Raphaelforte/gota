@@ -186,6 +186,8 @@ public class FloatService extends Service {
             cuidarDoCerebro();
             new Thread(this::ouvirEventos, "eventos").start();
             prefs.registerOnSharedPreferenceChangeListener(ouvintePrefs);   // Configurações › Dock aplicadas na hora
+            acompanharApp(getApplication());
+            appNaFrente = telasAbertas > 0;
         }
         if (("ANEXO".equals(acao) || "ABRIR".equals(acao) || "REUNIAO".equals(acao) || "PULSO".equals(acao) || "CODIGO".equals(acao)) && intent != null) {
             if (wm == null) mostrarNaTela(intent.getIntExtra("tela", prefs.getInt("tela", 0)));
@@ -572,7 +574,51 @@ public class FloatService extends Service {
         cutucar();
     }
 
-    private boolean dockVisivel() { return prefs.getBoolean("dock_mostrar", true); }
+    private boolean dockVisivel() { return prefs.getBoolean("dock_mostrar", true) && !appNaFrente; }
+
+    // ---------- o app da Gota aberto: o dock sai da frente (senão cobre botões e textos do próprio app) ----------
+
+    /** Telas do app abertas agora (as transparentes, como Falar, Anexo e Teclado, não contam: elas convivem com o dock). */
+    private static int telasAbertas = 0;
+    private static boolean acompanhando = false;
+    private boolean appNaFrente = false;
+    private final Runnable conferirApp = this::conferirApp;
+
+    private static boolean contaComoApp(android.app.Activity a) {
+        return !(a instanceof FalarActivity || a instanceof AnexoActivity || a instanceof GravadorActivity
+                || a instanceof TrocarTeclado || a instanceof Captura);
+    }
+
+    /** Passa a contar as telas do app abertas (chamado pelo serviço e pela tela principal; só registra uma vez). */
+    static void acompanharApp(android.app.Application app) {
+        if (acompanhando || app == null) return;
+        acompanhando = true;
+        app.registerActivityLifecycleCallbacks(new android.app.Application.ActivityLifecycleCallbacks() {
+            @Override public void onActivityStarted(android.app.Activity a) { if (contaComoApp(a)) { telasAbertas++; avisar(); } }
+            @Override public void onActivityStopped(android.app.Activity a) { if (contaComoApp(a)) { telasAbertas = Math.max(0, telasAbertas - 1); avisar(); } }
+            @Override public void onActivityCreated(android.app.Activity a, Bundle b) {}
+            @Override public void onActivityResumed(android.app.Activity a) {}
+            @Override public void onActivityPaused(android.app.Activity a) {}
+            @Override public void onActivitySaveInstanceState(android.app.Activity a, Bundle b) {}
+            @Override public void onActivityDestroyed(android.app.Activity a) {}
+            private void avisar() {
+                FloatService s = instancia;
+                if (s == null) return;
+                s.h.removeCallbacks(s.conferirApp);
+                // ao entrar, esconde logo; ao sair, espera um pouco (trocar de uma tela do app para outra não pisca o dock)
+                s.h.postDelayed(s.conferirApp, telasAbertas > 0 ? 0 : 350);
+            }
+        });
+    }
+
+    private void conferirApp() {
+        boolean agora = telasAbertas > 0;
+        if (agora == appNaFrente || wm == null) { appNaFrente = agora; return; }
+        appNaFrente = agora;
+        if (agora) { h.removeCallbacks(ocultarR); dockOculto = false; }
+        visibilidadeDock();
+        if (!agora) cutucar();
+    }
 
     /** "Mostrar o dock" desligado: as gotas somem da borda (o serviço, os avisos e o chat aberto pelo app continuam). */
     private void visibilidadeDock() {
@@ -1465,7 +1511,8 @@ public class FloatService extends Service {
             final View raiz = raizPainel;
             painel.animate().alpha(0f).scaleX(0.9f).scaleY(0.9f).setDuration(170).setInterpolator(new DecelerateInterpolator())
                     .withEndAction(() -> { try { wm.removeView(raiz); } catch (Exception ignored) {} }).start();
-            if (encaixar) h.postDelayed(() -> { if (!painelAberto) mover(true, null); }, 120);
+            if (encaixar) h.postDelayed(() -> { if (!painelAberto) mover(true, () -> { if (!painelAberto && (!dockVisivel() || dockOculto)) gota.setVisibility(View.INVISIBLE); }); }, 120);
+            else if (!dockVisivel()) gota.setVisibility(View.INVISIBLE);
         }
 
         TextView bolha(String s, boolean meu) {
@@ -2095,7 +2142,14 @@ public class FloatService extends Service {
             gota.splat();
         }
 
-        void abrir() { if (!painelAberto) { h.removeCallbacks(toqueSimples); if (encaixada) mover(false, this::abrirPainel); else abrirPainel(); } }
+        void abrir() {
+            if (painelAberto) return;
+            h.removeCallbacks(toqueSimples);
+            if (gota.getVisibility() != View.VISIBLE) {   // dock escondido (ex.: app da Gota aberto): a gota do chat aparece junto
+                gota.animate().cancel(); gota.setAlpha(1f); gota.setTranslationX(0); gota.setVisibility(View.VISIBLE);
+            }
+            if (encaixada) mover(false, this::abrirPainel); else abrirPainel();
+        }
 
         // ----- etiqueta: o balãozinho ao lado da gota com o que ela está fazendo -----
 
