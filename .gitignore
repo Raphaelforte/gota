@@ -9,3 +9,4 @@ build/
 *.idsig
 app/assets/
 dist/
+__pycache__/

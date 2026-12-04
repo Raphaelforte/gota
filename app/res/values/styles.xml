@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Paleta grafite igual à janela do PC: fundo #171719, painel #212124, elevado #29292D; destaque violeta só nos detalhes. -->
+<resources>
+    <style name="Gota" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">#FF171719</item>
+        <item name="android:colorPrimaryDark">#FF171719</item>
+        <item name="android:colorAccent">#FFA78BFA</item>
+        <item name="android:colorControlActivated">#FFA78BFA</item>
+        <item name="android:colorControlNormal">#8CFFFFFF</item>
+        <item name="android:colorControlHighlight">#14FFFFFF</item>
+        <item name="android:colorBackground">#FF171719</item>
+        <item name="android:windowBackground">@color/gota_fundo</item>
+        <item name="android:statusBarColor">#FF171719</item>
+        <item name="android:navigationBarColor">#FF171719</item>
+        <item name="android:textColorPrimary">#EBFFFFFF</item>
+        <item name="android:textColorSecondary">#8CFFFFFF</item>
+        <item name="android:textColorHighlight">#55A78BFA</item>
+        <item name="android:alertDialogTheme">@style/Gota.Dialogo</item>
+        <item name="android:popupMenuStyle">@style/Gota.Popup</item>
+    </style>
+
+    <style name="Gota.Translucida" parent="@android:style/Theme.Translucent.NoTitleBar">
+        <item name="android:colorAccent">#FFA78BFA</item>
+        <item name="android:colorControlActivated">#FFA78BFA</item>
+        <item name="android:alertDialogTheme">@style/Gota.Dialogo</item>
+    </style>
+
+    <!-- Diálogos: painel grafite, botões de texto claros (nada de azul padrão) -->
+    <style name="Gota.Dialogo" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorBackground">#FF212124</item>
+        <item name="android:colorPrimary">#FF212124</item>
+        <item name="android:colorAccent">#FFECECEC</item>
+        <item name="android:colorControlActivated">#FFA78BFA</item>
+        <item name="android:colorControlNormal">#8CFFFFFF</item>
+        <item name="android:textColorPrimary">#EBFFFFFF</item>
+        <item name="android:textColorSecondary">#8CFFFFFF</item>
+        <item name="android:windowBackground">@drawable/dialogo_fundo</item>
+    </style>
+
+    <style name="Gota.Popup" parent="@android:style/Widget.Material.PopupMenu">
+        <item name="android:popupBackground">@drawable/dialogo_fundo</item>
+    </style>
+
+    <color name="gota_fundo">#FF171719</color>
+</resources>

@@ -134,8 +134,8 @@ final class Aparelho {
             else { sb.append(" ").append(hora.format(b)); if (!k.isNull(2)) sb.append("–").append(hora.format(new Date(k.getLong(2)))); }
             if (k.getString(4) != null && !k.getString(4).isEmpty()) sb.append(" · ").append(k.getString(4));
             sb.append(" · agenda ").append(k.getString(6)).append(" [id ").append(id).append("]");
-            if (k.getString(5) != null && !k.getString(5).isEmpty()) sb.append("\n⚠️ Compromisso que se repete: a mudança vale para TODAS as vezes.");
-            if (k.getInt(7) < CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR) sb.append("\n⚠️ Agenda só de leitura: não dá para mudar.");
+            if (k.getString(5) != null && !k.getString(5).isEmpty()) sb.append("\nCompromisso que se repete: a mudança vale para TODAS as vezes.");
+            if (k.getInt(7) < CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR) sb.append("\nAgenda só de leitura: não dá para mudar.");
             if (k.getString(8) != null && !k.getString(8).trim().isEmpty()) sb.append("\nDescrição: ").append(k.getString(8).trim().length() > 300 ? k.getString(8).trim().substring(0, 300) + "…" : k.getString(8).trim());
             return sb.toString();
         }

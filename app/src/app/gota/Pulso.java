@@ -41,7 +41,7 @@ final class Pulso {
         Intent i = new Intent(c, Receptor.class).setAction("RESPONDER").putExtra("gota", gid);
         PendingIntent pi = PendingIntent.getBroadcast(c, ("r" + gid).hashCode(), i, PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         RemoteInput ri = new RemoteInput.Builder(CHAVE).setLabel("Falar com a Gota").build();
-        return new Notification.Action.Builder(null, "💬 Responder", pi).addRemoteInput(ri)
+        return new Notification.Action.Builder(null, "Responder", pi).addRemoteInput(ri)
                 .setAllowGeneratedReplies(true).setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY).build();
     }
 
@@ -53,7 +53,7 @@ final class Pulso {
         while (historico.size() > 8) historico.remove(0);
         Person voce = new Person.Builder().setName("Você").setKey("eu").build();
         Person gota = new Person.Builder().setName(g.nome).setKey("gota-" + g.id).setBot(true).build();
-        Notification.MessagingStyle st = new Notification.MessagingStyle(voce).setConversationTitle("💧 " + g.nome);
+        Notification.MessagingStyle st = new Notification.MessagingStyle(voce).setConversationTitle(g.nome);
         long t = System.currentTimeMillis() - historico.size() * 1000L;
         for (String[] m : historico) st.addMessage(m[1], t += 1000, m[0].equals("eu") ? null : gota);
         if (ela == null) st.addMessage("pensando…", t + 1000, gota);
@@ -77,7 +77,7 @@ final class Pulso {
         canais(c);
         Notification n = new Notification.Builder(c, "convite")
                 .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                .setContentTitle("💧 Falar com a Gota")
+                .setContentTitle("Falar com a Gota")
                 .setContentText("No relógio: toque em Responder e fale.")
                 .setOnlyAlertOnce(true)
                 .addAction(acaoResponder(c, "gota"))
@@ -95,10 +95,10 @@ final class Pulso {
         nm.cancel(290);
         nm.cancel(MAOS_PEDIDO);
         PendingIntent desligar = PendingIntent.getBroadcast(c, 291, new Intent(c, Receptor.class).setAction("MAOS_OFF"), PendingIntent.FLAG_IMMUTABLE);
-        String t = "⚠️ Desligue antes de abrir apps de banco. Elas se desligam sozinhas depois de 5 minutos sem uso.";
+        String t = "Desligue antes de abrir apps de banco. Elas se desligam sozinhas depois de 5 minutos sem uso.";
         Notification n = new Notification.Builder(c, "convite")
                 .setSmallIcon(android.R.drawable.ic_menu_manage)
-                .setContentTitle("🖐️ Mãos da Gota ligadas")
+                .setContentTitle("Mãos da Gota ligadas")
                 .setContentText(t)
                 .setStyle(new Notification.BigTextStyle().bigText(t))
                 .setOngoing(true)
@@ -115,7 +115,7 @@ final class Pulso {
         String t = "Para fazer isso eu preciso das Mãos. Toque aqui e ligue \"Mãos da Gota\". Lembre de desligar antes de abrir o banco.";
         Notification n = new Notification.Builder(c, CANAL_AVISOS)
                 .setSmallIcon(android.R.drawable.ic_menu_manage)
-                .setContentTitle("🖐️ Ligar as Mãos para esta tarefa")
+                .setContentTitle("Ligar as Mãos para esta tarefa")
                 .setContentText(t)
                 .setStyle(new Notification.BigTextStyle().bigText(t))
                 .setContentIntent(PendingIntent.getActivity(c, 292, MaosPonte.telaLigar(), PendingIntent.FLAG_IMMUTABLE))
@@ -143,7 +143,7 @@ final class Pulso {
         if ("tempo".equals(motivo)) i = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         Notification n = new Notification.Builder(c, "banco".equals(motivo) ? CANAL_AVISOS : "convite")
                 .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
-                .setContentTitle("🖐️ Mãos da Gota desligadas")
+                .setContentTitle("Mãos da Gota desligadas")
                 .setContentText(texto)
                 .setStyle(new Notification.BigTextStyle().bigText(texto))
                 .setContentIntent(PendingIntent.getActivity(c, 290, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))

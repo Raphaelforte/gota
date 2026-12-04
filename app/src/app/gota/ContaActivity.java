@@ -27,8 +27,8 @@ import org.json.JSONObject;
  * A senha da conta vai para o servidor; a frase de segurança fica só no aparelho e tranca o pacote (ver Sincronia).
  */
 public class ContaActivity extends Activity {
-    private static final int FUNDO = 0xFF0F111B, CARTAO = 0xFF1A1E2C, TEXTO_2 = 0xFF9AA3B8, VERDE = 0xFF86EFAC, VERMELHO = 0xFFFCA5A5,
-            AMARELO = 0xFFFDE68A, ROXO = 0xFF818CF8;
+    private static final int FUNDO = 0xFF171719, CARTAO = 0xFF212124, TEXTO_2 = 0xFF8E8E95, VERDE = 0xFF86EFAC, VERMELHO = 0xFFFCA5A5,
+            AMARELO = 0xFFFDE68A, ROXO = 0xFFA78BFA;
     private static final String SINCRONIZA = "Sincroniza: gotas, atalhos, preferências, conversas e memória.";
     private static final String NAO_SINCRONIZA = "Não sincroniza: logins do Claude/ChatGPT, integrações e e-mail: entre de novo em cada aparelho.";
     private static final String DUAS_SENHAS = "São duas senhas: a senha da conta serve para entrar; a frase de segurança tranca os seus dados "
@@ -44,7 +44,7 @@ public class ContaActivity extends Activity {
     private final ExecutorService rede = Executors.newSingleThreadExecutor();
 
     private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
-    private AlertDialog.Builder dialogo() { return new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert); }
+    private AlertDialog.Builder dialogo() { return new AlertDialog.Builder(this, Ui.DIALOGO); }
     private SharedPreferences pc() { return Sincronia.prefs(this); }
 
     @Override
@@ -94,16 +94,16 @@ public class ContaActivity extends Activity {
 
     private TextView titulo(String s) {
         TextView t = texto(s, 13, true, TEXTO_2);
-        t.setAllCaps(true);
-        t.setLetterSpacing(0.08f);
         t.setPadding(dp(4), dp(22), 0, dp(6));
         return t;
     }
 
+    /** Padrão do PC: raio de 8 a 10dp e contorno fino nos painéis. */
     private GradientDrawable fundo(int cor, float raio) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(cor);
-        g.setCornerRadius(dp(raio));
+        g.setCornerRadius(dp(Math.min(raio, 10)));
+        if (cor == CARTAO || cor == 0xFF29292D) g.setStroke(Math.max(1, dp(1)), Ui.BORDA);
         return g;
     }
 
@@ -112,16 +112,14 @@ public class ContaActivity extends Activity {
         bt.setText(s);
         bt.setAllCaps(false);
         bt.setTextSize(15);
-        bt.setTextColor(Color.WHITE);
-        GradientDrawable g;
-        if (principal) {
-            g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF6366F1, 0xFF3B82F6});
-            g.setCornerRadius(dp(24));
-        } else g = fundo(0xFF242A3D, 24);
+        bt.setTextColor(principal ? Ui.ESCURO : Ui.TEXTO);   // padrão do PC: principal claro, secundário com contorno
+        bt.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        GradientDrawable g = Ui.fundo(bt.getContext(), principal ? Ui.CLARO : 0x00000000, 8);
+        if (!principal) g.setStroke(Math.max(1, dp(1)), 0x29FFFFFF);
         bt.setBackground(g);
         bt.setStateListAnimator(null);
         bt.setOnClickListener(v -> acao.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(50));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(44));
         lp.topMargin = dp(10);
         bt.setLayoutParams(lp);
         return bt;
@@ -129,7 +127,7 @@ public class ContaActivity extends Activity {
 
     private TextView acao(String s, int cor, Runnable r) {
         TextView t = texto(s, 13, true, cor);
-        t.setBackground(fundo(0xFF242A3D, 14));
+        t.setBackground(fundo(0xFF29292D, 14));
         t.setPadding(dp(12), dp(6), dp(12), dp(6));
         t.setOnClickListener(v -> r.run());
         return t;
@@ -154,7 +152,7 @@ public class ContaActivity extends Activity {
         e.setSingleLine(true);
         e.setInputType(senha ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD
                 : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-        e.setBackground(fundo(0xFF242A3D, 14));
+        e.setBackground(fundo(0xFF29292D, 14));
         e.setPadding(dp(14), dp(10), dp(14), dp(10));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(8);
@@ -196,7 +194,7 @@ public class ContaActivity extends Activity {
             try { t.rodar(); }
             catch (Sincronia.SessaoExpirou e) {
                 runOnUiThread(() -> { eu = null; montar(); mostrarAviso(e.getMessage(), true); });
-            } catch (Exception e) { mostrarAviso("⚠️ " + msg(e), true); }
+            } catch (Exception e) { mostrarAviso(msg(e), true); }
             finally { ocupado = false; }
         });
     }
@@ -210,7 +208,7 @@ public class ContaActivity extends Activity {
         LinearLayout t = new LinearLayout(this);
         t.setOrientation(LinearLayout.VERTICAL);
         t.setPadding(dp(12), 0, 0, 0);
-        t.addView(texto("☁️ Conta Gota", 24, true, Color.WHITE));
+        t.addView(texto("Conta Gota", 24, true, Color.WHITE));
         t.addView(texto("Suas gotas e conversas iguais em todos os seus aparelhos.", 14, false, TEXTO_2));
         topo.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         lista.addView(topo);
@@ -252,7 +250,7 @@ public class ContaActivity extends Activity {
             boolean criar = i == 1;
             TextView t = texto(rot[i], 14, ativo, ativo ? Color.WHITE : TEXTO_2);
             t.setGravity(Gravity.CENTER);
-            t.setBackground(fundo(ativo ? 0xFF4F46E5 : CARTAO, 20));
+            t.setBackground(ativo ? Ui.fundo(this, Ui.ELEVADO, 8) : Ui.contorno(this, 0x00000000, 8));
             t.setPadding(dp(11), dp(10), dp(11), dp(10));
             t.setOnClickListener(v -> { if (criando != criar) { criando = criar; mostrarAviso("", false); montar(); } });
             LinearLayout.LayoutParams lt = new LinearLayout.LayoutParams(0, -2, 1);
@@ -277,7 +275,7 @@ public class ContaActivity extends Activity {
                 : "A mesma frase que você criou no primeiro aparelho. É ela que abre o que está na nuvem.", 13, false, TEXTO_2));
         corpo.addView(frase);
         if (criando) corpo.addView(frase2);
-        corpo.addView(texto("⚠️ Se você esquecer a frase de segurança, os dados da nuvem não podem ser recuperados — nem pela Gota.", 13, true, AMARELO));
+        corpo.addView(texto("Se você esquecer a frase de segurança, os dados da nuvem não podem ser recuperados — nem pela Gota.", 13, true, AMARELO));
         if (!criando) corpo.addView(texto(ONDE_VER_FRASE, 13, false, TEXTO_2));
 
         Button ir = botao(criando ? "Criar conta" : "Entrar", true, () -> {});
@@ -294,14 +292,14 @@ public class ContaActivity extends Activity {
                 try { ok = Sincronia.guardarFrase(this, fr); }
                 catch (Exception e) { runOnUiThread(this::montar); throw e; }   // entrou, mas falta a frase: mostra o pedido dela
                 runOnUiThread(this::montar);
-                if (!ok) { mostrarAviso("⚠️ Entrou na conta, mas essa frase de segurança não abre o que está na nuvem. Digite a frase de novo.", true); return; }
+                if (!ok) { mostrarAviso("Entrou na conta, mas essa frase de segurança não abre o que está na nuvem. Digite a frase de novo.", true); return; }
                 mostrarAviso(criar ? "✓ Conta criada. Sincronizando…" : "✓ Você entrou. Sincronizando…", false);
                 sincronizarAqui(Sincronia.AUTO, null);
             });
         });
         corpo.addView(ir);
         if (!criando) {
-            TextView esqueci = texto("Esqueci a senha da conta", 14, true, 0xFF93C5FD);
+            TextView esqueci = texto("Esqueci a senha da conta", 14, true, Ui.ROXO);
             esqueci.setPadding(0, dp(12), 0, dp(4));
             esqueci.setOnClickListener(v -> esqueciSenha(email.getText().toString().trim()));
             corpo.addView(esqueci);
@@ -318,13 +316,13 @@ public class ContaActivity extends Activity {
         k.addView(texto("Para abrir o que está na nuvem, digite a frase de segurança que você criou no primeiro aparelho. " + DUAS_SENHAS, 13, false, TEXTO_2));
         EditText frase = campo("frase de segurança", true);
         k.addView(frase);
-        k.addView(texto("⚠️ Se você esquecer a frase de segurança, os dados da nuvem não podem ser recuperados.", 13, true, AMARELO));
+        k.addView(texto("Se você esquecer a frase de segurança, os dados da nuvem não podem ser recuperados.", 13, true, AMARELO));
         k.addView(texto(ONDE_VER_FRASE, 13, false, TEXTO_2));
         k.addView(botao("Confirmar a frase", true, () -> {
             String fr = frase.getText().toString();
             if (fr.length() < 8) { mostrarAviso("A frase de segurança tem pelo menos 8 caracteres.", true); return; }
             emSegundoPlano("Conferindo…", () -> {
-                if (!Sincronia.guardarFrase(this, fr)) { mostrarAviso("⚠️ Essa frase não abre o que está na nuvem. Confira e tente de novo.", true); return; }
+                if (!Sincronia.guardarFrase(this, fr)) { mostrarAviso("Essa frase não abre o que está na nuvem. Confira e tente de novo.", true); return; }
                 runOnUiThread(this::montar);
                 mostrarAviso("✓ Frase confirmada. Sincronizando…", false);
                 sincronizarAqui(Sincronia.AUTO, null);
@@ -353,7 +351,7 @@ public class ContaActivity extends Activity {
         long ult = p.getLong("ultima_sinc", 0);
         if (ult > 0) k.addView(texto("Última sincronização deste aparelho: " + quando(ult / 1000.0), 13, false, TEXTO_2));
         String erro = p.getString("ultimo_erro", "");
-        if (!erro.isEmpty()) k.addView(texto("⚠️ " + erro, 13, false, VERMELHO));
+        if (!erro.isEmpty()) k.addView(texto(erro, 13, false, VERMELHO));
         k.addView(botao("Sincronizar agora", true, () -> sincronizar(Sincronia.AUTO, null)));
         Switch auto = new Switch(this);
         auto.setText("Sincronizar sozinha (ao abrir o app e a cada 30 min)");
@@ -367,7 +365,7 @@ public class ContaActivity extends Activity {
 
         if (p.getBoolean("conflito", false)) {
             LinearLayout c = cartao();
-            c.addView(texto("⚠️ Mudou aqui e em outro aparelho", 15, true, AMARELO));
+            c.addView(texto("Mudou aqui e em outro aparelho", 15, true, AMARELO));
             c.addView(texto("A sincronização automática parou para você escolher qual versão fica.", 13, false, TEXTO_2));
             c.addView(botao("Usar o que está na nuvem", false, () -> sincronizar(Sincronia.NUVEM, null)));
             c.addView(botao("Usar o deste aparelho", false, () -> sincronizar(Sincronia.APARELHO, null)));
@@ -390,7 +388,7 @@ public class ContaActivity extends Activity {
             linha.setPadding(dp(14), dp(10), dp(14), dp(10));
             LinearLayout info = new LinearLayout(this);
             info.setOrientation(LinearLayout.VERTICAL);
-            info.addView(texto("📱 " + nome + (este ? " (este aparelho)" : ""), 15, true, Color.WHITE));
+            info.addView(texto(nome + (este ? " (este aparelho)" : ""), 15, true, Color.WHITE));
             info.addView(texto("Visto em " + quando(a.optDouble("visto")), 12, false, TEXTO_2));
             linha.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
             if (!este) linha.addView(acao("Remover", VERMELHO, () -> dialogo().setTitle("Remover " + nome + "?")
@@ -405,14 +403,14 @@ public class ContaActivity extends Activity {
             corpo.addView(linha, lp);
         }
 
-        corpo.addView(titulo("💧 Gotas dos seus aparelhos"));
+        corpo.addView(titulo("Gotas dos seus aparelhos"));
         secaoRede = new LinearLayout(this);
         secaoRede.setOrientation(LinearLayout.VERTICAL);
         corpo.addView(secaoRede);
         desenharRede();
 
         corpo.addView(titulo("Conta"));
-        corpo.addView(botao("🔑 Ver minha frase de segurança", false, this::verFrase));
+        corpo.addView(botao("Ver minha frase de segurança", false, this::verFrase));
         if (eu != null && !eu.optBoolean("recuperacao", true))
             corpo.addView(texto("O \"Esqueci a senha\" desta conta é ligado na próxima sincronização.", 12, false, TEXTO_2));
         corpo.addView(botao("Trocar senha da conta", false, this::trocarSenha));
@@ -462,29 +460,29 @@ public class ContaActivity extends Activity {
         if (redeInfo == null) { secaoRede.addView(texto("Carregando…", 14, false, TEXTO_2)); return; }
         JSONArray aps = redeInfo.optJSONArray("aparelhos");
         String erro = redeInfo.optString("erro");
-        if (!erro.isEmpty()) secaoRede.addView(texto("⚠️ " + erro, 13, false, AMARELO));
+        if (!erro.isEmpty()) secaoRede.addView(texto(erro, 13, false, AMARELO));
         for (int i = 0; aps != null && i < aps.length(); i++) {
             JSONObject a = aps.optJSONObject(i);
             String nome = a.optString("nome");
             boolean este = a.optBoolean("este");
             LinearLayout k = cartao();
-            k.addView(texto("📱 " + nome + (este ? " (este aparelho)" : ""), 15, true, Color.WHITE));
+            k.addView(texto(nome + (este ? " (este aparelho)" : ""), 15, true, Color.WHITE));
             String app = a.optString("app");
-            String linha = (a.optBoolean("online") ? "🟢 online" : "⚪ " + haQuanto(a.optDouble("visto")))
+            String linha = (a.optBoolean("online") ? "online" : haQuanto(a.optDouble("visto")))
                     + (app.equals("pessoal") ? " · Gota pessoal" : app.equals("produto") ? " · app Gota" : "");
             k.addView(texto(linha, 12, false, a.optBoolean("online") ? VERDE : TEXTO_2));
             JSONArray gs = a.optJSONArray("gotas");
             if (gs == null || gs.length() == 0) {
-                k.addView(texto(a.optBoolean("trancado") ? "🔒 As gotas deste aparelho estão trancadas com outra frase de segurança."
+                k.addView(texto(a.optBoolean("trancado") ? "As gotas deste aparelho estão trancadas com outra frase de segurança."
                         : "Nenhuma gota na rede (o app pode estar desatualizado ou desligado).", 13, false, TEXTO_2));
             } else for (int j = 0; j < gs.length(); j++) {
                 JSONObject g = gs.optJSONObject(j);
                 String gnome = g.optString("nome"), desc = g.optString("descricao");
-                TextView t = texto("💧 " + gnome + (desc.isEmpty() ? "" : "  ·  " + (desc.length() > 60 ? desc.substring(0, 60) + "…" : desc)),
+                TextView t = texto(gnome + (desc.isEmpty() ? "" : "  ·  " + (desc.length() > 60 ? desc.substring(0, 60) + "…" : desc)),
                         14, false, este ? TEXTO_2 : Color.WHITE);
                 t.setPadding(dp(10), dp(8), dp(10), dp(8));
                 if (!este) {
-                    t.setBackground(fundo(0xFF242A3D, 12));
+                    t.setBackground(fundo(0xFF29292D, 12));
                     t.setOnClickListener(v -> pedirParaGota(a.optString("id"), nome, g.optString("id"), gnome, a.optBoolean("online")));
                 }
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
@@ -518,7 +516,7 @@ public class ContaActivity extends Activity {
                             JSONObject r = Cerebro.chamar(this, "/rede/pedir", new JSONObject().put("aparelho", aparelhoId)
                                     .put("gota", gotaId).put("texto", txt).put("esperar", true), 260_000, null);
                             if (!r.optString("erro").isEmpty()) { titulo = "Não deu certo"; corpo = r.optString("erro"); }
-                            else if (r.has("resposta")) { titulo = (r.optBoolean("erro_remoto") ? "⚠️ " : "💧 ") + gotaNome + " respondeu"; corpo = r.optString("resposta"); }
+                            else if (r.has("resposta")) { titulo = gotaNome + (r.optBoolean("erro_remoto") ? " não conseguiu responder" : " respondeu"); corpo = r.optString("resposta"); }
                             else {
                                 titulo = "Ainda sem resposta";
                                 corpo = (online ? "O aparelho não respondeu a tempo." : "O aparelho está offline.")
@@ -544,7 +542,7 @@ public class ContaActivity extends Activity {
 
     private void carregar() {
         rede.submit(() -> {
-            try { carregarSemAviso(); } catch (Exception e) { mostrarAviso("⚠️ " + msg(e), true); }
+            try { carregarSemAviso(); } catch (Exception e) { mostrarAviso(msg(e), true); }
         });
     }
 
@@ -649,7 +647,7 @@ public class ContaActivity extends Activity {
                         Sincronia.recuperar(this, em, fr, n);
                         boolean ok = Sincronia.guardarFrase(this, fr);
                         runOnUiThread(this::montar);
-                        if (!ok) { mostrarAviso("⚠️ Senha trocada, mas a frase não abriu o que está na nuvem. Digite a frase de novo.", true); return; }
+                        if (!ok) { mostrarAviso("Senha trocada, mas a frase não abriu o que está na nuvem. Digite a frase de novo.", true); return; }
                         mostrarAviso("✓ Senha nova criada e você entrou. Sincronizando…", false);
                         sincronizarAqui(Sincronia.AUTO, null);
                     });

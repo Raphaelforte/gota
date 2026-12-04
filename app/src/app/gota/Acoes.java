@@ -52,20 +52,20 @@ final class Acoes {
 
     static String rotulo(JSONObject a) {
         switch (a.optString("acao")) {
-            case "whatsapp": return "💬 Enviar no WhatsApp";
-            case "sms": return "💬 Enviar SMS";
-            case "email": return "✉️ Abrir no app de e-mail";
-            case "ligar": return "📞 Ligar";
-            case "agenda": return "📅 Pôr na agenda";
-            case "alarme": return "⏰ Criar alarme";
-            case "timer": return "⏱️ Iniciar timer";
-            case "mapa": return a.optBoolean("navegar") ? "🧭 Ir até lá" : "🗺️ Ver no mapa";
-            case "link": return "🔗 Abrir";
-            case "compartilhar": return "📤 Compartilhar";
-            case "copiar": return "📋 Copiar";
-            case "app": return a.optString("pacote").isEmpty() ? null : "📱 Abrir " + (a.optString("nome").isEmpty() ? "app" : a.optString("nome"));
-            case "lembrete": return a.optString("tarefa").isEmpty() ? "⏰ Criar lembrete" : "🔁 Criar rotina";
-            case "arquivo": return a.optString("caminho").isEmpty() ? null : "📄 Abrir " + curto(new java.io.File(a.optString("caminho")).getName(), 32);
+            case "whatsapp": return "Enviar no WhatsApp";
+            case "sms": return "Enviar SMS";
+            case "email": return "Abrir no app de e-mail";
+            case "ligar": return "Ligar";
+            case "agenda": return "Pôr na agenda";
+            case "alarme": return "Criar alarme";
+            case "timer": return "Iniciar timer";
+            case "mapa": return a.optBoolean("navegar") ? "Ir até lá" : "Ver no mapa";
+            case "link": return "Abrir";
+            case "compartilhar": return "Compartilhar";
+            case "copiar": return "Copiar";
+            case "app": return a.optString("pacote").isEmpty() ? null : "Abrir " + (a.optString("nome").isEmpty() ? "app" : a.optString("nome"));
+            case "lembrete": return a.optString("tarefa").isEmpty() ? "Criar lembrete" : "Criar rotina";
+            case "arquivo": return a.optString("caminho").isEmpty() ? null : "Abrir " + curto(new java.io.File(a.optString("caminho")).getName(), 32);
             default: return null;
         }
     }

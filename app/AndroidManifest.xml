@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="app.gota"
-    android:versionCode="46"
-    android:versionName="0.5.0">
+    android:versionCode="47"
+    android:versionName="0.6.0">
 
     <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
 
@@ -62,7 +62,7 @@
         android:usesCleartextTraffic="true"
         android:extractNativeLibs="true"
         android:debuggable="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Gota">
 
         <activity
             android:name=".InstalarActivity"
@@ -98,6 +98,11 @@
         </service>
 
         <activity
+            android:name=".FluxosActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name=".IntegracoesActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
@@ -112,11 +117,61 @@
             android:exported="false"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:windowSoftInputMode="adjustResize" />
+        <!-- Servidores: abre pelo QR do servidor novo (a câmera do celular lê gota://parear?c=…) -->
+        <activity
+            android:name=".ServidoresActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="gota" android:host="parear" />
+            </intent-filter>
+            <!-- o mesmo link pelo site (só abre direto no app quando o site publicar o assetlinks.json; senão vai ao navegador) -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="getgota.com.br" android:path="/parear" />
+            </intent-filter>
+        </activity>
+        <!-- Mais: tópicos, fluxos, uso, biblioteca e CRM (de qualquer servidor da conta) -->
+        <activity
+            android:name=".MaisActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:windowSoftInputMode="adjustResize" />
+        <!-- Configurações do dock (lado, altura, tamanho, ocultar, quais gotas) -->
+        <activity
+            android:name=".DockActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true" />
+        <!-- "Este celular é servidor": mantém a Gota acordada para atender os outros aparelhos -->
+        <service
+            android:name=".ServidorService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Servidor pessoal: mantém o assistente do aparelho atendendo os outros aparelhos do usuário" />
+        </service>
+        <receiver
+            android:name=".ServidorService$Inicio"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <activity
             android:name=".AnexoActivity"
             android:exported="true"
             android:label="Gota"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:theme="@style/Gota.Translucida"
             android:taskAffinity=""
             android:excludeFromRecents="true"
             android:launchMode="standard">
@@ -135,7 +190,7 @@
         <activity
             android:name=".GravadorActivity"
             android:exported="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:theme="@style/Gota.Translucida"
             android:taskAffinity=""
             android:excludeFromRecents="true"
             android:noHistory="true" />
@@ -146,7 +201,7 @@
             android:excludeFromRecents="true"
             android:noHistory="false"
             android:taskAffinity=""
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:theme="@style/Gota.Translucida" />
         <service
             android:name=".Teclado"
             android:label="Teclado da Gota"
@@ -180,7 +235,7 @@
             android:excludeFromRecents="true"
             android:taskAffinity=""
             android:noHistory="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+            android:theme="@style/Gota.Translucida" />
 
         <receiver android:name=".Complemento" android:exported="false" />
 

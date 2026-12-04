@@ -19,7 +19,7 @@ import android.widget.TextView;
 
 /** A única tela da instalação: a gotinha "pensando", uma frase simples e a porcentagem. Nada técnico. */
 public class InstalarActivity extends Activity {
-    private static final int FUNDO = 0xFF0F111B, TEXTO_2 = 0xFF9AA3B8;
+    private static final int FUNDO = 0xFF171719, TEXTO_2 = 0xFF8E8E95;
     private final Handler h = new Handler(Looper.getMainLooper());
     private GotaView gota;
     private TextView titulo, frase, pct, detalhe;
@@ -53,8 +53,8 @@ public class InstalarActivity extends Activity {
 
         barra = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         barra.setMax(1000);
-        GradientDrawable trilho = new GradientDrawable(); trilho.setColor(0xFF1F2433); trilho.setCornerRadius(dp(6));
-        GradientDrawable cheio = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFF6366F1, 0xFF38BDF8});
+        GradientDrawable trilho = new GradientDrawable(); trilho.setColor(Ui.ELEVADO); trilho.setCornerRadius(dp(6));
+        GradientDrawable cheio = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{0xFFA78BFA, Ui.CLARO});
         cheio.setCornerRadius(dp(6));
         LayerDrawable ld = new LayerDrawable(new android.graphics.drawable.Drawable[]{trilho, new ClipDrawable(cheio, Gravity.START, ClipDrawable.HORIZONTAL)});
         ld.setId(0, android.R.id.background); ld.setId(1, android.R.id.progress);
@@ -76,12 +76,11 @@ public class InstalarActivity extends Activity {
         botao = new Button(this);
         botao.setAllCaps(false);
         botao.setTextSize(16);
-        botao.setTextColor(Color.WHITE);
-        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF6366F1, 0xFF3B82F6});
-        g.setCornerRadius(dp(26));
+        botao.setTextColor(Ui.ESCURO);   // principal claro, como na janela do PC
+        GradientDrawable g = Ui.fundo(this, Ui.CLARO, 8);
         botao.setBackground(g);
         botao.setVisibility(View.GONE);
-        LinearLayout.LayoutParams lbt = new LinearLayout.LayoutParams(dp(240), dp(52));
+        LinearLayout.LayoutParams lbt = new LinearLayout.LayoutParams(dp(240), dp(46));
         lbt.topMargin = dp(26);
         col.addView(botao, lbt);
         col.setOnApplyWindowInsetsListener((v, ins) -> {
@@ -121,7 +120,7 @@ public class InstalarActivity extends Activity {
             detalhe.setText(pronto ? "" : Instalador.detalhe);
             if (pronto && !comemorou) {
                 comemorou = true;
-                titulo.setText("Sua Gota está pronta! 🎉");
+                titulo.setText("Sua Gota está pronta!");
                 dica.setVisibility(View.GONE);
                 gota.setEstado(GotaView.FELIZ);
                 botao.setText("Começar");

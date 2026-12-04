@@ -30,11 +30,11 @@ import org.json.JSONObject;
 
 /**
  * Teclado da Gota: ditado direto no campo, "pedir à Gota" (ela escreve o texto), melhorar o que já está escrito
- * e colar a última resposta do chat. Para letras, um toque em 🌐 volta ao teclado de sempre.
+ * e colar a última resposta do chat. Para letras, um toque em ABC volta ao teclado de sempre.
  * Campos de senha nunca são lidos nem enviados para a IA.
  */
 public class Teclado extends InputMethodService {
-    private static final int FUNDO = 0xFF0F111B, TECLA = 0xFF1F2433, TEXTO_2 = 0xFF9AA3B8;
+    private static final int FUNDO = 0xFF171719, TECLA = 0xFF29292D, TEXTO_2 = 0xFF8E8E95;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final ExecutorService rede = Executors.newSingleThreadExecutor();
     private GotaView gota;
@@ -75,16 +75,16 @@ public class Teclado extends InputMethodService {
         col.addView(topo, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout l1 = linha();
-        l1.addView(grande("🎤", "Ditar", v -> ouvir(false)), peso());
-        l1.addView(grande("💬", "Pedir à Gota", v -> ouvir(true)), peso());
+        l1.addView(grande("Ditar", v -> ouvir(false)), peso());
+        l1.addView(grande("Pedir à Gota", v -> ouvir(true)), peso());
         col.addView(l1);
         LinearLayout l2 = linha();
-        l2.addView(grande("✨", "Melhorar texto", v -> melhorar()), peso());
-        l2.addView(grande("📋", "Última resposta", v -> ultimaResposta()), peso());
+        l2.addView(grande("Melhorar texto", v -> melhorar()), peso());
+        l2.addView(grande("Última resposta", v -> ultimaResposta()), peso());
         col.addView(l2);
 
         LinearLayout l3 = linha();
-        l3.addView(tecla("🌐", 18, v -> trocarTeclado()), new LinearLayout.LayoutParams(dp(56), dp(48)));
+        l3.addView(tecla("ABC", 15, v -> trocarTeclado()), new LinearLayout.LayoutParams(dp(56), dp(48)));
         TextView espaco = tecla("espaço", 14, v -> { InputConnection ic = getCurrentInputConnection(); if (ic != null) ic.commitText(" ", 1); });
         LinearLayout.LayoutParams le = new LinearLayout.LayoutParams(0, dp(48), 1);
         le.leftMargin = le.rightMargin = dp(6);
@@ -103,7 +103,7 @@ public class Teclado extends InputMethodService {
     public void onStartInputView(EditorInfo info, boolean restarting) {
         super.onStartInputView(info, restarting);
         if (!restarting) { antes = null; if (desfazer != null) desfazer.setVisibility(View.GONE); }
-        if (!ocupado) dizer(senha() ? "Campo de senha: aqui a Gota não lê nada. Toque em 🌐 para digitar." : "Toque em 🎤 para ditar ou 💬 para eu escrever por você.", GotaView.PARADO);
+        if (!ocupado) dizer(senha() ? "Campo de senha: aqui a Gota não lê nada. Toque em ABC para digitar." : "Toque em Ditar, ou em Pedir à Gota para eu escrever por você.", GotaView.PARADO);
     }
 
     @Override
@@ -200,7 +200,7 @@ public class Teclado extends InputMethodService {
             JSONArray hs = new JSONArray(new String(java.nio.file.Files.readAllBytes(new java.io.File(getFilesDir(), "historico-gota.json").toPath()), "UTF-8"));
             for (int i = hs.length() - 1; i >= 0 && ultima == null; i--) {
                 JSONObject o = hs.getJSONObject(i);
-                if (!o.optBoolean("eu")) ultima = Acoes.semAcoes(o.optString("t"));
+                if (!o.optBoolean("eu")) ultima = Md.plano(Acoes.semAcoes(o.optString("t")));
             }
         } catch (Exception ignored) {}
         if (ultima == null || ultima.isEmpty()) { dizer("Ainda não tem resposta no chat da Gota.", GotaView.PRECISA); return; }
@@ -232,7 +232,7 @@ public class Teclado extends InputMethodService {
         CharSequence a = ic.getTextBeforeCursor(1, 0);
         boolean espaco = a != null && a.length() > 0 && !Character.isWhitespace(a.charAt(0));
         ic.commitText((espaco ? " " : "") + t, 1);
-        dizer("Escrevi no campo. Toque em 🎤 para continuar.", GotaView.FELIZ);
+        dizer("Escrevi no campo. Toque em Ditar para continuar.", GotaView.FELIZ);
     }
 
     private void trocarCampo(String velho, String novo) {
@@ -290,12 +290,14 @@ public class Teclado extends InputMethodService {
         return lp;
     }
 
-    private TextView grande(String icone, String rotulo, View.OnClickListener ok) {
-        TextView t = tecla(icone + "  " + rotulo, 15, ok);
+    private TextView grande(String rotulo, View.OnClickListener ok) {
+        TextView t = tecla(rotulo, 15, ok);
         t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF4F46E5, 0xFF2563EB});
-        d.setCornerRadius(dp(14));
+        GradientDrawable d = new GradientDrawable();   // tecla principal clara, como os botões principais da janela do PC
+        d.setColor(Ui.CLARO);
+        d.setCornerRadius(dp(10));
         t.setBackground(d);
+        t.setTextColor(Ui.ESCURO);
         return t;
     }
 

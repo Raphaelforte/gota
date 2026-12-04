@@ -26,9 +26,16 @@ MemoryMax=300M
 NoNewPrivileges=yes
 ```
 
+Instalador de servidor (VPS): copie `linux/servidor.sh` para o lado do `conta_gota.py` (mesma pasta); ele fica em
+`GET /servidor` (no oficial, `https://getgota.com.br/conta/servidor`; o endereço curto `https://getgota.com.br/servidor`
+precisa de um `location = /servidor` no proxy apontando para a mesma rota).
+
 ## O que tem aqui
 
 - `conta_gota.py`: contas, sessões, pacote de sincronização com versão (`/v1/pacote`), rede de gotas
   (`/v1/rede…`: presença, fila de mensagens por 7 dias, espera longa), recuperação de senha e a página web.
-- `web/`: a Gota na web (`/web/`). A cripto (`cripto.js`) é a mesma do `cerebro/rede.py` e roda no navegador
+- Rede v2 (servidores, aditiva): `/v1/blob` (anexos e arquivos trancados, com validade de até 7 dias e cota de 300 MB
+  por conta), `/v1/parear/novo|aceitar|<id>` (QR de um servidor novo, vale 2 min) e `/v1/convite` (convite para
+  instalar um servidor, vale 15 min). Aqui chega só o ID do código; o SEGREDO tranca a frase no caminho.
+- `web/`: a Gota na web (`/web/`). `rico.js` e `gota-desenho.js` são cópias de `cerebro/app/` (copie de novo quando mudarem). A cripto (`cripto.js`) é a mesma do `cerebro/rede.py` e roda no navegador
   (WebCrypto); a frase fica só na memória da aba.

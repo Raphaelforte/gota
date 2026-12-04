@@ -44,7 +44,7 @@ import org.json.JSONObject;
 /** Painel de Integrações: catálogo de servidores MCP, conectadas, destaques e ferramentas personalizadas.
  *  Usado embutido na aba Integrações das Configurações e na tela própria (IntegracoesActivity). */
 public class PainelIntegracoes {
-    private static final int FUNDO = 0xFF0F111B, CARTAO = 0xFF1A1E2C, TEXTO_2 = 0xFF9AA3B8, VERDE = 0xFF86EFAC, VERMELHO = 0xFFFCA5A5, ROXO = 0xFF818CF8;
+    private static final int FUNDO = 0xFF171719, CARTAO = 0xFF212124, TEXTO_2 = 0xFF8E8E95, VERDE = 0xFF86EFAC, VERMELHO = 0xFFFCA5A5, ROXO = 0xFFA78BFA;
     private LinearLayout lista, conectadasBox, destaquesBox, resultadosBox;
     private TextView aviso;
     private EditText busca;
@@ -59,7 +59,7 @@ public class PainelIntegracoes {
     private final boolean embutido;
 
     private int dp(float v) { return Math.round(v * act.getResources().getDisplayMetrics().density); }
-    private AlertDialog.Builder dialogo() { return new AlertDialog.Builder(act, android.R.style.Theme_DeviceDefault_Dialog_Alert); }
+    private AlertDialog.Builder dialogo() { return new AlertDialog.Builder(act, Ui.DIALOGO); }
     private boolean largo() { return act.getResources().getConfiguration().screenWidthDp >= 840; }
     private int cols() { return largo() ? 2 : 1; }
 
@@ -104,16 +104,16 @@ public class PainelIntegracoes {
 
     private TextView titulo(String s) {
         TextView t = texto(s, 13, true, TEXTO_2);
-        t.setAllCaps(true);
-        t.setLetterSpacing(0.08f);
         t.setPadding(dp(4), dp(22), 0, dp(6));
         return t;
     }
 
+    /** Padrão do PC: raio de 8 a 10dp e contorno fino nos painéis. */
     private GradientDrawable fundo(int cor, float raio) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(cor);
-        g.setCornerRadius(dp(raio));
+        g.setCornerRadius(dp(Math.min(raio, 10)));
+        if (cor == CARTAO || cor == 0xFF29292D) g.setStroke(Math.max(1, dp(1)), Ui.BORDA);
         return g;
     }
 
@@ -122,16 +122,14 @@ public class PainelIntegracoes {
         bt.setText(s);
         bt.setAllCaps(false);
         bt.setTextSize(15);
-        bt.setTextColor(Color.WHITE);
-        GradientDrawable g;
-        if (principal) {
-            g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF6366F1, 0xFF3B82F6});
-            g.setCornerRadius(dp(24));
-        } else g = fundo(0xFF242A3D, 24);
+        bt.setTextColor(principal ? Ui.ESCURO : Ui.TEXTO);   // padrão do PC: principal claro, secundário com contorno
+        bt.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        GradientDrawable g = Ui.fundo(bt.getContext(), principal ? Ui.CLARO : 0x00000000, 8);
+        if (!principal) g.setStroke(Math.max(1, dp(1)), 0x29FFFFFF);
         bt.setBackground(g);
         bt.setStateListAnimator(null);
         bt.setOnClickListener(v -> acao.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(50));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(44));
         lp.topMargin = dp(10);
         bt.setLayoutParams(lp);
         return bt;
@@ -140,7 +138,7 @@ public class PainelIntegracoes {
     /** Botão pequeno para dentro dos cartões. */
     private TextView acao(String s, int cor, Runnable r) {
         TextView t = texto(s, 13, true, cor);
-        t.setBackground(fundo(0xFF242A3D, 14));
+        t.setBackground(fundo(0xFF29292D, 14));
         t.setPadding(dp(12), dp(6), dp(12), dp(6));
         t.setOnClickListener(v -> r.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
@@ -185,7 +183,7 @@ public class PainelIntegracoes {
     private TextView selo(String verificado) {
         boolean v = verificado != null && !verificado.isEmpty();
         TextView t = texto(v ? "✓ oficial: " + verificado : "personalizada", 11, true, v ? VERDE : TEXTO_2);
-        t.setBackground(fundo(v ? 0xFF14532D : 0xFF242A3D, 10));
+        t.setBackground(fundo(v ? 0xFF14532D : 0xFF29292D, 10));
         t.setPadding(dp(8), dp(2), dp(8), dp(2));
         return t;
     }
@@ -479,7 +477,7 @@ public class PainelIntegracoes {
         Runnable pintar = () -> {
             for (int i = 0; i < ops.length; i++) {
                 boolean on = ops[i][0].equals(atual[0]);
-                chips.get(i).setBackground(fundo(on ? 0xFF4F46E5 : 0xFF242A3D, 12));
+                chips.get(i).setBackground(on ? Ui.fundo(act, Ui.ELEVADO, 8) : Ui.contorno(act, 0x00000000, 8));
                 chips.get(i).setTextColor(on ? Color.WHITE : TEXTO_2);
             }
         };

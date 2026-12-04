@@ -10,7 +10,11 @@ J=${ANDROID_JAR:?defina ANDROID_JAR com o caminho do android.jar (API 34)}
 K=${GOTA_CHAVE:?defina GOTA_CHAVE com a pasta que tem gota.keystore e senha-keystore}
 RUN=${RUN:-}   # no Termux, prefixo para rodar as ferramentas nativas (opcional)
 rm -rf $B && mkdir -p $B/classes $B/gen $B/assets/cerebro
-cp $A/cerebro/servidor.py $A/cerebro/integracoes.py $A/cerebro/email_contas.py $A/cerebro/email_recebidos.py $A/cerebro/mcp-filtro.py $A/cerebro/rede.py $A/cerebro/VERSAO $B/assets/cerebro/
+mkdir -p $B/assets/pelucia && cp $A/cerebro/app/pelucia/*.webp $B/assets/pelucia/   # pelúcias pré-renderizadas (scripts/pelucia)
+cp $A/cerebro/servidor.py $A/cerebro/integracoes.py $A/cerebro/email_contas.py $A/cerebro/email_recebidos.py $A/cerebro/mcp-filtro.py $A/cerebro/rede.py $A/cerebro/qr.py $A/cerebro/gota_servidor.py $A/cerebro/VERSAO $B/assets/cerebro/
+# tela de Fluxos do celular (FluxosActivity abre /app/fluxos.html numa WebView): o cérebro do Android fica numa pasta só
+cp $A/cerebro/app/fluxos.html $A/cerebro/app/fluxos-pagina.js $A/cerebro/app/fluxos-pagina.css $A/cerebro/app/estilo.css $A/cerebro/app/fluxos.css \
+   $A/cerebro/app/telas.js $A/cerebro/app/gota-desenho.js $A/cerebro/app/rico.js $A/cerebro/app/gota.svg $B/assets/cerebro/
 
 # --- complemento "Mãos da Gota" (app separado, mesma assinatura), que vai dentro do APK da Gota ---
 BM=$B/maos; mkdir -p $BM/classes

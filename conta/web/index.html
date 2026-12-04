@@ -7,20 +7,24 @@
 <meta name="theme-color" content="#0f111b">
 <title>Gota na web</title>
 <link rel="stylesheet" href="estilo.css">
+<link rel="stylesheet" href="fluxos.css">
+<link rel="stylesheet" href="telas2.css">
+<link rel="stylesheet" href="conversa.css">
 <script type="module" src="app.js"></script>
 </head>
 <body>
 <header id="topo">
   <button id="voltar" class="icone" title="Voltar" hidden>‹</button>
-  <div class="marca">💧 <b>Gota</b> <span>na web</span></div>
+  <div class="marca"><b>Gota</b> <span>na web</span></div>
   <div id="quem"></div>
+  <button id="abrir-config" class="redondo" title="Configurações (Ctrl+,)" hidden></button>
   <button id="sair" class="link" hidden>Sair</button>
 </header>
 
 <main id="entrar" hidden>
   <div class="cartao estreito">
     <h1>Entrar na Conta Gota</h1>
-    <p class="fraco">Converse com as gotas dos seus aparelhos pelo navegador. Os pedidos vão trancados com a sua frase de segurança: ela fica só neste navegador e nunca é enviada.</p>
+    <p class="fraco">Converse com as gotas dos seus servidores (celular, computador, VPS) pelo navegador. Tudo vai trancado com a sua frase de segurança: ela fica só neste navegador e nunca é enviada.</p>
     <form id="form-entrar" autocomplete="on">
       <label>E-mail<input id="email" type="email" autocomplete="username" required></label>
       <label>Senha da conta<input id="senha" type="password" autocomplete="current-password" required></label>
@@ -34,21 +38,56 @@
 
 <main id="painel" hidden>
   <aside id="lista">
-    <div class="titulo-lista">Seus aparelhos <button id="atualizar" class="icone" title="Atualizar">↻</button></div>
+    <div class="titulo-lista">
+      <span>Conversas</span>
+      <button id="atualizar" class="icone" title="Atualizar">↻</button>
+    </div>
+    <nav id="telas-nav"></nav>
+    <div id="filtros">
+      <button data-filtro="todos" class="filtro ativo">Todos</button>
+      <button data-filtro="nao-lidas" class="filtro">Não lidas</button>
+    </div>
     <div id="aparelhos"></div>
+    <button id="add-servidor" class="link pequeno">+ Adicionar servidor</button>
   </aside>
   <section id="chat">
+    <div id="vista-outra" hidden>
+      <header class="vista-cab"><button id="fechar-tela" class="icone" title="Voltar às conversas">‹</button><h2 id="vista-titulo"></h2><div id="vista-acoes"></div></header>
+      <div id="vista-conteudo"></div>
+    </div>
     <div id="vazio" class="fraco centro">Escolha uma gota ao lado para conversar.</div>
     <div id="conversa" hidden>
-      <div id="cab-chat"><div id="nome-chat"></div><div id="estado-chat" class="fraco pequeno"></div></div>
+      <div id="cab-chat">
+        <canvas id="avatar-chat" class="avatar"></canvas>
+        <div class="nomes"><div id="nome-chat"></div><div id="estado-chat" class="fraco pequeno"></div></div>
+        <button id="parar" class="perigo pequeno" hidden>Parar</button>
+        <button id="nova" class="icone" title="Nova conversa">✎</button>
+      </div>
+      <div id="aprovacoes"></div>
       <div id="mensagens"></div>
+      <div id="anexos"></div>
       <form id="form-msg">
-        <textarea id="texto" rows="1" placeholder="Peça algo para a gota…" maxlength="8000"></textarea>
+        <input id="arquivo" type="file" multiple hidden>
+        <button id="mais-comp" type="button" class="redondo r38" title="Mais: anexar, habilidade, pergunta à parte, nova conversa"></button>
+        <button id="anexar" type="button" hidden></button>
+        <textarea id="texto" rows="1" placeholder="Escreva para a gota…" maxlength="4000"></textarea>
         <button class="principal" type="submit">Enviar</button>
       </form>
     </div>
   </section>
 </main>
-<div id="carregando" hidden><div class="gota-pulsa">💧</div><div id="carregando-texto"></div></div>
+<div id="carregando" hidden><div class="gota-pulsa"></div><div id="carregando-texto"></div></div>
+<div id="avisinho" hidden></div>
+<div id="menu-flutuante" hidden></div>
+<div id="config" hidden>
+  <div class="cfg-pagina" role="dialog" aria-label="Configurações">
+    <nav id="cfg-nav">
+      <div class="cfg-nav-cab"><b>Configurações</b><button id="fechar-config" class="redondo" title="Fechar (Esc)"></button></div>
+      <label class="busca-cfg"><span id="busca-ic"></span><input id="busca-config" type="search" placeholder="Buscar nas configurações" autocomplete="off"></label>
+      <div id="abas"></div>
+    </nav>
+    <div id="conteudo-config"></div>
+  </div>
+</div>
 </body>
 </html>

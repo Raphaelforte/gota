@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#171719">
+<title>Fluxos · Gota</title>
+<link rel="icon" href="gota.svg">
+<link rel="stylesheet" href="estilo.css">
+<link rel="stylesheet" href="fluxos.css">
+<link rel="stylesheet" href="fluxos-pagina.css">
+<script type="module" src="fluxos-pagina.js"></script>
+</head>
+<body class="pagina-fluxos">
+<!-- Só a tela de Fluxos (lista → editor), para o app do celular abrir numa WebView:
+     http://127.0.0.1:PORTA/app/fluxos.html#t=CHAVE  (a chave do cérebro; some do endereço depois de lida) -->
+<main id="sem-acesso" class="painel-vazio" hidden>
+  <div class="centro-vazio">
+    <h2>Abra os Fluxos pelo app da Gota</h2>
+    <p class="fraco">Esta página precisa da chave do cérebro. Abra pelo app (Mais › Fluxos).</p>
+  </div>
+</main>
+
+<div id="vista-outra" class="vista" hidden>
+  <header class="vista-cab"><h2 id="vista-titulo">Fluxos</h2><div id="vista-acoes"></div></header>
+  <div id="vista-conteudo"></div>
+</div>
+
+<div id="aviso" hidden></div>
+</body>
+</html>

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Gotinha flutuante da Gota no computador (Linux): fica sempre por cima, na borda da tela; o clique abre o chat ao lado.
+Com várias gotas (deste e dos outros servidores da conta) vira um dock: elas ficam empilhadas na borda e o clique numa
+delas abre o mini chat dela ao lado (gotinha.html#modo=chat), sem abrir o app.
 Roda como GTK 3 por X11 (XWayland no GNOME/Wayland), porque o Wayland não deixa um app ficar "sempre por cima" sozinho.
   flutuante.py           liga a gotinha (sem abrir o chat)
   flutuante.py --abrir   liga (se precisar) e abre o chat
-O chat é a mesma janela de app/ (index.html), num WebKit próprio, falando com o cérebro em 127.0.0.1."""
-import json, math, os, sys, threading, time, urllib.request
+O chat completo é a mesma janela de app/ (index.html), num WebKit próprio, falando com o cérebro em 127.0.0.1."""
+import json, math, os, sys, threading, time, urllib.parse, urllib.request
 
 os.environ.setdefault('GDK_BACKEND', 'x11')
 import gi
@@ -25,6 +27,9 @@ POS = f'{DADOS}/flutuante.json'
 TAM = 96           # janela da gotinha (a gota + a sombra e os anéis em volta)
 RAIO = TAM * 0.29  # raio do corpo (o mesmo de gota-desenho.js)
 CHAT = (420, 640)  # janela do chat (o painel do celular é 380×500)
+MINI = (380, 540)  # mini chat de uma gota, ao lado do dock
+PASSO = 66         # distância entre as gotas empilhadas no dock
+MAX_DOCK = 6       # mais que isso fica no app
 CORES = {'azul': ('#38bdf8', '#2563eb'), 'roxo': ('#c084fc', '#7c3aed'), 'rosa': ('#f9a8d4', '#db2777'),
          'laranja': ('#fdba74', '#ea580c'), 'verde': ('#86efac', '#16a34a'), 'amarelo': ('#fde68a', '#ca8a04'),
          'vermelho': ('#fca5a5', '#dc2626'), 'grafite': ('#94a3b8', '#334155')}
@@ -44,6 +49,15 @@ def chamar(rota, corpo=None, tempo=10):
         return json.loads(r.read())
 
 
+def ler_cfg():
+    """flutuante.json: lado, altura, remotas e as opções de Configurações › Dock (mostrar, tamanho, ocultar, gotas)."""
+    try:
+        c = json.load(open(POS))
+        return c if isinstance(c, dict) else {}
+    except Exception:
+        return {}
+
+
 def rgb(h):
     h = h.lstrip('#')
     return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
@@ -60,6 +74,32 @@ class Gotinha(Gtk.Application):
         self.arrastando = False
         self.pega = (0, 0)
         self._salvar_id = 0
+        self.lista = []                         # gotas do dock: {s, g, nome, cor, roupa, forma, nao_lidas, servidor_nome}
+        self.mini = self.web_mini = None        # janela do mini chat
+        self.chave_mini, self.idx_mini = None, 0
+        self.dica = -1
+        self.cfg = ler_cfg()
+        self.remotas = bool(self.cfg.get('remotas', True))
+        self.escondida = False                  # "ocultar quando não estiver em uso": só uma faixa fica na borda
+        self.ultimo_uso = time.time()
+        self._mtime = self.mtime_cfg()
+        self.medidas()
+
+    def medidas(self):
+        """Tamanho do dock (Configurações › Dock: 70% a 140%)."""
+        try:
+            f = max(0.7, min(1.4, float(self.cfg.get('tamanho') or 100) / 100))
+        except Exception:
+            f = 1.0
+        self.tam, self.passo = int(round(TAM * f)), int(round(PASSO * f))
+        self.raio = self.tam * 0.29
+
+    @staticmethod
+    def mtime_cfg():
+        try:
+            return os.path.getmtime(POS)
+        except Exception:
+            return 0
 
     # ----- ciclo de vida -----
 
@@ -92,8 +132,8 @@ class Gotinha(Gtk.Application):
         css = Gtk.CssProvider()
         css.load_from_data(b'#gotinha, #gotinha * { background-color: rgba(0,0,0,0); background-image: none; box-shadow: none; }')
         Gtk.StyleContext.add_provider_for_screen(w.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        w.set_default_size(TAM, TAM)
-        w.set_size_request(TAM, TAM)
+        w.set_default_size(self.tam, self.tam)
+        w.set_size_request(self.tam, self.tam)
         self.janela = w
         x, y = self.lugar_inicial()
         caixa = Gtk.EventBox()          # por cima do desenho: o mouse é da janela (clicar, arrastar, menu)
@@ -117,6 +157,7 @@ class Gotinha(Gtk.Application):
             web.connect('button-press-event', self.apertar)
             web.connect('button-release-event', self.soltar)
             web.connect('motion-notify-event', self.mover)
+            web.connect('load-changed', lambda _w, ev: ev == WebKit2.LoadEvent.FINISHED and GLib.timeout_add(50, self.reenviar))
             caixa.add(web)
             area = type('SemDesenho', (), {'queue_draw': lambda *_: None})()
         else:   # sem WebKit: desenho simples em SVG
@@ -130,16 +171,26 @@ class Gotinha(Gtk.Application):
         caixa.connect('button-release-event', self.soltar)
         caixa.connect('motion-notify-event', self.mover)
         w.connect('configure-event', self.mudou_lugar)
+        caixa.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK)
+        caixa.connect('enter-notify-event', self.usar)
+        if self.web_gota is not None:
+            self.web_gota.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK)
+            self.web_gota.connect('enter-notify-event', self.usar)
+        GLib.timeout_add(1500, self.vigiar)
         w.set_tooltip_text('Gota: clique para conversar (arraste para mudar de lugar)')
         self.area = area
         self.janela = w
         self.add_window(w)
         w.move(x, y)
         w.show_all()
+        if self.cfg.get('mostrar', True) is False:   # Configurações › Dock › Mostrar o dock: desligado
+            w.hide()
         if self.web_gota is None:   # com o WebKit, quem anima e ouve o cérebro é a própria página da gotinha
             GLib.timeout_add(80, self.animar)
             threading.Thread(target=self.ouvir, daemon=True).start()
             threading.Thread(target=self.atualizar_cor, daemon=True).start()
+        else:                       # e esta janela só cuida de quantas gotas o dock tem (o tamanho e os cliques)
+            threading.Thread(target=self.atualizar_lista, daemon=True).start()
 
     def js(self, codigo):
         if getattr(self, 'web_gota', None) is None:
@@ -149,10 +200,19 @@ class Gotinha(Gtk.Application):
         except Exception:
             pass
 
+    def alt(self):
+        """Altura do dock: uma gota = self.tam; cada gota a mais empilha self.passo abaixo."""
+        return self.tam + (max(1, len(self.lista)) - 1) * self.passo
+
+    def indice(self, y):
+        """Qual gota do dock está na altura y (relativa à janela)."""
+        n = max(1, len(self.lista))
+        return max(0, min(n - 1, int(round((y - self.tam / 2) / self.passo))))
+
     def lado_atual(self, x=None):
         a = self.area_util()
         x = self.janela.get_position()[0] if x is None else x
-        return 1 if x + TAM / 2 > a.x + a.width / 2 else -1
+        return 1 if x + self.tam / 2 > a.x + a.width / 2 else -1
 
     # ----- lugar na tela -----
 
@@ -170,22 +230,21 @@ class Gotinha(Gtk.Application):
         except Exception:
             lado, frac = 'direita', 0.45
         x = self.x_encostada(a, lado)
-        y = a.y + int(max(0, min(1, frac)) * (a.height - TAM))
+        y = a.y + int(max(0, min(1, frac)) * (a.height - self.alt()))
         return x, y
 
-    @staticmethod
-    def x_encostada(a, lado):
+    def x_encostada(self, a, lado):
         """Como no celular: o centro da gota fica na própria borda (metade para fora da tela), só o corpo aparece."""
-        c = a.x + a.width + 0.12 * RAIO if lado == 'direita' else a.x - 0.12 * RAIO
-        return int(round(c - TAM / 2))
+        c = a.x + a.width + 0.12 * self.raio if lado == 'direita' else a.x - 0.12 * self.raio
+        return int(round(c - self.tam / 2))
 
     def parede(self, a, x, lado):
         """Distância (px) do centro da gota até a borda: o corpo estica até tocá-la."""
-        c = x + TAM / 2
+        c = x + self.tam / 2
         return (a.x + a.width - c) if lado == 'direita' else (c - a.x)
 
     def mudou_lugar(self, w, ev):
-        if self.apertou or self.arrastando:   # arrastando: quem encosta é o soltar()
+        if self.apertou or self.arrastando or self.escondida:   # arrastando: quem encosta é o soltar()
             return False
         if self._salvar_id:
             GLib.source_remove(self._salvar_id)
@@ -195,28 +254,78 @@ class Gotinha(Gtk.Application):
     def encostar(self):
         """Depois de arrastar: encosta na borda mais próxima e guarda o lugar."""
         self._salvar_id = 0
+        self.escondida = False
         a = self.area_util()
         x, y = self.janela.get_position()
-        lado = 'direita' if x + TAM / 2 > a.x + a.width / 2 else 'esquerda'
+        lado = 'direita' if x + self.tam / 2 > a.x + a.width / 2 else 'esquerda'
         nx = self.x_encostada(a, lado)
         if self.chat_aberto():   # com o chat aberto a gota sai da borda (como no celular)
-            nx = a.x + a.width - TAM - 14 if lado == 'direita' else a.x + 14
+            nx = a.x + a.width - self.tam - 14 if lado == 'direita' else a.x + 14
         self.js(f'lado({1 if lado == "direita" else -1}, {self.parede(a, nx, lado):.1f})')
-        ny = max(a.y, min(y, a.y + a.height - TAM))
+        ny = max(a.y, min(y, a.y + a.height - self.alt()))
         if (nx, ny) != (x, y):
             self.janela.move(nx, ny)
         try:
             os.makedirs(DADOS, exist_ok=True)
-            json.dump({'lado': lado, 'altura': (ny - a.y) / max(1, a.height - TAM)}, open(POS, 'w'))
+            c = ler_cfg()
+            c.update(lado=lado, altura=round((ny - a.y) / max(1, a.height - self.alt()), 4), remotas=self.remotas)
+            json.dump(c, open(POS, 'w'))
+            self.cfg = c
+            self._mtime = self.mtime_cfg()
         except Exception:
             pass
         if self.chat is not None and self.chat.get_visible():
             self.posicionar_chat()
+        if self.mini is not None and self.mini.get_visible():
+            self.posicionar_mini()
         return False
 
     # ----- mouse -----
 
+    def usar(self, *_):
+        """O mouse chegou no dock: se estava escondido na borda, volta."""
+        self.ultimo_uso = time.time()
+        if self.escondida:
+            self.escondida = False
+            self.encostar()
+        return False
+
+    def vigiar(self):
+        """A cada 1,5 s: aplica as mudanças feitas em Configurações › Dock e esconde o dock parado (se pedido)."""
+        m = self.mtime_cfg()
+        if m != self._mtime:
+            self._mtime = m
+            antes, self.cfg = self.cfg, ler_cfg()
+            self.remotas = bool(self.cfg.get('remotas', True))
+            if self.cfg.get('mostrar', True) is False:
+                self.esconder_mini()
+                if self.chat is not None:
+                    self.chat.hide()
+                self.janela.hide()
+            elif not self.janela.get_visible():
+                self.janela.show_all()
+            if antes.get('tamanho') != self.cfg.get('tamanho'):
+                self.medidas()
+                self.janela.set_size_request(self.tam, self.alt())
+                self.janela.resize(self.tam, self.alt())
+                self.js(f'dock({json.dumps(self.lista)}, {self.passo})') if self.lista else None
+            if (antes.get('lado'), antes.get('altura')) != (self.cfg.get('lado'), self.cfg.get('altura')):
+                self.escondida = False
+                self.janela.move(*self.lugar_inicial())
+            if (antes.get('gotas'), antes.get('remotas')) != (self.cfg.get('gotas'), self.cfg.get('remotas')):
+                threading.Thread(target=lambda: (lambda l: l and GLib.idle_add(self.aplicar_lista, l))(self.buscar_lista()), daemon=True).start()
+            GLib.timeout_add(80, self.encostar)
+        if (self.cfg.get('ocultar') and not self.escondida and not self.apertou and not self.arrastando and not self.chat_aberto()
+                and (self.mini is None or not self.mini.get_visible()) and time.time() - self.ultimo_uso > 5 and self.janela.get_visible()):
+            a = self.area_util()
+            x, y = self.janela.get_position()
+            direita = x + self.tam / 2 > a.x + a.width / 2
+            self.escondida = True
+            self.janela.move(a.x + a.width - 5 if direita else a.x - self.tam + 5, y)
+        return True
+
     def apertar(self, w, ev):
+        self.ultimo_uso = time.time()
         if ev.button == 3:
             self.menu(ev)
             return True
@@ -228,6 +337,9 @@ class Gotinha(Gtk.Application):
         return True
 
     def mover(self, w, ev):
+        self.ultimo_uso = time.time()
+        if self.escondida:
+            return self.usar() or True
         if self.apertou and not self.arrastando and (ev.state & Gdk.ModifierType.BUTTON1_MASK):
             x0, y0, t0 = self.apertou
             if abs(ev.x_root - x0) + abs(ev.y_root - y0) > 6:
@@ -238,12 +350,23 @@ class Gotinha(Gtk.Application):
                 self.js('solta(true)')   # descola da borda: vira gota livre enquanto arrasta
         if self.arrastando:
             self.janela.move(int(ev.x_root - self.pega[0]), int(ev.y_root - self.pega[1]))
+        elif not self.apertou and len(self.lista) > 1:   # dica com o nome da gota embaixo do mouse
+            i = self.indice(ev.y_root - self.janela.get_position()[1])
+            if i != self.dica and i < len(self.lista):
+                self.dica = i
+                x = self.lista[i]
+                self.janela.set_tooltip_text(f"{x['nome']}{' · ' + x['servidor_nome'] if x['s'] != 'local' and x.get('servidor_nome') else ''}"
+                                             ' (clique para conversar)')
         return True
 
     def soltar(self, w, ev):
         if ev.button == 1 and self.apertou and not self.arrastando:
-            self.js('toque()')
-            self.alternar_chat()
+            i = self.indice(ev.y_root - self.janela.get_position()[1])
+            self.js(f'toque({i})')
+            if self.web_gota is not None and self.lista:
+                self.alternar_mini(i)
+            else:
+                self.alternar_chat()
         elif ev.button == 1 and self.arrastando:
             self.js('solta(false)')
             GLib.timeout_add(30, self.encostar)   # gruda na borda mais próxima
@@ -253,10 +376,15 @@ class Gotinha(Gtk.Application):
 
     def menu(self, ev):
         m = Gtk.Menu()
-        for rotulo, fn in (('💬 Abrir conversa', lambda *_: self.mostrar_chat()),
+        for rotulo, fn in (('💬 Abrir o app da Gota', lambda *_: self.mostrar_chat()),
                            ('🙈 Esconder a gotinha até reiniciar', lambda *_: self.quit()),):
             it = Gtk.MenuItem(label=rotulo)
             it.connect('activate', fn)
+            m.append(it)
+        if self.web_gota is not None:
+            it = Gtk.CheckMenuItem(label='Gotas dos outros servidores no dock')
+            it.set_active(self.remotas)
+            it.connect('toggled', self.alternar_remotas)
             m.append(it)
         m.show_all()
         m.popup_at_pointer(ev)
@@ -313,12 +441,14 @@ class Gotinha(Gtk.Application):
         x, y = self.janela.get_position()
         cw, ch = self.chat.get_size()
         ch = min(ch, a.height - 20)
-        direita = x + TAM / 2 > a.x + a.width / 2
-        cx = min(x, a.x + a.width - TAM // 2) - cw - 12 if direita else max(x + TAM, a.x + TAM // 2) + 12
-        cy = max(a.y + 10, min(y + TAM // 2 - ch // 2, a.y + a.height - ch - 10))
+        direita = x + self.tam / 2 > a.x + a.width / 2
+        cx = min(x, a.x + a.width - self.tam // 2) - cw - 12 if direita else max(x + self.tam, a.x + self.tam // 2) + 12
+        cy = max(a.y + 10, min(y + self.tam // 2 - ch // 2, a.y + a.height - ch - 10))
         self.chat.move(max(a.x, cx), cy)
 
     def mostrar_chat(self):
+        if self.mini is not None and self.mini.get_visible():
+            self.esconder_mini()
         if self.chat is None:
             self.montar_chat()
         self.chat.show_all()
@@ -335,7 +465,99 @@ class Gotinha(Gtk.Application):
             self.mostrar_chat()
 
     def chat_aberto(self):
-        return self.chat is not None and self.chat.get_visible()
+        return (self.chat is not None and self.chat.get_visible()) or (self.mini is not None and self.mini.get_visible())
+
+    # ----- mini chat de uma gota (gotinha.html#modo=chat), ao lado do dock -----
+
+    def montar_mini(self):
+        c = Gtk.Window(title='Gota')
+        c.set_default_size(*MINI)
+        c.set_decorated(False)
+        c.set_keep_above(True)
+        c.set_skip_taskbar_hint(True)
+        c.set_skip_pager_hint(True)
+        c.set_type_hint(Gdk.WindowTypeHint.UTILITY)
+        c.set_icon_name('gota')
+        vis = c.get_screen().get_rgba_visual()
+        if vis is not None:
+            c.set_visual(vis)
+        c.set_app_paintable(True)
+        c.set_name('gotinha')   # fundo transparente (os cantos redondos são da página)
+        c.connect('delete-event', lambda *_: (self.esconder_mini(), True)[1])
+        web = WebKit2.WebView.new_with_context(self.ctx)
+        web.set_background_color(Gdk.RGBA(0, 0, 0, 0))
+        web.connect('decide-policy', self.politica)
+        web.connect('context-menu', lambda *_: False)
+        web.connect('notify::title', self.pedido_mini)
+        web.get_settings().set_enable_developer_extras(False)
+        c.add(web)
+        self.mini, self.web_mini = c, web
+        self.add_window(c)
+
+    def pedido_mini(self, web, _prop):
+        """A página do mini chat fala trocando o título: gota:fechar:N, gota:app:N."""
+        t = web.get_title() or ''
+        if not t.startswith('gota:'):
+            return
+        acao = t.split(':')[1]
+        if acao == 'fechar':
+            self.esconder_mini()
+        elif acao == 'app':
+            chave = self.chave_mini
+            self.esconder_mini()
+            self.mostrar_chat()
+            if chave and getattr(self, 'web', None) is not None:   # a janela abre direto nessa conversa (só muda o #)
+                self.web.load_uri(f'{BASE}/app/#t={token()}&conversa={urllib.parse.quote(chave)}')
+
+    def posicionar_mini(self):
+        a = self.area_util()
+        x, y = self.janela.get_position()
+        cw, ch = self.mini.get_size()
+        ch = min(ch, a.height - 20)
+        direita = x + self.tam / 2 > a.x + a.width / 2
+        cx = min(x, a.x + a.width - self.tam // 2) - cw - 6 if direita else max(x + self.tam, a.x + self.tam // 2) + 6
+        meio = y + self.idx_mini * self.passo + self.tam // 2   # na altura da gota escolhida
+        cy = max(a.y + 10, min(meio - ch // 3, a.y + a.height - ch - 10))
+        self.mini.move(max(a.x, cx), cy)
+
+    def mostrar_mini(self, i):
+        if WebKit2 is None or not self.lista:
+            return self.mostrar_chat()
+        i = max(0, min(i, len(self.lista) - 1))
+        x = self.lista[i]
+        chave = f"{x['s']}/{x['g']}"
+        if self.mini is None:
+            self.montar_mini()
+        if chave != self.chave_mini:
+            q = urllib.parse.urlencode({'modo': 'chat', 't': token(), 's': x['s'], 'g': x['g'], 'nome': x['nome'], 'cor': x['cor'],
+                                        'roupa': x['roupa'], 'forma': x['forma'], 'servidor_nome': x.get('servidor_nome', '')})
+            self.web_mini.load_uri(f'{BASE}/app/gotinha.html#{q}')
+        self.chave_mini, self.idx_mini = chave, i
+        if self.chat is not None and self.chat.get_visible():
+            self.chat.hide()
+        self.mini.show_all()
+        self.posicionar_mini()
+        self.mini.present_with_time(Gtk.get_current_event_time() or int(time.time()))
+        self.js(f'chat(true, {json.dumps(chave)})')
+        GLib.timeout_add(20, self.encostar)
+
+    def esconder_mini(self):
+        if self.mini is None or not self.mini.get_visible():
+            return
+        self.mini.hide()
+        # sai da página: fechado, o mini chat não conta como "janela aberta" para o cérebro (avisos do sistema continuam)
+        self.web_mini.load_uri('about:blank')
+        self.chave_mini = None
+        if not self.chat_aberto():
+            self.js('chat(false)')
+        GLib.timeout_add(20, self.encostar)
+
+    def alternar_mini(self, i):
+        x = self.lista[max(0, min(i, len(self.lista) - 1))]
+        if self.mini is not None and self.mini.get_visible() and self.chave_mini == f"{x['s']}/{x['g']}":
+            self.esconder_mini()
+        else:
+            self.mostrar_mini(i)
 
     # ----- cérebro: estado e eventos -----
 
@@ -351,6 +573,69 @@ class Gotinha(Gtk.Application):
             except Exception:
                 pass
             time.sleep(60)
+
+    def buscar_lista(self):
+        """As gotas do dock: as visíveis deste cérebro e (se quiser) as dos outros servidores online da conta."""
+        try:
+            l = []
+            for s in chamar('/servidores', tempo=20).get('servidores') or []:
+                sid = s.get('id')
+                if sid != 'local' and (not self.remotas or not s.get('online') or int(s.get('v') or 1) < 2):
+                    continue
+                for g in s.get('gotas') or []:
+                    if not g.get('id') or g.get('visivel') is False or (sid != 'local' and g.get('espelhada') is False):
+                        continue   # de outro aparelho: só as adicionadas (espelhos)
+                    l.append({'s': sid, 'g': g['id'], 'nome': g.get('nome') or 'Gota', 'cor': g.get('cor') or 'azul',
+                              'roupa': g.get('roupa') or 'auto', 'forma': g.get('forma') or 'gota',
+                              'nao_lidas': int(g.get('nao_lidas') or 0), 'servidor_nome': s.get('nome') or ''})
+            escolhidas = [str(x) for x in (self.cfg.get('gotas') or [])]
+            if escolhidas:   # Configurações › Dock › Gotas no dock (vazio = todas)
+                l = [x for x in l if f"{x['s']}/{x['g']}" in escolhidas] or l[:1]
+            if l:
+                return l[:MAX_DOCK]
+        except Exception:
+            pass
+        try:   # cérebro antigo (sem /servidores): só as gotas daqui
+            return [{'s': 'local', 'g': g['id'], 'nome': g.get('nome') or 'Gota', 'cor': g.get('cor') or 'azul',
+                     'roupa': g.get('roupa') or 'auto', 'forma': g.get('forma') or 'gota', 'servidor_nome': ''}
+                    for g in chamar('/gotas')['gotas'] if g.get('visivel', True) and g.get('id')][:MAX_DOCK]
+        except Exception:
+            return None
+
+    def atualizar_lista(self):
+        while True:
+            l = self.buscar_lista()
+            if l:
+                GLib.idle_add(self.aplicar_lista, l)
+            time.sleep(30)
+
+    def aplicar_lista(self, l):
+        mudou = len(l) != len(self.lista)
+        self.lista = l
+        self.dica = -1
+        if len(l) <= 1:
+            self.janela.set_tooltip_text('Gota: clique para conversar (arraste para mudar de lugar)')
+        if mudou:
+            a = self.alt()
+            self.janela.set_size_request(self.tam, a)
+            self.janela.resize(self.tam, a)
+            GLib.timeout_add(60, self.encostar)
+        self.js(f'dock({json.dumps(l)}, {self.passo})')
+        return False
+
+    def reenviar(self):
+        """A página da gotinha (re)carregou: manda de novo a lista, o lado e se tem chat aberto."""
+        if self.lista:
+            self.js(f'dock({json.dumps(self.lista)}, {self.passo})')
+        GLib.timeout_add(10, self.encostar)
+        if self.chat_aberto():
+            self.js(f'chat(true, {json.dumps(self.chave_mini)})')
+        return False
+
+    def alternar_remotas(self, item):
+        self.remotas = item.get_active()
+        self.encostar()   # guarda a escolha
+        threading.Thread(target=lambda: (lambda l: l and GLib.idle_add(self.aplicar_lista, l))(self.buscar_lista()), daemon=True).start()
 
     def ouvir(self):
         seq = -1

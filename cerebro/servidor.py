@@ -2,7 +2,7 @@
 """Cérebro da Gota: roda no Linux embutido no app e recebe as mensagens dele (127.0.0.1:GOTA_PORTA).
 Gotas do Claude rodam o Claude Code (mesmos poderes do terminal); as outras usam APIs compatíveis com OpenAI
 (OpenRouter, Ollama local, OpenAI, Gemini, DeepSeek, Groq). Configuração em gotas.json e provedores.json (chaves, 600)."""
-import base64, fcntl, urllib.parse, hashlib, hmac, json, os, pty, re, shutil, signal, struct, subprocess, termios, threading, time, urllib.request, uuid, unicodedata
+import base64, fcntl, tempfile, urllib.parse, hashlib, hmac, json, os, pty, re, shutil, signal, struct, subprocess, termios, threading, time, urllib.request, uuid, unicodedata
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 try:
     import integracoes as I   # Integrações (servidores MCP): catálogo, login, permissão por gota
@@ -24,6 +24,7 @@ PASTA = os.environ.get('GOTA_DIR') or os.path.expanduser('~/gota')
 PORTA = int(os.environ.get('GOTA_PORTA') or 8766)
 CASA = os.path.expanduser('~')
 PC = os.environ.get('GOTA_PLATAFORMA') == 'linux'   # Gota para computador (Linux): sem Android, janela própria em /app/
+SEM_TELA = PC and os.environ.get('GOTA_SEM_TELA') == '1'   # servidor numa VPS (sem janela nem gotinha)
 APP_WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'app')   # janela do computador (index.html, app.js…)
 
 
@@ -47,7 +48,7 @@ DIR_CONTAS = f'{PASTA}/contas'
 os.makedirs(EST, exist_ok=True)
 os.makedirs(DIR_CONTAS, mode=0o700, exist_ok=True)
 _travas, _trava_global = {}, threading.Lock()
-ROUPAS = ['auto', 'nenhuma', 'chapeu', 'oculos', 'laco', 'gorro', 'coroa', 'fones', 'flor']
+ROUPAS = ['auto', 'nenhuma', 'chapeu', 'oculos', 'oculos_grau', 'oculos_coracao', 'cartola', 'bone', 'orelhas', 'laco', 'gorro', 'coroa', 'fones', 'flor']
 CORES = ['azul', 'roxo', 'rosa', 'laranja', 'verde', 'amarelo', 'vermelho', 'grafite']
 
 CATALOGO = {
@@ -350,6 +351,11 @@ def persona_de(g):
     return PERSONA_API.format(usuario=usuario(), nome=g['nome'], modelo=g.get('modelo') or '?', provedor=CATALOGO[g['provedor']]['nome']) + extra
 
 
+def _sk(g):
+    """Chave da sessão: o id da gota, ou uma sessão separada (tópico, fluxo) que não mistura com o chat dela."""
+    return g.get('_sessao') or g['id']
+
+
 def estado(gid):
     return ler_json(f'{EST}/{gid}.json', {})
 
@@ -370,28 +376,119 @@ def contas():
     return l
 
 
-def env_conta(conta_id, prov):
+# Login de 1 ano do Claude: o login normal (`claude auth login`) tem prazo fixo que renovar não adia; o `claude setup-token`
+# gera um token que vale 1 ano. Ele fica em <pasta da conta>/token-longo (permissão 600, nunca vai para log, API ou evento)
+# e entra como CLAUDE_CODE_OAUTH_TOKEN quando a gota roda. A conta principal sem pasta própria usa ~/.claude.
+TOKEN_LONGO = 'token-longo'
+DIAS_TOKEN_LONGO = 365
+AVISAR_LOGIN_DIAS = 7
+RENOVAR_CODEX_DIAS = 5
+_RE_TOKEN = re.compile(r'sk-ant-oat[0-9A-Za-z_\-]{20,}(?=[^0-9A-Za-z_\-])')
+
+
+def pasta_conta(c):
+    c = c or {'provedor': 'claude'}
+    return c.get('dir') or os.path.expanduser('~/.claude' if c.get('provedor') == 'claude' else '~/.codex')
+
+
+def token_longo(c):
+    try:
+        with open(os.path.join(pasta_conta(c), TOKEN_LONGO)) as f:
+            return f.read().strip()
+    except Exception:
+        return ''
+
+
+def _sem_token(t):
+    """Tira qualquer pedaço de token da saída do terminal antes de mostrar um erro."""
+    return re.sub(r'sk-ant-[0-9A-Za-z_\-]*', '[token]', t or '')
+
+
+def _env_de(c, prov):
     env = dict(os.environ)
-    c = next((x for x in contas() if x['id'] == conta_id and x['provedor'] == prov), None)
     if c and c.get('dir'):
         env['CLAUDE_CONFIG_DIR' if prov == 'claude' else 'CODEX_HOME'] = c['dir']
+    if prov == 'claude':
+        tl = token_longo(c or {'provedor': 'claude'})
+        if tl:
+            env['CLAUDE_CODE_OAUTH_TOKEN'] = tl
     return env
+
+
+def env_conta(conta_id, prov):
+    c = next((x for x in contas() if x['id'] == conta_id and x['provedor'] == prov), None)
+    return _env_de(c, prov)
+
+
+def _data_iso(t):
+    """last_refresh do Codex ("2026-11-30T12:34:56.123456789Z") em segundos; 0 se não der."""
+    try:
+        t = str(t or '').strip().replace('Z', '+00:00')
+        m = re.match(r'(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(.*)$', t)
+        if not m:
+            return 0
+        import datetime
+        base = datetime.datetime.fromisoformat(m.group(1) + (m.group(3) or '+00:00'))
+        if base.tzinfo is None:
+            base = base.replace(tzinfo=datetime.timezone.utc)
+        return base.timestamp()
+    except Exception:
+        return 0
+
+
+def validade_login(c):
+    """Tipo de login e até quando ele vale (sem rodar nada: só olha os arquivos da conta)."""
+    p, agora = pasta_conta(c), time.time()
+    if c.get('provedor') == 'claude':
+        arq = os.path.join(p, TOKEN_LONGO)
+        fim, tipo = 0, ''
+        if token_longo(c):
+            tipo, fim = 'ano', os.path.getmtime(arq) + DIAS_TOKEN_LONGO * 86400
+        else:
+            o = (ler_json(os.path.join(p, '.credentials.json'), {}) or {}).get('claudeAiOauth') or {}
+            if o:
+                tipo, fim = 'normal', (o.get('refreshTokenExpiresAt') or 0) / 1000
+        v = {'login': tipo, 'sugerir_ano': tipo == 'normal'}
+        if fim:
+            import datetime
+            hoje = datetime.date.today()
+            dias = (datetime.date.fromtimestamp(fim) - hoje).days if fim > agora else min(-1, (datetime.date.fromtimestamp(fim) - hoje).days)
+            v.update(vence=int(fim), vence_txt=time.strftime('%d/%m/%Y', time.localtime(fim)), dias=dias,
+                     aviso=dias < AVISAR_LOGIN_DIAS)
+        if tipo == 'ano':
+            v['login_texto'] = f"Login de 1 ano · vence {v['vence_txt']}" if fim > agora else f"Login de 1 ano · venceu em {v['vence_txt']}"
+        elif tipo == 'normal':
+            dm = time.strftime('%d/%m', time.localtime(fim)) if fim else ''
+            v['login_texto'] = ('Login normal' + (f' · vence {dm}' if fim > agora else f' · venceu em {dm}')) if fim else 'Login normal'
+        return v
+    a = ler_json(os.path.join(p, 'auth.json'), {}) or {}
+    if a.get('tokens'):
+        t = _data_iso(a.get('last_refresh'))
+        dias = int((agora - t) // 86400) if t else None
+        return {'login': 'chatgpt', 'renovado': int(t) if t else 0, 'renovado_dias': dias,
+                'login_texto': 'Login do ChatGPT' + (f' · renovado há {dias} dia(s)' if dias is not None else '')
+                + (' · se renova sozinho' if dias is not None and dias <= RENOVAR_CODEX_DIAS else '')}
+    if a.get('OPENAI_API_KEY'):
+        return {'login': 'chave', 'login_texto': 'Chave de API (não vence)'}
+    return {'login': ''}
 
 
 def info_conta(c, fresco=False):
     k = c['id']
     if not fresco and k in _info_cache and time.time() - _info_cache[k][0] < 120:
-        return _info_cache[k][1]
+        return _com_validade(c, _info_cache[k][1])
     info = {'id': k, 'provedor': c['provedor'], 'principal': not c.get('dir'), 'conectada': False, 'email': '', 'plano': ''}
     try:
         if c['provedor'] == 'claude':
-            # usa a pasta da própria conta (no fim do login ela ainda não está na lista de contas)
-            env = dict(os.environ)
-            if c.get('dir'):
-                env['CLAUDE_CONFIG_DIR'] = c['dir']
+            # usa a pasta da própria conta (no fim do login ela ainda não está na lista de contas) e o token de 1 ano, se houver
+            env = _env_de(c, 'claude')
+            longo = bool(env.get('CLAUDE_CODE_OAUTH_TOKEN')) and env.get('CLAUDE_CODE_OAUTH_TOKEN') == token_longo(c)
+            if longo:
+                info['conectada'] = True   # o token de 1 ano basta, mesmo que o "auth status" não saiba dizer o e-mail
             r = subprocess.run(['claude', 'auth', 'status'], env=env, capture_output=True, text=True, timeout=40)
             d = json.loads(r.stdout)
-            info.update(conectada=bool(d.get('loggedIn')), email=d.get('email') or '', plano=d.get('subscriptionType') or '')
+            info.update(conectada=bool(d.get('loggedIn')) or longo, email=d.get('email') or c.get('email') or '',
+                        plano=d.get('subscriptionType') or '')
         else:
             d = ler_json(os.path.join(c.get('dir') or os.path.expanduser('~/.codex'), 'auth.json'), {})
             tok = (d.get('tokens') or {}).get('id_token', '')
@@ -404,7 +501,15 @@ def info_conta(c, fresco=False):
     except Exception as ex:
         log(f'info conta {k}: {ex}')
     _info_cache[k] = (time.time(), info)
-    return info
+    return _com_validade(c, info)
+
+
+def _com_validade(c, info):
+    try:
+        return dict(info, **validade_login(c))
+    except Exception as ex:
+        log(f'validade conta {c.get("id")}: {ex}')
+        return info
 
 
 def _sem_ansi(t):
@@ -421,37 +526,95 @@ def _ler_pty(cid):
             break
         if not b:
             break
-        st['saida'] = (st['saida'] + b.decode(errors='ignore'))[-20000:]
+        saida = st['saida'] + b.decode(errors='ignore')
+        if st.get('modo') == 'ano' and 'sk-ant-' in saida:   # o token aparece no terminal: fica só na memória, fora da saída
+            limpo = _sem_ansi(saida)
+            m = _RE_TOKEN.findall(limpo)
+            if m:
+                st['token'] = m[-1]
+                saida = _sem_token(limpo)
+        st['saida'] = saida[-20000:]
+    if st and st.get('modo') == 'ano' and not st.get('token') and 'sk-ant-' in st['saida']:
+        # o processo acabou logo depois de escrever o token (sem nada depois dele)
+        m = re.findall(r'sk-ant-oat[0-9A-Za-z_\-]{20,}', _sem_ansi(st['saida']))
+        if m:
+            st['token'] = m[-1]
+        st['saida'] = _sem_token(_sem_ansi(st['saida']))
 
 
-def iniciar_login(prov):
+def _abrir_pty(cmd, env, d):
+    mestre, escravo = pty.openpty()
+    fcntl.ioctl(escravo, termios.TIOCSWINSZ, struct.pack('HHHH', 50, 2000, 0, 0))   # bem largo: o token não quebra a linha
+    p = subprocess.Popen(cmd, stdin=escravo, stdout=escravo, stderr=escravo, env=env, cwd=d, start_new_session=True)
+    os.close(escravo)
+    return p, mestre
+
+
+def _esperar_url(cid):
+    st = _logins[cid]
+    for _ in range(150):
+        urls = re.findall(r'https://[^\s\x07\x1b"\']+', _sem_ansi(st['saida']))
+        url = next((u for u in urls if 'authorize' in u), None)
+        if url:
+            return url
+        if st['proc'].poll() is not None:
+            break
+        time.sleep(0.2)
+    return None
+
+
+def iniciar_login(prov, conta=None):
+    """Começa o login. Claude: tenta primeiro o de 1 ano (`claude setup-token`) e, se o CLI não tiver, o normal.
+    conta: id de uma conta do Claude já conectada para trocar o login dela pelo de 1 ano ("Renovar por 1 ano")."""
     if prov not in ('claude', 'codex'):
         raise RuntimeError('provedor inválido')
+    alvo = None
+    if conta:
+        alvo = next((x for x in contas() if x['id'] == conta and x['provedor'] == prov), None)
+        if not alvo or prov != 'claude':
+            raise RuntimeError('Conta não encontrada para renovar.')
     for cid, st in list(_logins.items()):   # só um login de cada vez
         cancelar_login(cid)
     cid = f'{prov}-{uuid.uuid4().hex[:6]}'
-    d = f'{DIR_CONTAS}/{cid}'
-    os.makedirs(d, mode=0o700)
+    if alvo:
+        d = pasta_conta(alvo)
+        os.makedirs(d, mode=0o700, exist_ok=True)
+    else:
+        d = f'{DIR_CONTAS}/{cid}'
+        os.makedirs(d, mode=0o700)
     env = dict(os.environ, BROWSER='/bin/true', DISPLAY='', TERM='xterm-256color')
-    env['CLAUDE_CONFIG_DIR' if prov == 'claude' else 'CODEX_HOME'] = d
-    cmd = ['claude', 'auth', 'login', '--claudeai'] if prov == 'claude' else ['codex', 'login']
-    mestre, escravo = pty.openpty()
-    fcntl.ioctl(escravo, termios.TIOCSWINSZ, struct.pack('HHHH', 50, 2000, 0, 0))
-    p = subprocess.Popen(cmd, stdin=escravo, stdout=escravo, stderr=escravo, env=env, cwd=d, start_new_session=True)
-    os.close(escravo)
-    _logins[cid] = {'proc': p, 'fd': mestre, 'saida': '', 'prov': prov, 'dir': d, 't0': time.time()}
-    threading.Thread(target=_ler_pty, args=(cid,), daemon=True).start()
-    for _ in range(150):
-        urls = re.findall(r'https://[^\s\x07\x1b"\']+', _sem_ansi(_logins[cid]['saida']))
-        url = next((u for u in urls if 'authorize' in u), None)
+    env.pop('CLAUDE_CODE_OAUTH_TOKEN', None)
+    if not alvo or alvo.get('dir'):
+        env['CLAUDE_CONFIG_DIR' if prov == 'claude' else 'CODEX_HOME'] = d
+    if prov == 'claude':
+        tentativas = [('ano', ['claude', 'setup-token'])] + ([] if alvo else [('normal', ['claude', 'auth', 'login', '--claudeai'])])
+    else:
+        tentativas = [('normal', ['codex', 'login'])]
+    saida = ''
+    for modo, cmd in tentativas:
+        try:
+            p, mestre = _abrir_pty(cmd, env, d)
+        except Exception as ex:
+            saida = str(ex)
+            continue
+        _logins[cid] = {'proc': p, 'fd': mestre, 'saida': '', 'prov': prov, 'dir': d, 't0': time.time(), 'modo': modo,
+                        'renovar': alvo['id'] if alvo else None}
+        threading.Thread(target=_ler_pty, args=(cid,), daemon=True).start()
+        url = _esperar_url(cid)
         if url:
-            log(f'login {cid} iniciado')
-            return {'id': cid, 'url': url, 'precisa_codigo': prov == 'claude'}
-        if p.poll() is not None:
-            break
-        time.sleep(0.2)
-    saida = _sem_ansi(_logins[cid]['saida'])[-300:]
-    cancelar_login(cid)
+            log(f'login {cid} iniciado ({"1 ano" if modo == "ano" else "normal"}{", renovando " + alvo["id"] if alvo else ""})')
+            return {'id': cid, 'url': url, 'precisa_codigo': prov == 'claude', 'ano': modo == 'ano',
+                    'renovar': alvo['id'] if alvo else None}
+        saida = _sem_token(_sem_ansi(_logins[cid]['saida']))[-300:]
+        if modo == 'ano':
+            log(f'login {cid}: setup-token não abriu ({curto(saida.strip(), 120)})' + ('' if alvo else '; tentando o login normal'))
+        cancelar_login(cid, apagar=False)
+    if not alvo:
+        shutil.rmtree(d, ignore_errors=True)
+    if alvo:
+        # (sem a palavra "login": o erro_amigavel trocaria por "conta desconectada")
+        raise RuntimeError('Não deu para começar a conexão de 1 ano: o Claude Code deste aparelho é antigo demais. '
+                           'Atualize (npm i -g @anthropic-ai/claude-code) e tente de novo.')
     raise RuntimeError('Não consegui iniciar o login: ' + saida)
 
 
@@ -459,6 +622,7 @@ def cancelar_login(cid, apagar=True):
     st = _logins.pop(cid, None)
     if not st:
         return
+    st.pop('token', None)
     try:
         os.killpg(st['proc'].pid, signal.SIGTERM)
     except Exception:
@@ -467,8 +631,60 @@ def cancelar_login(cid, apagar=True):
         os.close(st['fd'])
     except Exception:
         pass
-    if apagar and not any(c['id'] == cid for c in contas()):
+    if apagar and not st.get('renovar') and not any(c['id'] == cid or c.get('dir') == st['dir'] for c in contas()):
         shutil.rmtree(st['dir'], ignore_errors=True)
+
+
+def gravar_token_longo(d, token):
+    """Grava o token de 1 ano com permissão 600 (a data do arquivo marca o começo do ano de validade)."""
+    arq = os.path.join(d, TOKEN_LONGO)
+    fd = os.open(arq + '.novo', os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+        os.write(fd, token.encode())
+    finally:
+        os.close(fd)
+    os.replace(arq + '.novo', arq)
+
+
+def _registrar_conta(cid, st):
+    """Login novo deu certo: entra na lista de contas (ou vira a principal num aparelho novo)."""
+    c = {'id': cid, 'provedor': st['prov'], 'dir': st['dir']}
+    info = info_conta(c, fresco=True)
+    if not info['conectada']:
+        return None
+    l = contas()
+    princ = next((x for x in l if x['id'] == f"{st['prov']}-principal"), None)
+    if princ and not princ.get('dir') and not info_conta(princ, fresco=True)['conectada']:
+        # aparelho novo: a primeira conta conectada vira a principal (é a que as gotas usam por padrão)
+        princ['dir'] = st['dir']
+        c = princ
+        _info_cache.pop(princ['id'], None)
+        info = info_conta(princ, fresco=True)
+    else:
+        l.append(c)
+    gravar_json(CONTAS, l)
+    return info
+
+
+def _concluir_ano(cid, st):
+    """setup-token devolveu o token: grava em <pasta da conta>/token-longo e encerra o login."""
+    token = st.pop('token')
+    gravar_token_longo(st['dir'], token)
+    del token
+    cancelar_login(cid, apagar=False)
+    if st.get('renovar'):
+        c = next((x for x in contas() if x['id'] == st['renovar']), None)
+        _info_cache.pop(st['renovar'], None)
+        log(f'login de 1 ano gravado: {st["renovar"]}')
+        publicar('logins', avisos=[])
+        return {'estado': 'ok', 'renovado': True, 'conta': info_conta(c, fresco=True) if c else {}}
+    info = _registrar_conta(cid, st)
+    if not info:
+        shutil.rmtree(st['dir'], ignore_errors=True)
+        return {'estado': 'erro', 'erro': 'O login de 1 ano terminou, mas a conta não respondeu. Tente de novo.'}
+    log(f'conta conectada (login de 1 ano): {cid}')
+    return {'estado': 'ok', 'conta': info}
 
 
 def status_login(cid, esperar=0):
@@ -477,32 +693,26 @@ def status_login(cid, esperar=0):
         c = next((x for x in contas() if x['id'] == cid), None)
         return {'estado': 'ok', 'conta': info_conta(c)} if c else {'estado': 'erro', 'erro': 'login não encontrado'}
     fim = time.time() + esperar
-    while st['proc'].poll() is None and time.time() < fim:
+    while st['proc'].poll() is None and not st.get('token') and time.time() < fim:
         time.sleep(0.5)
+    if st.get('modo') == 'ano':
+        if not st.get('token') and st['proc'].poll() is not None:
+            time.sleep(0.5)   # o leitor pode ainda estar com o fim da saída
+        if st.get('token'):
+            return _concluir_ano(cid, st)
     rc = st['proc'].poll()
     if rc is None:
         if time.time() - st['t0'] > 900:
             cancelar_login(cid)
             return {'estado': 'erro', 'erro': 'O login expirou. Tente de novo.'}
         return {'estado': 'aguardando'}
-    c = {'id': cid, 'provedor': st['prov'], 'dir': st['dir']}
-    info = info_conta(c, fresco=True)
-    if rc == 0 and info['conectada']:
-        l = contas()
-        princ = next((x for x in l if x['id'] == f"{st['prov']}-principal"), None)
-        if princ and not princ.get('dir') and not info_conta(princ, fresco=True)['conectada']:
-            # aparelho novo: a primeira conta conectada vira a principal (é a que as gotas usam por padrão)
-            princ['dir'] = st['dir']
-            c = princ
-            _info_cache.pop(princ['id'], None)
-            info = info_conta(princ, fresco=True)
-        else:
-            l.append(c)
-        gravar_json(CONTAS, l)
-        cancelar_login(cid, apagar=False)
-        log(f'conta conectada: {cid}')
-        return {'estado': 'ok', 'conta': info}
-    erro = _sem_ansi(st['saida']).strip().splitlines()[-1:] or ['']
+    if st.get('modo') != 'ano' and rc == 0:
+        info = _registrar_conta(cid, st)
+        if info:
+            cancelar_login(cid, apagar=False)
+            log(f'conta conectada: {cid}')
+            return {'estado': 'ok', 'conta': info}
+    erro = _sem_token(_sem_ansi(st['saida'])).strip().splitlines()[-1:] or ['']
     cancelar_login(cid)
     return {'estado': 'erro', 'erro': 'O login não terminou: ' + erro[0][:200]}
 
@@ -518,13 +728,13 @@ def enviar_codigo(cid, codigo):
     os.write(st['fd'], (codigo + '\r').encode())
     fim = time.time() + 60
     while time.time() < fim:
-        if st['proc'].poll() is not None:
+        if st['proc'].poll() is not None or st.get('token'):
             return status_login(cid)
         novo = _sem_ansi(st['saida'][antes:])
         # o Claude pede o código de novo quando ele não serve
         if novo.count('Paste code here') >= 1 and novo.rstrip().endswith('>'):
             linhas = [l.strip() for l in novo.splitlines() if l.strip() and 'Paste code here' not in l and codigo[:10] not in l]
-            msg = linhas[-1] if linhas else ''
+            msg = _sem_token(linhas[-1]) if linhas else ''
             if 'full code' in msg:
                 msg = 'Esse código está incompleto. Copie tudo, inclusive o # do meio, e cole de novo.'
             elif msg:
@@ -534,6 +744,58 @@ def enviar_codigo(cid, codigo):
             return {'estado': 'codigo_invalido', 'erro': msg}
         time.sleep(0.4)
     return status_login(cid)
+
+
+def renovar_codex(c):
+    """Codex (login do ChatGPT) se renova quando é usado: uma chamada mínima basta para a conta parada não perder o login."""
+    try:
+        r = subprocess.run(['codex', 'exec', '--skip-git-repo-check', 'Responda apenas: ok'], env=_env_de(c, 'codex'),
+                           capture_output=True, text=True, timeout=180, cwd=tempfile.gettempdir(), stdin=subprocess.DEVNULL)
+        return r.returncode == 0
+    except Exception as ex:
+        log(f'renovar codex {c.get("id")}: {ex}')
+        return False
+
+
+def manter_logins(avisar=True):
+    """Uma vez por dia: renova os logins do ChatGPT parados há mais de 5 dias e avisa dos logins do Claude perto de vencer."""
+    avisos = []
+    for c in contas():
+        v = validade_login(c)
+        if c['provedor'] == 'codex' and v.get('login') == 'chatgpt':
+            if v.get('renovado_dias') is None or v['renovado_dias'] > RENOVAR_CODEX_DIAS:
+                ok = renovar_codex(c)
+                _info_cache.pop(c['id'], None)
+                log(f'login do ChatGPT {c["id"]}: {"renovado" if ok else "não renovou"}')
+                if not ok:
+                    avisos.append({'conta': c['id'], 'provedor': 'codex', 'etapa': 'codex',
+                                   'texto': 'Não consegui renovar sozinha o login do ChatGPT. Se as gotas do Codex pararem, '
+                                            'conecte a conta de novo em Configurações → Contas.'})
+        elif c['provedor'] == 'claude' and v.get('login') and v.get('dias') is not None and v['dias'] < AVISAR_LOGIN_DIAS:
+            email = (_info_cache.get(c['id']) or (0, {}))[1].get('email') or ''
+            nome = 'do Claude' + (f' ({email})' if email else '')
+            if v['dias'] < 0:
+                txt, etapa = f'O login {nome} venceu em {v["vence_txt"]}.', 'vencido'
+            else:
+                txt = f'O login {nome} vence em {v["vence_txt"]}' + (' (hoje).' if v['dias'] == 0 else f' (faltam {v["dias"]} dia(s)).')
+                etapa = '1' if v['dias'] <= 1 else '7'
+            avisos.append({'conta': c['id'], 'provedor': 'claude', 'etapa': etapa, 'dias': v['dias'], 'vence': v.get('vence'),
+                           'texto': txt + ' Toque em “Renovar por 1 ano” em Configurações → Contas para não precisar entrar de '
+                                          'novo por um ano.'})
+    if avisos:
+        publicar('logins', avisos=avisos)
+    if avisar:   # no chat (e na notificação do celular/computador) só uma vez por etapa: 7 dias, 1 dia, vencido
+        cfg = ler_json(AGENDA, {})
+        ja = cfg.get('logins_avisos') or {}
+        novos = [a for a in avisos if ja.get(a['conta']) != a['etapa']]
+        cfg['logins_avisos'] = {a['conta']: a['etapa'] for a in avisos}
+        gravar_json(AGENDA, cfg)
+        if novos:
+            try:
+                publicar_mensagem(gota_terminal(), '🔑 ' + '\n\n'.join(a['texto'] for a in novos), titulo='Renovar login')
+            except Exception as ex:
+                log(f'aviso de login: {ex}')
+    return avisos
 
 
 def remover_conta(cid):
@@ -553,9 +815,9 @@ def remover_conta(cid):
 
 # ---------- parar e corrigir uma gota no meio da resposta ----------
 # Guarda o processo (claude -p / codex exec) que cada gota está rodando agora, para que a rota /parar consiga
-# matá-lo (com os filhos) e o /chat que esperava responda "⏹️ Parei." sem tentar de novo.
+# matá-lo (com os filhos) e o /chat que esperava responda "Parei." sem tentar de novo.
 
-RESPOSTA_PARADO = '⏹️ Parei.'
+RESPOSTA_PARADO = 'Parei.'
 _procs, _trava_procs = {}, threading.Lock()
 
 
@@ -611,7 +873,7 @@ def checar_parado(proc):
 def responder_claude(g, texto):
     p = persona_de(g)
     versao = hashlib.sha1((p + (g.get('modelo') or '') + (g.get('conta') or '')).encode()).hexdigest()[:10]
-    e = estado(g['id'])
+    e = estado(_sk(g))
     sid = e.get('id') if e.get('versao') == versao else None
     cmd = ['claude', '-p', '--output-format', 'json', '--append-system-prompt', p, '--permission-mode', 'bypassPermissions']
     if g.get('modelo'):
@@ -629,7 +891,7 @@ def responder_claude(g, texto):
     pr = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=CASA,
                           start_new_session=True,   # para o /parar matar o grupo todo
                           env=dict(env_conta(g.get('conta') or 'claude-principal', 'claude'), GOTA_ID=g['id']))
-    registrar_proc(g['id'], pr)
+    registrar_proc(_sk(g), pr)
     try:
         saida, erros = pr.communicate(texto, timeout=1800)
     except subprocess.TimeoutExpired:
@@ -639,23 +901,26 @@ def responder_claude(g, texto):
             pr.kill()
         saida, erros = pr.communicate()
     finally:
-        soltar_proc(g['id'], pr)
+        soltar_proc(_sk(g), pr)
     if getattr(pr, '_parado', False) and not sid:
-        gravar_json(f'{EST}/{g["id"]}.json', {'id': novo, 'versao': versao})
+        gravar_json(f'{EST}/{_sk(g)}.json', {'id': novo, 'versao': versao})
     checar_parado(pr)   # a pessoa parou: não refaz
     r = subprocess.CompletedProcess(cmd, pr.returncode, saida, erros)
     try:
         o = json.loads(r.stdout)
     except Exception:
         if sid:
-            gravar_json(f'{EST}/{g["id"]}.json', {})
+            gravar_json(f'{EST}/{_sk(g)}.json', {})
             return responder_claude(g, texto)
         raise RuntimeError((r.stderr or r.stdout)[:300])
     if o.get('is_error'):
         # erro "embrulhado" na resposta (ex.: "Not logged in"): não mostrar como se fosse a fala da gota
         raise RuntimeError(str(o.get('result') or o.get('subtype') or 'erro do Claude')[:300])
+    u_ = o.get('usage') or {}
+    registrar_uso('claude', g['id'], (u_.get('input_tokens') or 0) + (u_.get('cache_read_input_tokens') or 0)
+                  + (u_.get('cache_creation_input_tokens') or 0), u_.get('output_tokens') or 0, o.get('total_cost_usd') or 0)
     if o.get('session_id'):
-        gravar_json(f'{EST}/{g["id"]}.json', {'id': o['session_id'], 'versao': versao})
+        gravar_json(f'{EST}/{_sk(g)}.json', {'id': o['session_id'], 'versao': versao})
         lista = f'{PASTA}/sessoes-robo.txt'
         if o['session_id'] not in (open(lista).read() if os.path.exists(lista) else ''):
             open(lista, 'a').write(o['session_id'] + '\n')
@@ -667,7 +932,7 @@ def responder_claude(g, texto):
 def responder_codex(g, texto):
     p = persona_de(g)
     versao = hashlib.sha1((p + (g.get('modelo') or '') + (g.get('conta') or '')).encode()).hexdigest()[:10]
-    e = estado(g['id'])
+    e = estado(_sk(g))
     sid = e.get('id') if e.get('versao') == versao else None
     cmd = ['codex', 'exec', '--skip-git-repo-check', '--json', '--dangerously-bypass-approvals-and-sandbox']   # o sandbox (bwrap) não roda no proot
     if g.get('modelo'):
@@ -682,7 +947,7 @@ def responder_codex(g, texto):
     pr = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=CASA,
                           env=dict(env_conta(g.get('conta') or 'codex-principal', 'codex'), GOTA_MCP_TOKEN=token_hook()),
                           start_new_session=True)   # para o /parar matar o grupo todo
-    registrar_proc(g['id'], pr)
+    registrar_proc(_sk(g), pr)
     pr.stdin.write(entrada)
     pr.stdin.close()
     morte = threading.Timer(1800, pr.kill)
@@ -700,19 +965,21 @@ def responder_codex(g, texto):
             novo_id = ev.get('thread_id')
         elif ev.get('type') == 'item.completed' and (ev.get('item') or {}).get('type') == 'agent_message':
             resp.append(ev['item'].get('text', ''))
+        elif ev.get('type') == 'turn.completed' and isinstance(ev.get('usage'), dict):
+            registrar_uso('codex', g['id'], ev['usage'].get('input_tokens') or 0, ev['usage'].get('output_tokens') or 0, 0)
         elif ev.get('type') in ('error', 'turn.failed'):
             erro = json.dumps(ev, ensure_ascii=False)[:200]
     pr.wait()
     morte.cancel()
-    soltar_proc(g['id'], pr)
+    soltar_proc(_sk(g), pr)
     checar_parado(pr)   # a pessoa parou: não refaz
     stderr = pr.stderr.read()
     if not resp:
         if sid:   # sessão velha/quebrada: começa outra
-            gravar_json(f'{EST}/{g["id"]}.json', {})
+            gravar_json(f'{EST}/{_sk(g)}.json', {})
             return responder_codex(g, texto)
         raise RuntimeError(erro or (stderr or 'o Codex não respondeu')[-300:])
-    gravar_json(f'{EST}/{g["id"]}.json', {'id': novo_id or sid, 'versao': versao})
+    gravar_json(f'{EST}/{_sk(g)}.json', {'id': novo_id or sid, 'versao': versao})
     return limpar(resp[-1]) or '(sem resposta)'
 
 
@@ -739,7 +1006,7 @@ def responder_api(g, texto, anexos=None):
         return 'Escolha um modelo para mim no app Gota (editar gota → Modelo).'
     p = persona_de(g)
     versao = hashlib.sha1((p + g['modelo'] + prov).encode()).hexdigest()[:10]
-    e = estado(g['id'])
+    e = estado(_sk(g))
     hist = e.get('historico', []) if e.get('versao') == versao else []
     imagens = [a for a in (anexos or []) if a.lower().endswith(('.png', '.jpg', '.jpeg', '.webp', '.gif'))]
     outros = [os.path.basename(a) for a in (anexos or []) if a not in imagens]
@@ -761,7 +1028,7 @@ def responder_api(g, texto, anexos=None):
             corpo = ex.read().decode(errors='ignore')[:300]
             log(f'{prov} {ex.code}: {corpo}')
             if ex.code == 429:
-                return 'Esse modelo está congestionado agora (limite do provedor). 😅 Tente de novo daqui a pouco ou escolha outro modelo para mim.'
+                return 'Esse modelo está congestionado agora (limite do provedor). Tente de novo daqui a pouco ou escolha outro modelo para mim.'
             if ex.code in (401, 403):
                 return f'O {CATALOGO[prov]["nome"]} recusou a chave. Confira a chave no app Gota, em Provedores.'
             if ex.code == 402:
@@ -772,9 +1039,11 @@ def responder_api(g, texto, anexos=None):
                 subprocess.run(['ollama', 'list'], capture_output=True, timeout=60)
                 continue
             raise
+    u_ = o.get('usage') or {}
+    registrar_uso(prov, g.get('_sessao') or g['id'], u_.get('prompt_tokens') or 0, u_.get('completion_tokens') or 0, 0)
     resp = limpar(o['choices'][0]['message'].get('content') or '') or '(sem resposta)'
     hist.append({'role': 'assistant', 'content': resp})
-    gravar_json(f'{EST}/{g["id"]}.json', {'versao': versao, 'historico': hist[-40:]})
+    gravar_json(f'{EST}/{_sk(g)}.json', {'versao': versao, 'historico': hist[-40:]})
     return resp
 
 
@@ -827,7 +1096,7 @@ def erro_amigavel(t):
     b = (t or '').lower()
     regras = [
         (('not logged in', 'please run /login', 'invalid api key', 'oauth token', 'authentication', '401', 'unauthorized', 'login'),
-         'Sua conta parece desconectada. Toque na ⚙️ e conecte de novo.'),
+         'Sua conta parece desconectada. Toque na engrenagem e conecte de novo.'),
         (('rate limit', 'usage limit', 'limit reached', '429', 'quota', 'overloaded', '529'),
          'O limite de uso da sua conta acabou por agora. Tente mais tarde ou use outra conta.'),
         (('timed out', 'timeout', 'temporarily unavailable', 'connection', 'network', 'getaddrinfo', 'econn', 'enotfound', 'name resolution'),
@@ -901,6 +1170,12 @@ def publicar(tipo, **k):
         _eventos.append(e)
         del _eventos[:-300]
         _ev.notify_all()
+    try:
+        repassar_evento(e)   # rede v2: os outros aparelhos que estão olhando este servidor
+    except NameError:
+        pass
+    except Exception as ex:
+        log(f'repassar evento: {ex}')
     return e
 
 
@@ -945,7 +1220,8 @@ def publicar_mensagem(gid, texto, titulo=''):
         e['pendente'] = (e.get('pendente') or [])[-4:] + [texto[:6000]]
         gravar_json(f'{EST}/{gid}.json', e)
     publicar('mensagem', **m)
-    if PC and time.time() - _ultimo_poll[0] > 60:   # janela da Gota fechada: avisa pela notificação do sistema
+    conversa_add(gid, 'ela', texto, titulo=titulo, origem='aviso', id_caixa=m['id'])
+    if PC and not SEM_TELA and time.time() - _ultimo_poll[0] > 60:   # janela da Gota fechada: avisa pela notificação do sistema
         try:
             subprocess.Popen(['notify-send', '-a', 'Gota', '-i', 'dialog-information', titulo or 'Gota', curto(texto, 200)],
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -1027,16 +1303,57 @@ def receber_hook(d, gota_env):
         publicar('aviso', gota=gid, origem=origem, texto=curto(m))
 
 
+DOCK_CFG = f'{PASTA}/flutuante.json'   # o dock do computador (flutuante.py) relê este arquivo sozinho
+
+
+def dock_config(d):
+    """Configurações › Dock: mostrar, lado, altura, tamanho, ocultar, gotas dos outros servidores e quais gotas."""
+    c = ler_json(DOCK_CFG, {})
+    m = d.get('mudar') if isinstance(d.get('mudar'), dict) else {}
+    if m:
+        if 'mostrar' in m:
+            c['mostrar'] = bool(m['mostrar'])
+        if m.get('lado') in ('direita', 'esquerda'):
+            c['lado'] = m['lado']
+        if 'altura' in m:
+            c['altura'] = max(0.0, min(1.0, float(m['altura'] or 0)))
+        if 'tamanho' in m:
+            c['tamanho'] = max(70, min(140, int(m['tamanho'] or 100)))
+        if 'ocultar' in m:
+            c['ocultar'] = bool(m['ocultar'])
+        if 'remotas' in m:
+            c['remotas'] = bool(m['remotas'])
+        if 'gotas' in m and isinstance(m['gotas'], list):
+            c['gotas'] = [str(x)[:90] for x in m['gotas'] if x][:50]
+        gravar_json(DOCK_CFG, c)
+        if PC and c.get('mostrar', True) and not SEM_TELA:   # o dock estava fechado ("esconder até reiniciar"): liga de novo
+            try:
+                pid = int(open(f'{PASTA}/flutuante.pid').read().strip() or 0)
+                vivo = pid > 0 and 'flutuante' in open(f'/proc/{pid}/cmdline').read()
+            except Exception:
+                vivo = False
+            if not vivo and os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flutuante.py')):
+                subprocess.Popen(['python3', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flutuante.py')],
+                                 env=dict(os.environ, GDK_BACKEND='x11'), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL, start_new_session=True)
+    return {'mostrar': c.get('mostrar', True), 'lado': c.get('lado', 'direita'), 'altura': c.get('altura', 0.45),
+            'tamanho': c.get('tamanho', 100), 'ocultar': bool(c.get('ocultar')), 'remotas': c.get('remotas', True),
+            'gotas': c.get('gotas') or [], 'pc': PC}
+
+
 def pedir_aprovacao(d, gota_env):
     """PermissionRequest do Claude do terminal: pergunta pela gota; sem resposta, cai na pergunta normal do terminal."""
     tool = d.get('tool_name') or ''
-    if gota_env or tool in ('AskUserQuestion', 'ExitPlanMode') or time.time() - _ultimo_poll[0] > 75:
+    if ler_json(CONFIG, {}).get('aprov_terminal', True) is False:   # Configurações › Uso do computador
+        return {}
+    if gota_env or tool in ('AskUserQuestion', 'ExitPlanMode') or (time.time() - _ultimo_poll[0] > 75 and not assinantes_ativos()):
         return {}
     inp = d.get('tool_input') if isinstance(d.get('tool_input'), dict) else {}
     detalhe = inp.get('command') or inp.get('file_path') or inp.get('url') or json.dumps(inp, ensure_ascii=False)
     aid = uuid.uuid4().hex[:8]
     a = {'resposta': None}
-    a['ev'] = publicar('aprovar', id=aid, gota=gota_terminal(), texto=descrever(tool, inp), detalhe=str(detalhe)[:500])
+    a['ev'] = publicar('aprovar', id=aid, gota=gota_terminal(), texto=descrever(tool, inp), detalhe=str(detalhe)[:500],
+                       servidor_nome=nome_local())
     with _ev:
         _aprov[aid] = a
         fim = time.time() + 100
@@ -1055,9 +1372,10 @@ def pedir_aprovacao(d, gota_env):
 
 
 def responder_aprovacao(aid, resposta):
+    """Vale a primeira resposta (de qualquer janela ou aparelho); as outras recebem "aprovado" e fecham o cartão."""
     with _ev:
         a = _aprov.get(aid)
-        if a and resposta in ('permitir', 'negar', 'terminal'):
+        if a and a['resposta'] is None and resposta in ('permitir', 'negar', 'terminal'):
             a['resposta'] = resposta
             _ev.notify_all()
             return True
@@ -1140,7 +1458,7 @@ def executar_maos(c):
     if res.get('confirmar'):
         aid = uuid.uuid4().hex[:8]
         a = {'resposta': None}
-        a['ev'] = publicar('aprovar', id=aid, gota='gota', texto='🖐️ ' + res['confirmar'], detalhe='')
+        a['ev'] = publicar('aprovar', id=aid, gota='gota', texto=res['confirmar'], detalhe='')
         with _ev:
             _aprov[aid] = a
             fim = time.time() + 120
@@ -1269,7 +1587,7 @@ def processar_reuniao(rid, titulo):
         with open(dest, 'w') as f:
             f.write(f'# {titulo or "Reunião"} ({quando}, {max(1, round(segundos / 60))} min)\n\n{resumo}\n\n---\n\n## Transcrição\n\n{texto}\n')
         st['estado'] = 'pronta'
-        publicar_mensagem(gid, f'📝 Reunião transcrita ({max(1, round(segundos / 60))} min).\n\n{limpar(resumo)}\n\n'
+        publicar_mensagem(gid, f'Reunião transcrita ({max(1, round(segundos / 60))} min).\n\n{limpar(resumo)}\n\n'
                                f'Texto completo: Documentos › Reuniões › {nome_arq}.md', 'Reunião transcrita')
         log(f'reunião {rid} pronta ({segundos:.0f}s)')
     except Exception as ex:
@@ -1292,19 +1610,19 @@ PROMPT_SEMANA = ('Faça o resumo da minha semana (últimos 7 dias), curto e em t
                  '2) arquivos novos importantes em /sdcard/Documents e /sdcard/Download, se der para ler, '
                  '3) pendências que ficaram abertas. Termine com 3 sugestões para a semana.')
 PILULAS_PADRAO = [
-    {'id': 'organizar', 'rotulo': '📝 Organizar o dia', 'texto': 'Me ajuda a organizar o meu dia: pergunte o que eu preciso fazer e monte uma lista curta, por prioridade.'},
-    {'id': 'ideias', 'rotulo': '💡 Ideias', 'texto': 'Me dá 3 ideias rápidas e criativas. Antes, pergunte sobre o que eu quero ideias.'},
-    {'id': 'uso', 'rotulo': '📊 Uso', 'acao': 'uso'},
-    {'id': 'print', 'rotulo': '📸 Print', 'acao': 'print'},
-    {'id': 'semana', 'rotulo': '🗓️ Semana', 'texto': PROMPT_SEMANA},
+    {'id': 'organizar', 'rotulo': 'Organizar o dia', 'texto': 'Me ajuda a organizar o meu dia: pergunte o que eu preciso fazer e monte uma lista curta, por prioridade.'},
+    {'id': 'ideias', 'rotulo': 'Ideias', 'texto': 'Me dá 3 ideias rápidas e criativas. Antes, pergunte sobre o que eu quero ideias.'},
+    {'id': 'uso', 'rotulo': 'Uso', 'acao': 'uso'},
+    {'id': 'print', 'rotulo': 'Print', 'acao': 'print'},
+    {'id': 'semana', 'rotulo': 'Semana', 'texto': PROMPT_SEMANA},
 ]
 
 # atalhos que chegaram depois: entram uma vez na lista de quem já tinha a Gota (na frente)
 PILULAS_NOVAS = [
-    {'id': 'explicar', 'rotulo': '🔎 O que é isso?', 'acao': 'explicar'},
-    {'id': 'perdi', 'rotulo': '📬 O que perdi?', 'texto': 'O que eu perdi? Veja minhas notificações (e, se precisar, abra as '
+    {'id': 'explicar', 'rotulo': 'O que é isso?', 'acao': 'explicar'},
+    {'id': 'perdi', 'rotulo': 'O que perdi?', 'texto': 'O que eu perdi? Veja minhas notificações (e, se precisar, abra as '
      'conversas com as Mãos) e me faça um resumo curto por pessoa ou grupo, destacando o que precisa da minha resposta.'},
-    {'id': 'responder', 'rotulo': '✍️ Responder', 'texto': 'Veja nas notificações as mensagens que estão esperando minha '
+    {'id': 'responder', 'rotulo': 'Responder', 'texto': 'Veja nas notificações as mensagens que estão esperando minha '
      'resposta e sugira uma resposta curta para cada uma, no meu jeito de escrever. Mostre as sugestões numeradas e só envie '
      '(com maos responder) as que eu aprovar.'},
 ]
@@ -1321,6 +1639,14 @@ def pilulas():
         l = [x for x in PILULAS_NOVAS if x['id'] not in ids] + l
         gravar_json(PILULAS, l)
         cfg['pilulas_v2'] = True
+        gravar_json(AGENDA, cfg)
+    if not cfg.get('pilulas_v3'):   # atalhos padrão perderam o emoji do rótulo (só os que ninguém editou)
+        antigos = {'📝 Organizar o dia', '💡 Ideias', '📊 Uso', '📸 Print', '🗓️ Semana', '🔎 O que é isso?', '📬 O que perdi?', '✍️ Responder'}
+        for x in l:
+            if x.get('rotulo') in antigos:
+                x['rotulo'] = x['rotulo'].split(' ', 1)[1]
+        gravar_json(PILULAS, l)
+        cfg['pilulas_v3'] = True
         gravar_json(AGENDA, cfg)
     return l
 
@@ -1376,7 +1702,7 @@ def uso():
         try:
             if c['provedor'] == 'claude':
                 cred = ler_json(os.path.join(c.get('dir') or os.path.expanduser('~/.claude'), '.credentials.json'), {})
-                tok = (cred.get('claudeAiOauth') or {}).get('accessToken', '')
+                tok = (cred.get('claudeAiOauth') or {}).get('accessToken', '') or token_longo(c)   # conta só com o login de 1 ano
                 req = urllib.request.Request('https://api.anthropic.com/api/oauth/usage', headers={
                     'Authorization': f'Bearer {tok}', 'anthropic-beta': 'oauth-2025-04-20', 'User-Agent': 'claude-code/2.1.329'})
                 d = json.loads(urllib.request.urlopen(req, timeout=20).read())
@@ -1417,7 +1743,7 @@ def uso():
     for s in saida:
         partes = [f'{i["nome"]}: {i["pct"]}%' + (f' (renova {i["renova"]})' if i['renova'] else '') for i in s['itens']]
         linhas.append(f'{s["conta"]}\n' + ('\n'.join('• ' + p for p in partes) if partes else '• sem dados') + (f'\n({s["obs"]})' if s['obs'] else ''))
-    r = {'contas': saida, 'texto': '📊 Uso dos planos\n\n' + ('\n\n'.join(linhas) if linhas else 'Nenhuma conta conectada ainda. Conecte a sua em Configurações › Contas.')}
+    r = {'contas': saida, 'texto': 'Uso dos planos\n\n' + ('\n\n'.join(linhas) if linhas else 'Nenhuma conta conectada ainda. Conecte a sua em Configurações › Contas.')}
     _uso_cache[:] = [time.time(), r]
     return r
 
@@ -1433,7 +1759,7 @@ def resumo_semanal():
         os.makedirs(PASTA_GOTA_SD, exist_ok=True)
         with open(f'{PASTA_GOTA_SD}/Resumo da semana {time.strftime("%Y-%m-%d")}.md', 'w') as f:
             f.write(f'# Resumo da semana ({time.strftime("%d/%m/%Y")})\n\n{txt}\n')
-        publicar_mensagem(gid, '🗓️ Resumo da semana\n\n' + limpar(txt), 'Resumo da semana')
+        publicar_mensagem(gid, 'Resumo da semana\n\n' + limpar(txt), 'Resumo da semana')
         log('resumo semanal pronto')
     except Exception as ex:
         log(f'resumo semanal erro: {ex}')
@@ -1587,6 +1913,9 @@ AJUDA = """Comandos do aparelho:
 Para CRIAR lembrete ou rotina use o botão de ação lembrete (a pessoa toca para confirmar)."""
 CMDS = ('agenda', 'agendas', 'evento', 'evento-novo', 'evento-alterar', 'evento-apagar', 'contatos', 'lembretes', 'rede')
 a = sys.argv[1:]
+if a[:1] == ['servidor']:   # gota servidor …: este cérebro como servidor da Conta Gota (parear, convite, nome…)
+    os.environ.setdefault('GOTA_DIR', 'PASTA_GOTA'); os.environ.setdefault('GOTA_PORTA', 'PORTA_GOTA')
+    os.execvp('python3', ['python3', 'CODIGO_GOTA/gota_servidor.py'] + a[1:])
 if not a or a[0] not in CMDS:
     print(AJUDA); sys.exit(0 if not a or a[0] in ('ajuda', 'help') else 2)
 
@@ -1727,7 +2056,7 @@ def preparar_evento(c):
         l.append(r)
         gravar_json(AGENDA_PEND, l[-100:], privado=True)
     if acao == 'evento_novo':
-        txt = (f'📅 Novo compromisso: {campos["titulo"]}\nQuando: {_quando_evento(ini, fim, dia_todo)}'
+        txt = (f'Novo compromisso: {campos["titulo"]}\nQuando: {_quando_evento(ini, fim, dia_todo)}'
                + (f'\nOnde: {campos["local"]}' if campos.get('local') else '')
                + (f'\nObs.: {campos["descricao"][:200]}' if campos.get('descricao') else '')
                + f'\n\n[[opções: Salvar na agenda {r["id"]} | Descartar {r["id"]}]]')
@@ -1737,10 +2066,10 @@ def preparar_evento(c):
         if ini or fim: mud.append('quando: ' + (_quando_evento(ini, fim, dia_todo) if ini else f'termina {fim:%d/%m %H:%M}'))
         if 'local' in campos: mud.append(f'local: {campos["local"]}')
         if 'descricao' in campos: mud.append('descrição nova')
-        txt = (f'✏️ Mudar compromisso:\n{atual}\n\nFica assim → ' + '; '.join(mud)
+        txt = (f'Mudar compromisso:\n{atual}\n\nFica assim → ' + '; '.join(mud)
                + f'\n\n[[opções: Alterar evento {r["id"]} | Descartar {r["id"]}]]')
     else:
-        txt = f'🗑️ Apagar compromisso:\n{atual}\n\n[[opções: Apagar evento {r["id"]} | Descartar {r["id"]}]]'
+        txt = f'Apagar compromisso:\n{atual}\n\n[[opções: Apagar evento {r["id"]} | Descartar {r["id"]}]]'
     log(f'agenda: {acao} preparado {r["id"]}')
     return {'ok': 'Preparado (NADA mudou ainda). Termine sua mensagem com este bloco, exatamente igual (a pessoa decide no botão):\n\n' + txt}
 
@@ -1767,7 +2096,7 @@ def executar_evento(rid):
             x['estado'] = 'feito' if res.get('ok') else 'pendente'
             gravar_json(AGENDA_PEND, l, privado=True)
     log(f'agenda: {r["acao"]} {rid} → {"ok" if res.get("ok") else res.get("erro", "")[:80]}')
-    return ('✅ ' + res['ok']) if res.get('ok') else ('⚠️ Não consegui: ' + str(res.get('erro') or 'o aparelho não respondeu'))
+    return res['ok'] if res.get('ok') else ('Não consegui: ' + str(res.get('erro') or 'o aparelho não respondeu'))
 
 
 def descartar_evento(rid):
@@ -1843,23 +2172,23 @@ def tratar_botao(g, verbo, rid):
             lembrar_gota(g['id'], f'(A pessoa abriu o e-mail {rid} no app de e-mail dela, já preenchido'
                          + (f' para {r["para"]}' if r.get('para') else '') + f', assunto "{r["assunto"][:80]}". '
                          'Quem envia é ela, no app; você não sabe se ela enviou.)')
-            return {'resposta': ('✉️ Abri o seu app de e-mail já preenchido: confira e toque em Enviar lá. '
+            return {'resposta': ('Abri o seu app de e-mail já preenchido: confira e toque em Enviar lá. '
                                  'Se não abriu, toque no botão abaixo.\n' + E.marca_acao(acao)), 'abrir': acao}
         if verbo in ('enviar e-mail', 'enviar pela gota') and pe['tipo'] == 'email':
             r, aviso = E.enviar(rid)
             log(f'e-mail {rid} enviado (conta {r["conta"]})')
             lembrar_gota(g['id'], f'(O e-mail {rid} para {r["para"]}, assunto "{r["assunto"][:80]}", foi ENVIADO pela pessoa no botão.)')
-            return {'resposta': f'✅ E-mail enviado de {r["de"]} para {r["para"]}.{aviso}'}
+            return {'resposta': f'E-mail enviado de {r["de"]} para {r["para"]}.{aviso}'}
         if verbo in ('mover e-mail', 'apagar e-mail') and pe['tipo'] in ('mover', 'lixeira'):
             r = E.executar_mover(rid)
             log(f'e-mail {rid}: {r["tipo"]} ok')
             lembrar_gota(g['id'], f'(Pedido {rid} feito: e-mail movido para "{r["destino_nome"]}".)')
-            return {'resposta': f'✅ Pronto: movi para "{r["destino_nome"]}".' if r['tipo'] == 'mover' else '✅ Pronto: mandei para a lixeira.'}
+            return {'resposta': f'Pronto: movi para "{r["destino_nome"]}".' if r['tipo'] == 'mover' else 'Pronto: mandei para a lixeira.'}
         if verbo in ('enviar e-mail', 'enviar pela gota') and pe['tipo'] == 'email_app':
             return {'resposta': 'Este rascunho é para o seu app de e-mail: toque em "Abrir no app de e-mail" (lá você toca em Enviar).'}
     except E.Erro as ex:
         log(f'e-mail {rid}: {verbo} falhou')
-        return {'resposta': f'⚠️ Não consegui: {ex}'}
+        return {'resposta': f'Não consegui: {ex}'}
     if verbo == 'editar' and pe['tipo'] in ('email', 'email_app'):
         if pe['estado'] == 'enviado':
             return {'resposta': 'Esse e-mail já foi enviado.'}
@@ -1881,9 +2210,22 @@ def agendador():
             verificar_lembretes()
         except Exception as ex:
             log(f'lembretes: {ex}')
+        try:
+            verificar_fluxos()
+        except Exception as ex:
+            log(f'fluxos: {ex}')
         n += 1
         if n % 15:
             continue
+        try:
+            hoje = time.strftime('%Y-%m-%d')
+            if ler_json(AGENDA, {}).get('logins_dia') != hoje:   # logins (Claude perto de vencer, ChatGPT parado): 1x por dia
+                cfg = ler_json(AGENDA, {})
+                cfg['logins_dia'] = hoje
+                gravar_json(AGENDA, cfg)
+                threading.Thread(target=manter_logins, daemon=True, name='logins').start()
+        except Exception as ex:
+            log(f'logins: {ex}')
         try:
             lt = time.localtime()
             semana = time.strftime('%G-%V')
@@ -1909,6 +2251,9 @@ def gotas_rede():
         if not g.get('visivel', True):
             continue
         x = {'id': g['id'], 'nome': g['nome'], 'cor': g.get('cor', 'azul'), 'provedor': g.get('provedor', '')}
+        for k in ('papel', 'forma', 'roupa'):
+            if g.get(k):
+                x[k] = g[k]
         if g.get('persona'):
             x['descricao'] = g['persona'][:160]
         l.append(x)
@@ -1977,8 +2322,10 @@ def resposta_rede_chegou(m, info):
 
 
 REDE = R.Rede(PASTA, executar=executar_pedido_rede, ao_responder=resposta_rede_chegou, gotas=gotas_rede,
-              app='computador' if PC else 'produto',
-              log=log) if R is not None else None
+              app='computador' if PC else 'produto', log=log,
+              servir=lambda op, a, m: servir_v2(op, a, m),                 # rede v2: este cérebro é um servidor de gotas
+              ao_evento=lambda de, nome, evs: ao_evento_remoto(de, nome, evs),
+              extra_presenca=lambda: info_servidor()) if R is not None else None
 
 
 def rede_lista():
@@ -2180,13 +2527,2420 @@ def abrir_no_pc(d):
             return {'erro': 'Arquivo não encontrado.'}
     elif not re.match(r'(https?://|mailto:)', alvo):
         return {'erro': 'Endereço inválido.'}
+    if SEM_TELA:
+        return {'erro': 'Este servidor não tem tela: baixe o arquivo pelo app ou pela janela de outro aparelho.'}
     subprocess.Popen(['xdg-open', alvo], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     return {'ok': True}
 
 
+# ====================== conversa (a mesma para o app, a janela do PC e os outros aparelhos) ======================
+# O histórico de cada gota fica também aqui no cérebro (conversas/<gota>.jsonl), para os outros aparelhos da conta
+# verem a conversa completa (rede v2). O app do celular continua com o histórico próprio dele.
+
+CONVERSAS = f'{PASTA}/conversas'
+LIDAS = f'{PASTA}/conversas-lidas.json'
+os.makedirs(CONVERSAS, mode=0o700, exist_ok=True)
+_trava_conv = threading.Lock()
+CONV_MAX_BYTES = 3 * 1024 * 1024
+
+
+def _arq_conversa(gid):
+    gid = str(gid or '')
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,40}', gid):
+        raise ValueError('gota inválida')
+    return f'{CONVERSAS}/{gid}.jsonl'
+
+
+def conversa_add(gid, de, texto, **extra):
+    """Guarda uma mensagem no histórico da gota e avisa as janelas (e os aparelhos que assinaram) com o evento "conversa".
+    de: 'eu' (a pessoa), 'ela' (a gota) ou 'sistema'. lida=True: quem pediu já está vendo (não conta como não lida)."""
+    lida = extra.pop('lida', False)
+    m = {'id': uuid.uuid4().hex[:12], 'de': de, 'texto': str(texto or '')[:20000], 't': round(time.time(), 3)}
+    m.update({k: v for k, v in extra.items() if v not in (None, '', [], False)})
+    try:
+        arq = _arq_conversa(gid)
+    except ValueError:
+        return m
+    with _trava_conv:
+        with open(arq, 'a') as f:
+            f.write(json.dumps(m, ensure_ascii=False) + '\n')
+        os.chmod(arq, 0o600)
+        if os.path.getsize(arq) > CONV_MAX_BYTES:   # guarda só o fim (as conversas antigas continuam no app de cada aparelho)
+            linhas = open(arq).read().splitlines()[-1500:]
+            with open(arq + '.novo', 'w') as f:
+                f.write('\n'.join(linhas) + '\n')
+            os.replace(arq + '.novo', arq)
+        if lida or de == 'eu':
+            l = ler_json(LIDAS, {})
+            l[gid] = m['t']
+            gravar_json(LIDAS, l)
+    publicar('conversa', gota=gid, msg=m)
+    return m
+
+
+def conversa_ler(gid, antes=None, limite=30):
+    """Mensagens da gota (as mais novas por último). antes: só as de antes desse horário (para ir carregando para cima)."""
+    try:
+        arq = _arq_conversa(gid)
+    except ValueError:
+        return [], False
+    if not os.path.exists(arq):
+        return [], False
+    l = []
+    for linha in open(arq, errors='ignore'):
+        try:
+            m = json.loads(linha)
+        except Exception:
+            continue
+        if antes is None or float(m.get('t') or 0) < float(antes):
+            l.append(m)
+    return l[-limite:], len(l) > limite
+
+
+def conversa_resumo(gid):
+    """Última mensagem e quantas não lidas (para a lista de conversas e os contadores nos avatares)."""
+    try:
+        arq = _arq_conversa(gid)
+    except ValueError:
+        return {}
+    if not os.path.exists(arq):
+        return {'nao_lidas': 0}
+    with open(arq, 'rb') as f:
+        f.seek(0, 2)
+        f.seek(max(0, f.tell() - 65536))
+        linhas = f.read().decode(errors='ignore').splitlines()[1:] if f.tell() > 65536 else None
+    if linhas is None:
+        linhas = open(arq, errors='ignore').read().splitlines()
+    msgs = []
+    for x in linhas:
+        try:
+            msgs.append(json.loads(x))
+        except Exception:
+            pass
+    lida = float(ler_json(LIDAS, {}).get(gid) or 0)
+    ult = next((m for m in reversed(msgs) if m.get('de') in ('eu', 'ela')), None)
+    return {'nao_lidas': sum(1 for m in msgs if m.get('de') == 'ela' and float(m.get('t') or 0) > lida),
+            'ultima': {'de': ult['de'], 'texto': curto(ult.get('texto') or '', 90), 't': ult.get('t')} if ult else None}
+
+
+def conversa_lida(gid):
+    with _trava_conv:
+        l = ler_json(LIDAS, {})
+        l[str(gid)] = time.time()
+        gravar_json(LIDAS, l)
+    publicar('lida', gota=str(gid))
+
+
+def conversa_apagar(gid):
+    try:
+        os.remove(_arq_conversa(gid))
+    except Exception:
+        pass
+
+
+# ----- gota reserva: o plano chegou no limite → tenta outra conta/provedor e avisa no chat -----
+
+LIMITE_RE = re.compile(r'usage limit|limit reached|rate.?limit|hit your limit|usage_limit|quota|\b429\b|limite de uso|out of credits|'
+                       r'insufficient_quota', re.I)
+
+
+def nome_conta(g):
+    prov = g.get('provedor')
+    base = 'Claude' if prov == 'claude' else 'ChatGPT' if prov == 'codex' else CATALOGO.get(prov, {}).get('nome', prov or '?').split(' (')[0]
+    c = next((x for x in contas() if x['id'] == g.get('conta')), None)
+    if c and c.get('dir'):
+        em = info_conta(c).get('email') or ''
+        base += f' ({em.split("@")[0]})' if em else ' (conta extra)'
+    return base
+
+
+def reserva_para(g):
+    """Outra conta conectada (mesmo provedor primeiro, depois o outro plano). None = não há reserva."""
+    if not ler_json(CONFIG, {}).get('reserva', True) or g.get('provedor') not in ('claude', 'codex'):
+        return None
+    atual = g.get('conta') or f"{g['provedor']}-principal"
+    ordem = [g['provedor'], 'codex' if g['provedor'] == 'claude' else 'claude']
+    for prov in ordem:
+        for c in contas():
+            if c['provedor'] != prov or c['id'] == atual:
+                continue
+            if info_conta(c).get('conectada'):
+                return dict(g, provedor=prov, conta='' if not c.get('dir') else c['id'], modelo=g.get('modelo') if prov == g['provedor'] else '')
+    return None
+
+
+def responder_com(g, texto, anexos):
+    return (responder_claude(g, texto_com_anexos(texto, anexos)) if g['provedor'] == 'claude'
+            else responder_codex(g, texto_com_anexos(texto, anexos)) if g['provedor'] == 'codex'
+            else responder_api(g, texto, anexos))
+
+
+def conversar(d, origem='app'):
+    """Uma mensagem para uma gota deste cérebro. d: {gota, texto, anexos, mostrar?, relogio?, bloqueado?}.
+    origem: 'app' (o app/janela daqui) ou 'remoto:<aparelho>' (outro aparelho da conta, pela rede v2)."""
+    texto = (d.get('texto') or '').strip()[:4000]
+    anexos = anexos_validos(d.get('anexos'))
+    if not texto and not anexos:
+        return {'erro': 'mensagem vazia', '_codigo': 400}
+    g = gota(d.get('gota', 'gota'))
+    gid0 = g['id']
+    remoto = origem.startswith('remoto')
+    lida = not remoto or bool(d.get('lida'))
+    conversa_add(gid0, 'eu', str(d.get('mostrar') or texto)[:4000], origem=origem,
+                 anexos=[os.path.basename(a)[16:] for a in anexos])
+    mb = re.fullmatch(BOTOES, texto.strip().lower())
+    if mb:
+        r_ = tratar_botao(g, mb.group(1), mb.group(2))
+        if isinstance(r_, dict):
+            conversa_add(gid0, 'ela', r_.get('resposta') or r_.get('erro') or '', origem=origem, lida=lida)
+            return r_
+        if r_:   # "Editar": vira um pedido para a gota reescrever
+            texto = r_
+    if not gota_pronta(g):
+        if g['provedor'] == 'auto':
+            msg = ('Para eu conseguir responder, conecte uma conta de IA: toque na engrenagem ⚙️ aqui em cima '
+                   'e escolha Claude ou ChatGPT. Leva menos de um minuto!')
+        elif g['provedor'] in ('claude', 'codex'):
+            nome_p = 'do Claude' if g['provedor'] == 'claude' else 'do ChatGPT'
+            msg = (f'Esta gota usa a sua conta {nome_p}, que ainda não está conectada: toque na engrenagem ⚙️ '
+                   'aqui em cima e depois em Conectar.')
+        else:
+            msg = (f'Esta gota usa o {CATALOGO[g["provedor"]]["nome"].split(" (")[0]}, que precisa de uma chave: '
+                   'toque na engrenagem ⚙️ e cole a chave em Provedores.')
+        if PC:
+            msg = msg.replace('toque na engrenagem ⚙️ aqui em cima', 'clique em ⚙️ Configurações (embaixo, à esquerda)') \
+                     .replace('toque na engrenagem ⚙️', 'clique em ⚙️ Configurações').replace('depois em Conectar', 'depois em Contas de IA › Conectar').replace('em Provedores', 'em Contas de IA')
+        if SEM_TELA:   # VPS: não há janela aqui; a conta se conecta pela janela/app de outro aparelho
+            msg = (f'Para eu conseguir responder, conecte uma conta de IA neste servidor ({nome_local()}): abra a Gota no '
+                   'computador › menu de servidores (no topo da lista) › ⚙️ Configurações do servidor › Contas de IA.')
+        elif remoto:
+            msg += f' (Isso é no aparelho {nome_local()}.)'
+        conversa_add(gid0, 'ela', msg, origem=origem, lida=lida)
+        return {'resposta': msg}
+    g = efetivo(g)
+    if d.get('modelo_conversa') and g['provedor'] in ('claude', 'codex', 'openrouter', 'openai', 'gemini', 'deepseek', 'groq', 'ollama'):
+        g = dict(g, modelo=str(d['modelo_conversa'])[:120])   # seletor de modelo da conversa (sem mudar a gota)
+    if remoto:
+        publicar('trabalho', gota=gid0, origem='remoto', texto='Pensando…')
+    with trava(g['id']):
+        e = estado(g['id'])
+        pend = e.pop('pendente', None)
+        if pend:
+            gravar_json(f'{EST}/{g["id"]}.json', e)
+            texto = ('[Contexto: desde a última conversa você (a gota) mostrou sozinha estas mensagens à pessoa:\n'
+                     + '\n---\n'.join(pend) + ']\n\n' + texto)
+        if d.get('relogio'):
+            texto = ('[Mensagem enviada pelo relógio: responda em no máximo 2 frases curtas, sem listas e sem '
+                     'botões de ação, porque aparece numa tela pequena]\n' + texto)
+        if d.get('bloqueado'):
+            texto = ('[O celular está BLOQUEADO e qualquer pessoa pode estar falando: responda só perguntas gerais e '
+                     'ajude com alarme, timer e lembrete. Não use as Mãos, não leia mensagens, agenda, contatos nem '
+                     'arquivos, e não fale de dados pessoais; para isso peça para desbloquear]\n' + texto)
+        if remoto:
+            texto = (f'[{usuario()} está escrevendo de outro aparelho dele ({origem[7:] or "outro aparelho"}), pela Conta Gota; '
+                     f'é a mesma pessoa, converse normalmente. Botões de ação de celular só funcionam se este aparelho for um celular.]\n' + texto)
+        if d.get('esforco') in ('rapido', 'profundo'):
+            texto = ('[Responda rápido e direto, sem pesquisar a fundo]\n' if d['esforco'] == 'rapido'
+                     else '[Capriche: pense com calma, confira e aprofunde antes de responder]\n') + texto
+        texto = f'[Agora: {agora_texto()}]\n' + texto
+        t0 = time.time()
+        aviso_reserva = ''
+        try:
+            try:
+                resp = responder_com(g, texto, anexos)
+                if g['provedor'] in ('claude', 'codex') and LIMITE_RE.search(resp or '') and len(resp or '') < 300:
+                    raise RuntimeError(resp)
+            except Parado:
+                raise
+            except Exception as ex:
+                g2 = reserva_para(g) if LIMITE_RE.search(str(ex)) else None
+                if not g2:
+                    raise
+                log(f'reserva {g["id"]}: {g["provedor"]} no limite; usando {g2["provedor"]} {g2.get("conta") or "principal"}')
+                aviso_reserva = f'🔁 O limite do plano {nome_conta(g)} acabou por agora; respondi usando {nome_conta(g2)}.\n\n'
+                publicar('trabalho', gota=gid0, origem='gota', texto=f'Plano no limite: usando {nome_conta(g2)}…')
+                resp = responder_com(g2, texto, anexos)
+        except Parado:
+            log(f'parado {g["id"]} {time.time()-t0:.1f}s')
+            conversa_add(gid0, 'ela', RESPOSTA_PARADO, origem=origem, lida=lida)
+            return {'resposta': RESPOSTA_PARADO, 'parado': True}
+        except Exception as ex:
+            if remoto:   # o app local trata o erro sozinho; o remoto precisa ver a mensagem no histórico
+                conversa_add(gid0, 'ela', erro_amigavel(str(ex)), origem=origem, lida=lida, erro=True)
+            raise
+        finally:
+            if remoto:
+                publicar('pronto', gota=gid0, origem='remoto', texto='')
+        resp = aviso_reserva + resp
+        log(f'ok {g["id"]} {time.time()-t0:.1f}s')
+        conversa_add(gid0, 'ela', resp, origem=origem, lida=lida)
+        return {'resposta': resp}
+
+
+# ====================== rede v2: este cérebro como servidor de gotas (e cliente dos outros) ======================
+
+_assinantes, _trava_ass = {}, threading.Lock()      # aparelho -> até quando quer receber os eventos daqui
+TIPOS_REPASSE = ('trabalho', 'parcial', 'pronto', 'aprovar', 'aprovado', 'mensagem', 'conversa', 'lida', 'topico', 'fluxo', 'msg', 'pergunta')
+_inicio = time.time()
+
+
+def versao_cerebro():
+    try:
+        return open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'VERSAO')).read().strip()
+    except Exception:
+        return ''
+
+
+def nome_local():
+    c = (REDE.cfg or {}) if REDE is not None else {}
+    return c.get('nome_aparelho') or (nome_pc() if PC else 'este celular')
+
+
+def info_servidor():
+    """O que este cérebro conta de si para os outros aparelhos (vai trancado na presença)."""
+    return {'plataforma': 'vps' if SEM_TELA else 'linux' if PC else 'android', 'versao': versao_cerebro(),
+            'aceita': bool(ler_json(CONFIG, {}).get('servidor', True)), 'desde': int(_inicio)}
+
+
+def gotas_v2():
+    out = []
+    for g in gotas():
+        if not g.get('visivel', True):
+            continue
+        x = {k: g.get(k) for k in ('id', 'nome', 'cor', 'provedor', 'modelo', 'roupa', 'forma', 'papel', 'pasta') if g.get(k)}
+        x.update(pronta=gota_pronta(g), ocupada=trava(g['id']).locked(), **conversa_resumo(g['id']))
+        out.append(x)
+    return out
+
+
+def assinantes_ativos():
+    agora = time.time()
+    with _trava_ass:
+        for a in [a for a, t in _assinantes.items() if t < agora]:
+            del _assinantes[a]
+        return list(_assinantes)
+
+
+def repassar_evento(e):
+    """publicar() → eventos ao vivo para os aparelhos que estão olhando este servidor."""
+    if REDE is None or e.get('tipo') not in TIPOS_REPASSE:
+        return
+    para = assinantes_ativos()
+    if para:
+        x = {k: v for k, v in e.items() if k != 'ev'}
+        REDE.enviar_eventos(para, [x])
+
+
+def _gota_v2(a):
+    gid = str(a.get('gota') or '')
+    if not any(x['id'] == gid for x in gotas()):
+        raise RuntimeError('essa gota não existe neste servidor')
+    return gid
+
+
+def _caminho_permitido(c):
+    c = os.path.realpath(os.path.expanduser(str(c or '')))
+    ok = (c.startswith(CASA + os.sep) or c.startswith('/tmp/') or c.startswith(RECEBIDOS + os.sep)
+          or c.startswith(PASTA_GOTA_SD + os.sep) or (not PC and c.startswith('/sdcard/')))
+    pasta_gota = os.path.realpath(PASTA) + os.sep
+    if c.startswith(pasta_gota) and not c.startswith(os.path.realpath(RECEBIDOS) + os.sep):
+        ok = False   # dados da Gota (chaves, tokens, a frase da rede): nunca saem daqui
+    if not ok or not os.path.isfile(c) or '/.' in c.replace(CASA, ''):
+        raise RuntimeError('arquivo não encontrado ou fora das pastas permitidas')
+    return c
+
+
+def servir_v2(op, a, m):
+    """Uma operação pedida por outro aparelho da conta (já conferido: a mensagem abriu com a frase da conta)."""
+    de, de_nome = m.get('de_aparelho', ''), str(m.get('de_nome') or 'outro aparelho')[:60]
+    cfg = ler_json(CONFIG, {})
+    if op == 'info':
+        return {'servidor': dict(info_servidor(), nome=nome_local()), 'gotas': gotas_v2()}
+    if not cfg.get('servidor', True) and de:   # de == '': a janela/app deste próprio aparelho
+        raise RuntimeError(f'O {nome_local()} não está aceitando conversas de outros aparelhos (Configurações do servidor).')
+    if op == 'gotas':
+        return {'gotas': gotas_v2()}
+    if op == 'historico':
+        gid = _gota_v2(a)
+        limite = max(1, min(int(a.get('limite') or 30), 60))
+        msgs, mais = conversa_ler(gid, a.get('antes'), limite)
+        while msgs and len(json.dumps(msgs, ensure_ascii=False)) > 170000:   # cabe numa mensagem da rede
+            msgs, mais = msgs[1:], True
+        return {'mensagens': msgs, 'mais': mais}
+    if op == 'enviar':
+        gid = _gota_v2(a)
+        caminhos = []
+        for x in (a.get('anexos') or [])[:6]:
+            if isinstance(x, dict) and x.get('blob'):
+                dados = REDE.blob_baixar(x['blob'])
+                caminhos.append(salvar_arquivo(str(x.get('nome') or 'anexo'), base64.b64encode(dados).decode()))
+        d = {'gota': gid, 'texto': str(a.get('texto') or '')[:4000], 'anexos': caminhos, 'mostrar': a.get('mostrar'),
+             'modelo_conversa': a.get('modelo'), 'esforco': a.get('esforco')}
+        if not d['texto'] and not caminhos:
+            raise RuntimeError('mensagem vazia')
+        _assinar(de, ASSINATURA_PADRAO)
+
+        def rodar():
+            try:
+                conversar(d, origem='remoto:' + de_nome)
+            except Exception as ex:
+                log(f'v2 enviar {gid}: {ex}')
+        threading.Thread(target=rodar, daemon=True, name='v2-conversa').start()
+        return {'aceito': True}
+    if op == 'parar':
+        return {'ok': parar_gota(_gota_v2(a))}
+    if op == 'aprovar':
+        ok = responder_aprovacao(str(a.get('id') or ''), str(a.get('resposta') or ''))
+        return {'ok': ok, 'motivo': '' if ok else 'já respondida em outro aparelho'}
+    if op == 'assinar':
+        _assinar(de, float(a.get('ttl') or ASSINATURA_PADRAO))
+        with _ev:
+            pend = [x['ev'] for x in _aprov.values() if x['resposta'] is None]
+        return {'aprovacoes': pend, 'gotas': gotas_v2()}
+    if op == 'cancelar':
+        with _trava_ass:
+            _assinantes.pop(de, None)
+        return {'ok': True}
+    if op == 'lida':
+        conversa_lida(_gota_v2(a))
+        return {'ok': True}
+    if op == 'nova':
+        gid = _gota_v2(a)
+        gravar_json(f'{EST}/{gid}.json', {})
+        conversa_add(gid, 'sistema', 'Nova conversa', origem='remoto:' + de_nome)
+        return {'ok': True}
+    if op == 'arquivo':
+        c = _caminho_permitido(a.get('caminho'))
+        if os.path.getsize(c) > R.ARQUIVO_MAX:
+            raise RuntimeError('arquivo grande demais para mandar pela rede (máximo 12 MB)')
+        return {'blob': REDE.blob_enviar(open(c, 'rb').read(), dias=1), 'nome': os.path.basename(c), 'tamanho': os.path.getsize(c)}
+    if op == 'reiniciar':
+        log(f'reiniciando a pedido de {de_nome}')
+        threading.Timer(1.5, lambda: os._exit(0)).start()
+        return {'ok': True}
+    if op == 'config':
+        if a.get('nome'):
+            servidor_renomear(str(a['nome']))
+        if 'aceita' in a:
+            c2 = ler_json(CONFIG, {})
+            c2['servidor'] = bool(a['aceita'])
+            gravar_json(CONFIG, c2)
+        return {'servidor': dict(info_servidor(), nome=nome_local())}
+    extra = servir_extra(op, a, m)
+    if extra is not None:
+        return extra
+    raise RuntimeError(f'operação desconhecida: {op} (atualize a Gota deste aparelho)')
+
+
+def salvar_gota(g):
+    nome = (g.get('nome') or '').strip()[:30]
+    if not nome:
+        return {'erro': 'Dê um nome para a gota'}
+    if g.get('provedor') not in CATALOGO:
+        return {'erro': 'Provedor inválido'}
+    lista = gotas()
+    atual = next((x for x in lista if x['id'] == g.get('id')), None)
+    novo = {'id': atual['id'] if atual else slug(nome), 'nome': nome,
+            'cor': g.get('cor') if g.get('cor') in CORES else 'azul', 'provedor': g['provedor'],
+            'modelo': (g.get('modelo') or '').strip()[:120], 'persona': (g.get('persona') or '').strip()[:2000],
+            'visivel': bool(g.get('visivel', True)),
+            'roupa': g.get('roupa') if g.get('roupa') in ROUPAS else 'auto',
+            'conta': g.get('conta') if any(c['id'] == g.get('conta') and c['provedor'] == g.get('provedor') for c in contas()) else ''}
+    # campos novos (tela nova e pelúcias); gotas antigas sem eles continuam iguais
+    for k, lim in (('papel', 30), ('pasta', 30), ('forma', 20), ('esforco', 10)):
+        v = str(g.get(k) if g.get(k) is not None else (atual or {}).get(k) or '').strip()[:lim]
+        if v:
+            novo[k] = v
+    if novo.get('forma') and novo['forma'] not in FORMAS:
+        novo.pop('forma')
+    if atual:
+        lista[lista.index(atual)] = novo
+    else:
+        lista.append(novo)
+    gravar_json(GOTAS, lista)
+    if REDE is not None:
+        REDE.atualizar_presenca()
+    log(f'gota salva: {novo["id"]} ({novo["provedor"]} {novo["modelo"]})')
+    return {'gota': novo}
+
+
+FORMAS = ['gota', 'nuvem', 'seixo', 'fantasma', 'agua-viva', 'polvo', 'circulo', 'estrela']
+
+
+def _extra_contas(a, m):
+    return {'contas': [info_conta(c) for c in contas()], 'provedores': provedores()}
+
+
+def _extra_login(a, m):
+    return iniciar_login(a.get('provedor'), conta=str(a.get('conta') or '') or None)
+
+
+def _extra_manter(a, m):
+    return {'avisos': manter_logins(avisar=False)}
+
+
+def _extra_codigo(a, m):
+    return enviar_codigo(str(a.get('id', '')), str(a.get('codigo', '')))
+
+
+def _extra_status(a, m):
+    return status_login(str(a.get('id', '')), esperar=min(int(a.get('esperar') or 0), 15))
+
+
+def _extra_cancelar(a, m):
+    cancelar_login(str(a.get('id', '')))
+    return {'ok': True}
+
+
+def _extra_gotas_todas(a, m):
+    return {'gotas': [dict(x, pronta=gota_pronta(x)) for x in gotas()], 'cores': CORES, 'roupas': ROUPAS, 'formas': FORMAS,
+            'provedores': provedores()}
+
+
+def _extra_gota_salvar(a, m):
+    return salvar_gota(a.get('gota') or {})
+
+
+def _extra_modelos(a, m):
+    return {'modelos': modelos(str(a.get('provedor', '')))}
+
+
+def servir_extra(op, a, m):
+    """Operações das telas novas (tópicos, biblioteca, uso, fluxos…): preenchidas mais abaixo."""
+    f = _SERVIR_EXTRA.get(op)
+    return f(a, m) if f else None
+
+
+_SERVIR_EXTRA = {'contas': _extra_contas, 'contas_login': _extra_login, 'contas_codigo': _extra_codigo,
+                 'contas_status': _extra_status, 'contas_cancelar': _extra_cancelar, 'contas_manter': _extra_manter, 'gotas_todas': _extra_gotas_todas,
+                 'gota_salvar': _extra_gota_salvar, 'modelos': _extra_modelos}
+# ----- ações por mensagem (reagir, fixar, apagar) e "pergunta à parte" -----
+# A conversa fica em conversas/<gota>.jsonl; a mudança vale para todos os aparelhos que olham este servidor (evento "msg").
+
+def conversa_mudar(gid, mid, acao, valor=None):
+    """reagir: liga/desliga um emoji na mensagem · fixar: valor True/False · apagar: tira a mensagem do histórico."""
+    arq = _arq_conversa(gid)
+    mid = str(mid or '')
+    if acao not in ('reagir', 'fixar', 'apagar') or not mid or not os.path.exists(arq):
+        raise RuntimeError('mensagem não encontrada')
+    achada = None
+    with _trava_conv:
+        novas = []
+        for x in open(arq, errors='ignore').read().splitlines():
+            try:
+                m = json.loads(x)
+            except Exception:
+                novas.append(x)
+                continue
+            if m.get('id') != mid:
+                novas.append(x)
+                continue
+            achada = m
+            if acao == 'apagar':
+                continue
+            if acao == 'reagir':
+                e = str(valor or '').strip()[:16]
+                r = [y for y in (m.get('reacoes') or []) if isinstance(y, str)]
+                if e in r:
+                    r.remove(e)
+                elif e:
+                    r = (r + [e])[-8:]
+                if r:
+                    m['reacoes'] = r
+                else:
+                    m.pop('reacoes', None)
+            else:
+                if valor:
+                    m['fixada'] = True
+                else:
+                    m.pop('fixada', None)
+            novas.append(json.dumps(m, ensure_ascii=False))
+        if achada is None:
+            raise RuntimeError('mensagem não encontrada (pode já ter sido apagada)')
+        with open(arq + '.novo', 'w') as f:
+            f.write('\n'.join(novas) + ('\n' if novas else ''))
+        os.chmod(arq + '.novo', 0o600)
+        os.replace(arq + '.novo', arq)
+    apagada = acao == 'apagar'
+    publicar('msg', gota=gid, id=mid, msg=None if apagada else achada, apagada=apagada)
+    return {'ok': True, 'msg': None if apagada else achada, 'apagada': apagada}
+
+
+def _extra_msg(a, m):
+    return conversa_mudar(_gota_v2(a), a.get('id'), str(a.get('acao') or ''), a.get('valor'))
+
+
+_perguntas = {}   # id -> {gota, pergunta, estado: trabalhando|pronta|erro, resposta, t}
+
+
+def _extra_pergunta(a, m):
+    """Pergunta à parte: a gota responde numa sessão separada (não entra no chat nem no contexto dele)."""
+    gid = _gota_v2(a)
+    texto = str(a.get('texto') or '').strip()[:4000]
+    if not texto:
+        raise RuntimeError('pergunta vazia')
+    pid = _id_curto()
+    ctx = str(a.get('contexto') or '').strip()[:3000]
+    pedido = ('Pergunta rápida, à parte da conversa principal. Responda de forma curta e direta.\n'
+              + (f'Trecho da conversa para contexto:\n"""\n{ctx}\n"""\n\n' if ctx else '') + f'Pergunta: {texto}')
+    _perguntas[pid] = {'id': pid, 'gota': gid, 'pergunta': texto, 'estado': 'trabalhando', 'resposta': '', 't': time.time()}
+    for velho in sorted(_perguntas, key=lambda k: _perguntas[k]['t'])[:-30]:
+        _perguntas.pop(velho, None)
+
+    def rodar():
+        p = _perguntas.get(pid)
+        try:
+            r = rodar_sessao(gota(gid), 'parte', pedido, nova=True)
+            p.update(estado='pronta', resposta=str(r or '')[:20000])
+        except Exception as ex:
+            p.update(estado='erro', resposta=str(ex)[:300])
+        publicar('pergunta', gota=gid, id=pid, estado=p['estado'])
+    threading.Thread(target=rodar, daemon=True, name='pergunta-parte').start()
+    return {'id': pid, 'estado': 'trabalhando'}
+
+
+def _extra_pergunta_estado(a, m):
+    p = _perguntas.get(str(a.get('id') or ''))
+    if not p:
+        raise RuntimeError('essa pergunta não existe mais')
+    return dict(p)
+
+
+def _extra_habilidades(a, m):
+    return {'habilidades': [{k: h[k] for k in ('id', 'nome', 'descricao', 'texto')} for h in HABILIDADES]}
+
+
+_SERVIR_EXTRA.update({'msg': _extra_msg, 'pergunta': _extra_pergunta, 'pergunta_estado': _extra_pergunta_estado,
+                      'habilidades': _extra_habilidades})
+
+
+# ====================== telas novas: tópicos, biblioteca, uso, fluxos, CRM, e-mail e loja ======================
+# Tudo pelo /servidores/op (servir_extra): funciona igual neste cérebro ("local") e nos outros servidores da conta.
+
+TOPICOS = f'{PASTA}/topicos.json'
+USO_DIARIO = f'{PASTA}/uso-diario.json'
+FLUXOS = f'{PASTA}/fluxos.json'
+FLUXOS_EXEC = f'{PASTA}/fluxos-execucoes.json'
+CRM = f'{PASTA}/crm.json'
+EMAIL_TAGS = f'{PASTA}/email-etiquetas.json'
+_trava_telas = threading.Lock()
+_vagas_topicos = threading.Semaphore(2)   # no máximo 2 tópicos trabalhando ao mesmo tempo; os outros ficam "em espera"
+
+
+def _id_curto():
+    return uuid.uuid4().hex[:8]
+
+
+def rodar_sessao(g0, sessao, pedido, nova=False):
+    """Roda um pedido numa sessão separada da gota (tópico, fluxo), sem misturar com o chat dela. Devolve o texto."""
+    if not gota_pronta(g0):
+        raise RuntimeError('a gota ainda não tem uma conta de IA conectada')
+    g = dict(efetivo(g0), _sessao=f'{g0["id"]}~{sessao}')
+    if nova:
+        gravar_json(f'{EST}/{_sk(g)}.json', {})
+    with trava(_sk(g)):
+        try:
+            return responder_com(g, pedido, [])
+        except Parado:
+            raise
+        except Exception as ex:
+            g2 = reserva_para(g) if LIMITE_RE.search(str(ex)) else None
+            if not g2:
+                raise
+            return responder_com(dict(g2, _sessao=g['_sessao']), pedido, [])
+
+
+# ----- uso: mensagens e tokens por dia e por provedor (custo quando o provedor informa) -----
+
+def registrar_uso(prov, gid, tin, tout, custo):
+    try:
+        dia = time.strftime('%Y-%m-%d')
+        with _trava_telas:
+            u = ler_json(USO_DIARIO, {})
+            d = u.setdefault(dia, {})
+            p = d.setdefault(str(prov), {'msgs': 0, 'tin': 0, 'tout': 0, 'custo': 0.0})
+            p['msgs'] += 1; p['tin'] += int(tin or 0); p['tout'] += int(tout or 0); p['custo'] = round(p['custo'] + float(custo or 0), 5)
+            gs = d.setdefault('_gotas', {})
+            base = str(gid).split('~')[0]
+            gs[base] = gs.get(base, 0) + 1
+            for velho in sorted(u)[:-90]:
+                u.pop(velho, None)
+            gravar_json(USO_DIARIO, u)
+    except Exception as ex:
+        log(f'uso diário: {ex}')
+
+
+def _extra_uso(a, m):
+    if a.get('so_planos'):   # os limites dos planos vêm dos provedores (pode demorar): a tela pede separado
+        return {'planos': uso().get('contas', [])}
+    u = ler_json(USO_DIARIO, {})
+    dias, totais, por_gota = [], {}, {}
+    for k in range(29, -1, -1):
+        dia = time.strftime('%Y-%m-%d', time.localtime(time.time() - k * 86400))
+        d = u.get(dia, {})
+        item = {'dia': dia, 'msgs': 0, 'tokens': 0, 'custo': 0.0, 'por': {}}
+        for prov, v in d.items():
+            if prov == '_gotas':
+                for gid, n in v.items():
+                    por_gota[gid] = por_gota.get(gid, 0) + n
+                continue
+            item['msgs'] += v['msgs']; item['tokens'] += v['tin'] + v['tout']; item['custo'] += v['custo']
+            item['por'][prov] = v['msgs']
+            t = totais.setdefault(prov, {'provedor': prov, 'nome': CATALOGO.get(prov, {}).get('nome', prov), 'msgs': 0, 'tin': 0, 'tout': 0, 'custo': 0.0})
+            t['msgs'] += v['msgs']; t['tin'] += v['tin']; t['tout'] += v['tout']; t['custo'] = round(t['custo'] + v['custo'], 4)
+        item['custo'] = round(item['custo'], 4)
+        dias.append(item)
+    planos = []
+    if not a.get('sem_planos'):
+        try:
+            planos = uso().get('contas', [])
+        except Exception as ex:
+            log(f'uso planos: {ex}')
+    nomes = {g['id']: g['nome'] for g in gotas()}
+    return {'dias': dias, 'provedores': sorted(totais.values(), key=lambda x: -x['msgs']), 'planos': planos,
+            'gotas': sorted([{'id': k, 'nome': nomes.get(k, k), 'msgs': v} for k, v in por_gota.items()], key=lambda x: -x['msgs'])}
+
+
+# ----- tópicos: "delegue e volte para uma resposta" (tarefas em paralelo, cada uma numa sessão própria) -----
+
+def _topicos():
+    return ler_json(TOPICOS, [])
+
+
+def _topico_mudar(tid, **k):
+    with _trava_telas:
+        l = _topicos()
+        t = next((x for x in l if x['id'] == tid), None)
+        if not t:
+            return None
+        msg = k.pop('msg', None)
+        if msg:
+            t.setdefault('mensagens', []).append(dict(msg, t=round(time.time(), 3)))
+            t['mensagens'] = t['mensagens'][-60:]
+        t.update(k)
+        t['atualizado'] = time.time()
+        gravar_json(TOPICOS, l[-200:])
+    publicar('topico', id=tid, estado=t.get('estado'), titulo=t.get('titulo'), gota=t.get('gota'))
+    return t
+
+
+def _precisa_de_voce(resp):
+    fim = semmarcas_txt(resp)[-260:]
+    return bool(re.search(r'\[\[op[çc][õo]es:', resp or '', re.I)) or fim.rstrip().endswith('?')
+
+
+def semmarcas_txt(s):
+    return re.sub(r'\[\[(gota|op[çc][õo]es):.*?\]\]', '', str(s or ''), flags=re.S | re.I).strip()
+
+
+def _rodar_topico(tid, texto):
+    t = _topico_mudar(tid, estado='espera')
+    if not t:
+        return
+    with _vagas_topicos:
+        atual = next((x for x in _topicos() if x['id'] == tid), None)
+        if not atual or atual.get('estado') != 'espera':   # parado, concluído ou apagado enquanto esperava a vez
+            return
+        t = _topico_mudar(tid, estado='trabalhando')
+        if not t:
+            return
+        g0 = gota(t['gota'])
+        primeira = len([x for x in t.get('mensagens', []) if x.get('de') == 'ela']) == 0
+        pedido = f'[Agora: {agora_texto()}]\n'
+        if primeira:
+            pedido += ('[Tópico delegado pela pessoa: ela vai voltar depois para ler. Trabalhe sozinha até ter uma resposta '
+                       'completa e organizada. Se precisar de uma decisão dela, termine com UMA pergunta objetiva. Não envie, '
+                       'pague nem apague nada sem ela confirmar.]\n')
+        pedido += texto
+        try:
+            resp = rodar_sessao(g0, 't' + tid, pedido)
+            _topico_mudar(tid, estado='precisa' if _precisa_de_voce(resp) else 'pronto', msg={'de': 'ela', 'texto': resp}, lido=False)
+            if PC and not SEM_TELA and time.time() - _ultimo_poll[0] > 60:
+                try:
+                    subprocess.Popen(['notify-send', '-a', 'Gota', 'Tópico: ' + t['titulo'], curto(semmarcas_txt(resp), 180)],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                except Exception:
+                    pass
+        except Parado:
+            _topico_mudar(tid, estado='pronto', msg={'de': 'sistema', 'texto': 'Parado.'})
+        except Exception as ex:
+            _topico_mudar(tid, estado='erro', msg={'de': 'ela', 'texto': 'Não consegui: ' + erro_amigavel(str(ex)), 'erro': True})
+
+
+def _extra_topicos(a, m):
+    nomes = {g['id']: g for g in gotas()}
+    l = sorted(_topicos(), key=lambda x: -x.get('atualizado', 0))
+    if not a.get('completo'):
+        l = [dict({k: v for k, v in t.items() if k != 'mensagens'}, ultima=curto(semmarcas_txt(((t.get('mensagens') or [{}])[-1]).get('texto', '')), 140),
+                  n=len(t.get('mensagens') or [])) for t in l]
+    for t in l:
+        g = nomes.get(t.get('gota')) or {}
+        t['gota_nome'], t['cor'], t['forma'] = g.get('nome', t.get('gota')), g.get('cor', 'azul'), g.get('forma', '')
+    return {'topicos': l}
+
+
+def _extra_topico(a, m):
+    t = next((x for x in _topicos() if x['id'] == str(a.get('id'))), None)
+    if not t:
+        raise RuntimeError('tópico não encontrado')
+    if not t.get('lido'):
+        _topico_mudar(t['id'], lido=True)
+    # pela rede a resposta tem limite de tamanho: as mensagens mais novas primeiro, cortando as antigas e longas
+    msgs, total = [], 0
+    for x in reversed(t.get('mensagens') or []):
+        x = dict(x, texto=str(x.get('texto') or '')[:30000])
+        total += len(x['texto'])
+        if msgs and total > 120000:
+            msgs.append({'de': 'sistema', 'texto': 'mensagens antigas ocultas', 't': x.get('t')})
+            break
+        msgs.append(x)
+    return {'topico': dict(t, mensagens=msgs[::-1])}
+
+
+def _extra_topico_criar(a, m):
+    texto = str(a.get('texto') or '').strip()[:4000]
+    if not texto:
+        raise RuntimeError('escreva o que a gota deve fazer')
+    g = gota(str(a.get('gota') or 'gota'))
+    tid = _id_curto()
+    titulo = str(a.get('titulo') or '').strip()[:80] or curto(texto.split('\n')[0], 60)
+    t = {'id': tid, 'titulo': titulo, 'gota': g['id'], 'estado': 'espera', 'criado': time.time(), 'atualizado': time.time(),
+         'lido': True, 'de': m.get('de_nome') or 'este aparelho', 'mensagens': [{'de': 'eu', 'texto': texto, 't': round(time.time(), 3)}]}
+    with _trava_telas:
+        l = _topicos()
+        l.append(t)
+        gravar_json(TOPICOS, l[-200:])
+    threading.Thread(target=_rodar_topico, args=(tid, texto), daemon=True).start()
+    return {'topico': t}
+
+
+def _extra_topico_responder(a, m):
+    tid, texto = str(a.get('id') or ''), str(a.get('texto') or '').strip()[:4000]
+    t = next((x for x in _topicos() if x['id'] == tid), None)
+    if not t or not texto:
+        raise RuntimeError('tópico não encontrado ou mensagem vazia')
+    if t.get('estado') in ('trabalhando', 'espera'):
+        raise RuntimeError('a gota ainda está trabalhando neste tópico')
+    _topico_mudar(tid, msg={'de': 'eu', 'texto': texto}, lido=True)
+    threading.Thread(target=_rodar_topico, args=(tid, texto), daemon=True).start()
+    return {'ok': True}
+
+
+def _extra_topico_parar(a, m):
+    t = next((x for x in _topicos() if x['id'] == str(a.get('id'))), None)
+    if t:
+        if not parar_gota(f'{t["gota"]}~t{t["id"]}') and t.get('estado') in ('espera', 'trabalhando'):
+            _topico_mudar(t['id'], estado='pronto', msg={'de': 'sistema', 'texto': 'Parado.'})   # na fila ou sem processo
+    return {'ok': True}
+
+
+def limpar_interrompidos():
+    """Na partida: tópicos e execuções de fluxo que estavam rodando quando o cérebro parou não ficam presos."""
+    with _trava_telas:
+        l, mudou = _topicos(), False
+        for t in l:
+            if t.get('estado') in ('trabalhando', 'espera'):
+                t['estado'] = 'erro'
+                t.setdefault('mensagens', []).append({'de': 'sistema', 'texto': 'Interrompido (o cérebro reiniciou). Responda para tentar de novo.', 't': time.time()})
+                mudou = True
+        if mudou:
+            gravar_json(TOPICOS, l)
+        ex, mudou = ler_json(FLUXOS_EXEC, []), False
+        for x in ex:
+            if x.get('estado') in ('rodando', 'esperando'):
+                x['estado'], x['fim'], mudou = 'erro', x.get('fim') or time.time(), True
+                for e in x.get('etapas') or []:
+                    if e.get('estado') in ('rodando', 'esperando'):
+                        e.update(estado='erro', saida='Interrompido: o cérebro reiniciou.')
+                        e.pop('aprovacao', None)
+        if mudou:
+            gravar_json(FLUXOS_EXEC, ex)
+
+
+def _extra_topico_apagar(a, m):
+    tid = str(a.get('id') or '')
+    with _trava_telas:
+        l = _topicos()
+        t = next((x for x in l if x['id'] == tid), None)
+        gravar_json(TOPICOS, [x for x in l if x['id'] != tid])
+    if t:
+        parar_gota(f'{t["gota"]}~t{tid}')
+        try: os.remove(f'{EST}/{t["gota"]}~t{tid}.json')
+        except Exception: pass
+    return {'ok': True}
+
+
+def _extra_topico_concluir(a, m):
+    return {'topico': _topico_mudar(str(a.get('id') or ''), estado='concluido', lido=True)}
+
+
+# ----- biblioteca: os arquivos que as gotas criaram (pasta Gota, recebidos e os citados nas conversas) -----
+
+TIPOS_ARQ = {'imagem': ('png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'heic'),
+             'documento': ('pdf', 'doc', 'docx', 'odt', 'txt', 'md', 'rtf', 'html', 'pptx', 'odp', 'epub'),
+             'planilha': ('xls', 'xlsx', 'ods', 'csv', 'tsv', 'json'),
+             'audio': ('mp3', 'wav', 'ogg', 'm4a', 'opus', 'flac', 'aac'),
+             'video': ('mp4', 'webm', 'mkv', 'mov', 'avi'),
+             'codigo': ('py', 'js', 'ts', 'sh', 'java', 'kt', 'c', 'cpp', 'go', 'rs', 'css', 'sql', 'zip', 'tar', 'gz')}
+_EXT_TIPO = {e: t for t, es in TIPOS_ARQ.items() for e in es}
+_RE_CAMINHO = re.compile(r'(?:(?<=\s)|(?<=^)|(?<=[`"\'(\[]))((?:~|/)[^\s`"\'<>|*?\[\]()]{2,300}\.(?:' + '|'.join(sorted(_EXT_TIPO)) + r'))\b', re.M)
+
+
+def _arquivo_info(c, origem, t_msg=None):
+    try:
+        st = os.stat(c)
+    except OSError:
+        return None
+    ext = c.rsplit('.', 1)[-1].lower() if '.' in os.path.basename(c) else ''
+    return {'caminho': c, 'nome': os.path.basename(c), 'tipo': _EXT_TIPO.get(ext, 'outro'), 'ext': ext, 'tamanho': st.st_size,
+            't': t_msg or st.st_mtime, 'origem': origem}
+
+
+ARQ_FLUXOS = f'{PASTA}/arquivos-fluxos.json'   # {caminho: {fluxo, fluxo_nome, gota, t}}: quem criou cada arquivo dos fluxos
+_trava_arq_fluxos = threading.Lock()
+_RE_SAIDA_FLUXO = re.compile(r'(?:Salvo em |Imagem: )(/[^\n]+?\.(?:md|txt|png))(?=\s|$)')
+
+
+def _anotar_arquivo_fluxo(cam, f, gid):
+    """Guarda que este arquivo saiu deste fluxo (a Biblioteca mostra "Por fluxo")."""
+    if not cam:
+        return
+    try:
+        with _trava_arq_fluxos:
+            d = ler_json(ARQ_FLUXOS, {})
+            d[cam] = {'fluxo': f.get('id', ''), 'fluxo_nome': f.get('nome', ''), 'gota': gid or '', 't': time.time()}
+            if len(d) > 800:   # só os mais novos
+                d = dict(sorted(d.items(), key=lambda kv: -float(kv[1].get('t') or 0))[:600])
+            gravar_json(ARQ_FLUXOS, d)
+    except Exception as ex:
+        log(f'biblioteca: anotar arquivo do fluxo: {ex}')
+
+
+def _origem_fluxos():
+    """Caminho -> fluxo: o índice novo e, para arquivos de antes dele, as saídas gravadas no histórico das execuções."""
+    d = {}
+    gota_fluxo = {f['id']: f.get('gota') or 'gota' for f in _fluxos()}
+    for ex in ler_json(FLUXOS_EXEC, []):
+        for e in ex.get('etapas') or []:
+            for c in _RE_SAIDA_FLUXO.findall(str(e.get('saida') or '')):
+                d[c.strip()] = {'fluxo': ex.get('fluxo', ''), 'fluxo_nome': ex.get('nome', ''), 'gota': gota_fluxo.get(ex.get('fluxo'), '')}
+    d.update(ler_json(ARQ_FLUXOS, {}))
+    nomes = {f['id']: f['nome'] for f in _fluxos()}
+    for x in d.values():   # nome atual do fluxo (se foi renomeado)
+        x['fluxo_nome'] = nomes.get(x.get('fluxo'), x.get('fluxo_nome') or '')
+    return d
+
+
+def _extra_biblioteca(a, m):
+    """Arquivos das gotas. Filtros: tipo, busca e escopo ('', 'recentes', 'sem_gota', 'gota:<id>', 'fluxo:<id>').
+    Devolve também as contagens da navegação lateral (por gota, por fluxo, recentes e sem gota)."""
+    achados = {}
+    # 1) citados pelas gotas nas conversas (o caminho do arquivo aparece na resposta)
+    nomes = {g['id']: g['nome'] for g in gotas()}
+    try:
+        arqs = [x for x in os.listdir(CONVERSAS) if x.endswith('.jsonl')]
+    except OSError:
+        arqs = []
+    for arq in arqs:
+        gid = arq[:-6]
+        try:
+            with open(f'{CONVERSAS}/{arq}', 'rb') as f:
+                f.seek(0, 2); f.seek(max(0, f.tell() - 600000))
+                linhas = f.read().decode(errors='ignore').splitlines()
+        except OSError:
+            continue
+        for linha in linhas:
+            if '"ela"' not in linha or '/' not in linha:
+                continue
+            try:
+                msg = json.loads(linha)
+            except Exception:
+                continue
+            for c in _RE_CAMINHO.findall(msg.get('texto') or ''):
+                try:
+                    c = _caminho_permitido(c)
+                except Exception:
+                    continue
+                inf = _arquivo_info(c, nomes.get(gid, gid), msg.get('t'))
+                if inf:
+                    inf['gota'] = gid
+                    achados[c] = inf
+    # 2) pastas da Gota (documentos/Gota, inclusive Fluxos) e arquivos recebidos
+    for base, origem in ((PASTA_GOTA_SD, 'Pasta Gota'), (RECEBIDOS, 'Recebidos')):
+        for raiz, subs, fs in os.walk(base):
+            if raiz[len(base):].count(os.sep) > 3:
+                subs[:] = []
+                continue
+            subs[:] = [s for s in subs if not s.startswith('.')]
+            for f in fs:
+                c = os.path.join(raiz, f)
+                if f.startswith('.') or c in achados:
+                    continue
+                inf = _arquivo_info(c, 'Fluxos' if '/Fluxos/' in c else origem)
+                if inf:
+                    achados[c] = inf
+            if len(achados) > 1500:
+                break
+    # 3) de qual fluxo saiu cada arquivo (e a gota do fluxo, quando ninguém citou o arquivo numa conversa)
+    try:
+        orig = _origem_fluxos()
+    except Exception:
+        orig = {}
+    for c, inf in achados.items():
+        o = orig.get(c)
+        if o:
+            inf['fluxo'], inf['fluxo_nome'] = o.get('fluxo', ''), o.get('fluxo_nome', '')
+            if not inf.get('gota') and o.get('gota'):
+                inf['gota'] = o['gota']
+        elif '/Fluxos/' in c:
+            inf['fluxo'], inf['fluxo_nome'] = '?', ''
+    l = sorted(achados.values(), key=lambda x: -float(x['t'] or 0))
+    # contagens da navegação lateral (sobre tudo)
+    recente = time.time() - 7 * 86400
+    por_gota, por_fluxo = {}, {}
+    for x in l:
+        if x.get('gota'):
+            por_gota[x['gota']] = por_gota.get(x['gota'], 0) + 1
+        if x.get('fluxo'):
+            fx = por_fluxo.setdefault(x['fluxo'], {'id': x['fluxo'], 'nome': x.get('fluxo_nome') or '', 'n': 0})
+            fx['n'] += 1
+    nav = {'total': len(l), 'recentes': sum(1 for x in l if float(x['t'] or 0) >= recente),
+           'sem_gota': sum(1 for x in l if not x.get('gota')), 'por_gota': por_gota,
+           'por_fluxo': sorted(por_fluxo.values(), key=lambda x: (x['id'] == '?', -x['n']))}
+    esc = str(a.get('escopo') or '')
+    if esc == 'recentes':
+        l = [x for x in l if float(x['t'] or 0) >= recente]
+    elif esc == 'sem_gota':
+        l = [x for x in l if not x.get('gota')]
+    elif esc.startswith('gota:'):
+        l = [x for x in l if x.get('gota') == esc[5:]]
+    elif esc.startswith('fluxo:'):
+        l = [x for x in l if x.get('fluxo') == esc[6:]]
+    tipo, q = str(a.get('tipo') or ''), str(a.get('busca') or '').strip().lower()
+    contagem = {}
+    for x in l:
+        contagem[x['tipo']] = contagem.get(x['tipo'], 0) + 1
+    total_escopo = len(l)
+    if tipo:
+        l = [x for x in l if x['tipo'] == tipo]
+    if q:
+        l = [x for x in l if q in x['nome'].lower() or q in str(x.get('origem', '')).lower() or q in str(x.get('fluxo_nome', '')).lower()]
+    return {'arquivos': l[:400], 'contagem': contagem, 'total': total_escopo, 'nav': nav}
+
+
+def _extra_miniatura(a, m):
+    c = _caminho_permitido(a.get('caminho'))
+    limite = 150_000 if m.get('de_aparelho') else 1_500_000   # pela rede a mensagem tem limite de tamanho
+    if _EXT_TIPO.get(c.rsplit('.', 1)[-1].lower()) != 'imagem' or os.path.getsize(c) > limite:
+        return {'erro': 'sem miniatura'}
+    ext = c.rsplit('.', 1)[-1].lower()
+    mime = {'jpg': 'jpeg', 'svg': 'svg+xml'}.get(ext, ext)
+    return {'dados': f'data:image/{mime};base64,' + base64.b64encode(open(c, 'rb').read()).decode()}
+
+
+# ----- fluxos: rotinas visuais em grafo (nós ligados por setas), gatilho por horário, intervalo, dia do mês ou manual -----
+# Um fluxo tem 'nos' [{id, tipo, x, y, ...campos}] e 'arestas' [{de, para}]; o nó 'gatilho' é a entrada (a configuração
+# do horário fica em f['gatilho']). 'etapas' continua gravado (os nós em ordem) para os aparelhos antigos.
+
+TIPOS_NO = ('gatilho', 'texto', 'gota', 'web', 'imagem', 'esperar', 'condicao', 'aprovacao', 'avisar', 'arquivo')
+TIPOS_ETAPA = TIPOS_NO[1:]
+NOMES_NO = {'gatilho': 'Gatilho', 'texto': 'Texto', 'gota': 'Gota', 'web': 'Ler página', 'imagem': 'Criar imagem', 'esperar': 'Esperar',
+            'condicao': 'Condição', 'aprovacao': 'Aprovação', 'avisar': 'Avisar no chat', 'arquivo': 'Salvar arquivo'}
+CAMPOS_NO = (('gota', 40), ('pedido', 4000), ('texto', 300), ('url', 500), ('contem', 200), ('nao_contem', 200), ('titulo', 80), ('arquivo', 80))
+MAX_NOS, MAX_ARESTAS = 40, 80
+_SEG_MINUTO = 60   # nó "Esperar" (os testes encurtam)
+
+
+def _num(v, padrao=0.0):
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        return padrao
+    return padrao if v != v else v   # NaN
+
+
+def _no_limpo(n):
+    t = n.get('tipo')
+    if t not in TIPOS_NO:
+        return None
+    nid = 'gatilho' if t == 'gatilho' else str(n.get('id') or '')
+    if not re.fullmatch(r'[A-Za-z0-9_-]{1,16}', nid) or (nid == 'gatilho' and t != 'gatilho'):
+        return None
+    n2 = {'id': nid, 'tipo': t, 'x': round(max(-20000.0, min(_num(n.get('x')), 20000.0)), 1),
+          'y': round(max(-20000.0, min(_num(n.get('y')), 20000.0)), 1)}
+    if t == 'gatilho':
+        return n2
+    for k, lim in CAMPOS_NO:
+        v = n.get(k)
+        if v not in (None, '') and isinstance(v, (str, int, float)) and not isinstance(v, bool):
+            n2[k] = str(v)[:4000 if (k == 'texto' and t == 'texto') else lim]
+    if t == 'esperar':
+        n2['minutos'] = int(max(1, min(_num(n.get('minutos'), 5), 1440)))
+    if t == 'arquivo':
+        n2['formato'] = 'txt' if n.get('formato') == 'txt' else 'md'
+    return n2
+
+
+def _alcanca(filhos, de, ate):
+    """Há caminho de 'de' até 'ate'? (para recusar setas que fariam um ciclo)"""
+    vistos, pilha = set(), [de]
+    while pilha:
+        x = pilha.pop()
+        if x == ate:
+            return True
+        if x not in vistos:
+            vistos.add(x)
+            pilha.extend(filhos.get(x, ()))
+    return False
+
+
+def _ordem_topologica(nos, arestas):
+    """Ordem de execução: cada nó depois dos pais; empates pela posição (esquerda→direita, cima→baixo)."""
+    pos = {n['id']: (n['id'] != 'gatilho', n.get('x', 0), n.get('y', 0)) for n in nos}
+    grau, filhos = {i: 0 for i in pos}, {i: [] for i in pos}
+    for a in arestas:
+        grau[a['para']] += 1
+        filhos[a['de']].append(a['para'])
+    prontos, ordem = [i for i in pos if not grau[i]], []
+    while prontos:
+        prontos.sort(key=lambda i: pos[i])
+        i = prontos.pop(0)
+        ordem.append(i)
+        for j in filhos[i]:
+            grau[j] -= 1
+            if not grau[j]:
+                prontos.append(j)
+    return ordem
+
+
+def _grafo_de_etapas(etapas, modelo=''):
+    """Fluxo antigo (só 'etapas'): vira uma corrente gatilho → etapa 1 → etapa 2…
+    Se veio de um modelo conhecido com as mesmas etapas (ex.: criado pelo celular), usa o desenho do modelo."""
+    m = next((x for x in MODELOS_FLUXO if x['modelo'] == modelo), None) if modelo else None
+    if m and [e.get('tipo') for e in etapas] == [e['tipo'] for e in m['etapas']]:
+        pos = {n['id']: n for n in m['nos']}
+        nos = [dict(pos['gatilho'])] + [dict(e, id=me['no'], x=pos[me['no']]['x'], y=pos[me['no']]['y']) for e, me in zip(etapas, m['etapas'])]
+        return nos, [dict(a) for a in m['arestas']]
+    nos = [{'id': 'gatilho', 'tipo': 'gatilho', 'x': 0, 'y': 0}]
+    arestas = []
+    for i, e in enumerate(etapas[:MAX_NOS - 1]):
+        nos.append(dict(e, id=f'n{i + 1}', x=(i + 1) * 340, y=0))
+        arestas.append({'de': nos[-2]['id'], 'para': nos[-1]['id']})
+    return nos, arestas
+
+
+def _limpar_grafo(nos_in, arestas_in):
+    nos, ids, gat = [], set(), None
+    for n in (nos_in or [])[:MAX_NOS * 3]:
+        n2 = _no_limpo(n) if isinstance(n, dict) else None
+        if not n2 or n2['id'] in ids:
+            continue
+        if n2['tipo'] == 'gatilho':
+            gat = n2
+        elif len(nos) < MAX_NOS - 1:
+            nos.append(n2)
+        else:
+            continue
+        ids.add(n2['id'])
+    if not gat:   # o gatilho sempre existe: à esquerda do nó mais à esquerda
+        gat = {'id': 'gatilho', 'tipo': 'gatilho', 'x': min([n['x'] for n in nos] or [340]) - 340, 'y': nos[0]['y'] if nos else 0}
+        ids.add('gatilho')
+    nos = [gat] + nos
+    arestas, filhos, vistos = [], {}, set()
+    for a in (arestas_in or [])[:MAX_ARESTAS * 3]:
+        if not isinstance(a, dict) or len(arestas) >= MAX_ARESTAS:
+            continue
+        de, para = str(a.get('de') or ''), str(a.get('para') or '')
+        if de not in ids or para not in ids or de == para or para == 'gatilho' or (de, para) in vistos or _alcanca(filhos, para, de):
+            continue
+        vistos.add((de, para))
+        filhos.setdefault(de, []).append(para)
+        arestas.append({'de': de, 'para': para})
+    return nos, arestas
+
+
+def _etapas_do_grafo(nos, arestas):
+    por_id = {n['id']: n for n in nos}
+    return [dict({k: v for k, v in por_id[i].items() if k not in ('id', 'x', 'y')}, no=i)
+            for i in _ordem_topologica(nos, arestas) if i != 'gatilho']
+
+
+def _modelo(modelo, nome, icone, descricao, gatilho, nos, arestas=None):
+    """Modelo da galeria: sem 'arestas' os nós viram uma corrente na ordem dada (depois do gatilho)."""
+    nos = [{'id': 'gatilho', 'tipo': 'gatilho', 'x': 0, 'y': 0}] + nos
+    if arestas is None:
+        arestas = [{'de': a['id'], 'para': b['id']} for a, b in zip(nos, nos[1:])]
+    else:
+        arestas = [{'de': a, 'para': b} for a, b in arestas]
+    nos, arestas = _limpar_grafo(nos, arestas)
+    return {'modelo': modelo, 'nome': nome, 'icone': icone, 'descricao': descricao, 'gatilho': gatilho,
+            'nos': nos, 'arestas': arestas, 'etapas': _etapas_do_grafo(nos, arestas)}
+
+
+MODELOS_FLUXO = [
+    _modelo('resumo-manha', 'Resumo da manhã', '☀️', 'Todo dia útil cedo: agenda, e-mails importantes e prioridades.',
+            {'tipo': 'horario', 'hora': '07:30', 'dias': [0, 1, 2, 3, 4]},
+            [{'id': 'resumo', 'tipo': 'gota', 'x': 340, 'y': -30,
+              'pedido': 'Monte o meu resumo da manhã de {data}: compromissos de hoje, e-mails importantes não lidos, '
+                        'lembretes e as 3 prioridades do dia. Curto, em tópicos.'},
+             {'id': 'aviso', 'tipo': 'avisar', 'x': 700, 'y': 0, 'titulo': 'Resumo da manhã'}]),
+    _modelo('noticias-2-fontes', 'Resumo de notícias com 2 fontes', '📰',
+            'Lê duas páginas de notícias ao mesmo tempo e a gota junta tudo num resumo só.',
+            {'tipo': 'horario', 'hora': '07:00', 'dias': [0, 1, 2, 3, 4, 5, 6]},
+            [{'id': 'fonte1', 'tipo': 'web', 'x': 340, 'y': -130, 'url': 'https://g1.globo.com/'},
+             {'id': 'fonte2', 'tipo': 'web', 'x': 340, 'y': 110, 'url': 'https://www.bbc.com/portuguese'},
+             {'id': 'junta', 'tipo': 'gota', 'x': 700, 'y': -40,
+              'pedido': 'Abaixo está o texto de duas páginas de notícias. Faça um resumo de {data} com as 6 notícias mais importantes '
+                        '(sem repetir a mesma notícia das duas fontes), uma linha cada, e diga de qual fonte veio.\n\n{anterior}'},
+             {'id': 'aviso', 'tipo': 'avisar', 'x': 1060, 'y': -10, 'titulo': 'Notícias do dia'}],
+            [('gatilho', 'fonte1'), ('gatilho', 'fonte2'), ('fonte1', 'junta'), ('fonte2', 'junta'), ('junta', 'aviso')]),
+    _modelo('relatorio-semanal', 'Relatório semanal com aprovação', '📊',
+            'Segunda de manhã a gota escreve o relatório, você aprova e ela prepara o envio.',
+            {'tipo': 'horario', 'hora': '09:00', 'dias': [0]},
+            [{'id': 'escreve', 'tipo': 'gota', 'x': 340, 'y': -30,
+              'pedido': 'Escreva o relatório da semana passada: o que foi feito (pelas conversas, agenda e e-mails), '
+                        'o que ficou pendente e os próximos passos. Formato pronto para enviar.'},
+             {'id': 'aprova', 'tipo': 'aprovacao', 'x': 700, 'y': 0, 'texto': 'Aprovar o relatório semanal?'},
+             {'id': 'email', 'tipo': 'gota', 'x': 1060, 'y': -30,
+              'pedido': 'O relatório abaixo foi aprovado. Prepare o e-mail com ele (rascunho, sem enviar sozinha) '
+                        'e me diga para quem vai.\n\n{anterior}'},
+             {'id': 'aviso', 'tipo': 'avisar', 'x': 1420, 'y': 0, 'titulo': 'Relatório semanal'}]),
+    _modelo('contas-mes', 'Lembrete de contas do mês', '🧾',
+            'Todo dia 5 a gota lista as contas do mês, você confere e ela avisa o que falta pagar.',
+            {'tipo': 'mensal', 'hora': '09:00', 'dia': 5},
+            [{'id': 'lista', 'tipo': 'gota', 'x': 340, 'y': -30,
+              'pedido': 'Hoje é {data}. Liste as contas deste mês (aluguel, luz, água, internet, cartão e as que você souber pelos '
+                        'e-mails e conversas), com valor e vencimento quando houver, e marque as que parecem já pagas.'},
+             {'id': 'confere', 'tipo': 'aprovacao', 'x': 700, 'y': 0, 'texto': 'A lista de contas está certa?'},
+             {'id': 'aviso', 'tipo': 'avisar', 'x': 1060, 'y': 0, 'titulo': 'Contas do mês'}]),
+    _modelo('monitor-preco', 'Monitor de preço', '🏷️', 'Olha uma página de tempos em tempos e avisa quando o preço cair.',
+            {'tipo': 'intervalo', 'minutos': 360},
+            [{'id': 'pagina', 'tipo': 'web', 'x': 340, 'y': 0, 'url': 'https://'},
+             {'id': 'preco', 'tipo': 'gota', 'x': 700, 'y': -30,
+              'pedido': 'Do texto da página abaixo, ache o preço do produto. Se for menor ou igual a R$ 100,00, '
+                        'responda começando com ALERTA: e o preço; senão responda só NADA.\n\n{anterior}'},
+             {'id': 'caiu', 'tipo': 'condicao', 'x': 1060, 'y': 0, 'contem': 'ALERTA'},
+             {'id': 'aviso', 'tipo': 'avisar', 'x': 1420, 'y': 0, 'titulo': 'O preço caiu!'}]),
+    _modelo('resumo-semana-arquivo', 'Salvar resumo da semana em arquivo', '🗂️',
+            'Sexta no fim do dia a gota resume a semana e guarda num arquivo na Biblioteca (e avisa você).',
+            {'tipo': 'horario', 'hora': '18:00', 'dias': [4]},
+            [{'id': 'resume', 'tipo': 'gota', 'x': 340, 'y': -30,
+              'pedido': 'Faça o resumo da minha semana até {data}: o que foi feito, decisões, pendências e o que vem na próxima '
+                        'semana. Em Markdown, com títulos.'},
+             {'id': 'salva', 'tipo': 'arquivo', 'x': 700, 'y': -110, 'arquivo': 'Resumo da semana {data}', 'formato': 'md'},
+             {'id': 'aviso', 'tipo': 'avisar', 'x': 700, 'y': 130, 'titulo': 'Resumo da semana'}],
+            [('gatilho', 'resume'), ('resume', 'salva'), ('resume', 'aviso')]),
+    _modelo('post-imagem', 'Post com imagem', '🖼️', 'Você dá o tema, a gota escreve o post, cria a imagem e espera a sua aprovação.',
+            {'tipo': 'manual'},
+            [{'id': 'tema', 'tipo': 'texto', 'x': 340, 'y': 0, 'texto': 'Tema do post: (escreva aqui o tema)'},
+             {'id': 'post', 'tipo': 'gota', 'x': 700, 'y': -30,
+              'pedido': 'Escreva um post curto e envolvente para Instagram sobre o tema abaixo. '
+                        'Na última linha, começando com IMAGEM:, descreva a imagem ideal para o post.\n\n{anterior}'},
+             {'id': 'imagem', 'tipo': 'imagem', 'x': 1060, 'y': 0},
+             {'id': 'aprova', 'tipo': 'aprovacao', 'x': 1420, 'y': 0, 'texto': 'Aprovar o post e a imagem?'},
+             {'id': 'aviso', 'tipo': 'avisar', 'x': 1780, 'y': 0, 'titulo': 'Post pronto'}]),
+    _modelo('branco', 'Canvas em branco', '✨', 'Comece do zero e monte os nós.', {'tipo': 'manual'}, []),
+]
+_fluxos_rodando = {}
+_fluxos_parar = {}   # id do fluxo -> Event (botão Parar)
+
+
+def _fluxos():
+    return ler_json(FLUXOS, [])
+
+
+def _limpar_fluxo(f, atual=None):
+    if isinstance(f.get('nos'), list) and f['nos']:
+        nos, arestas = _limpar_grafo(f['nos'], f.get('arestas') if isinstance(f.get('arestas'), list) else [])
+    else:   # fluxo antigo (ou do celular): só a lista de etapas
+        etapas = [e for e in (f.get('etapas') or [])[:MAX_NOS] if isinstance(e, dict) and e.get('tipo') in TIPOS_ETAPA]
+        a_nos, a_et = (atual or {}).get('nos') or [], (atual or {}).get('etapas') or []
+        pos = {n['id']: n for n in a_nos}
+        if a_nos and [e.get('tipo') for e in etapas] == [e.get('tipo') for e in a_et] and all(e.get('no') in pos for e in a_et):
+            # aparelho antigo editou só as etapas de um fluxo em grafo: mantém o desenho e as setas, troca os campos
+            nos_in = [pos['gatilho']] + [dict(e, id=ae['no'], x=pos[ae['no']]['x'], y=pos[ae['no']]['y']) for e, ae in zip(etapas, a_et)]
+            nos, arestas = _limpar_grafo(nos_in, atual.get('arestas') or [])
+        else:
+            nos, arestas = _limpar_grafo(*_grafo_de_etapas(etapas, str(f.get('modelo') or '')))
+    gt = f.get('gatilho') if isinstance(f.get('gatilho'), dict) else {}
+    tipo = gt.get('tipo') if gt.get('tipo') in ('manual', 'horario', 'intervalo', 'mensal') else 'manual'
+    g2 = {'tipo': tipo}
+    if tipo in ('horario', 'mensal'):
+        g2['hora'] = str(gt.get('hora') or '08:00')[:5] if re.fullmatch(r'\d{1,2}:\d{2}', str(gt.get('hora') or '')) else '08:00'
+    if tipo == 'horario':
+        g2['dias'] = sorted({int(x) for x in (gt.get('dias') or range(7)) if str(x).isdigit() and 0 <= int(x) <= 6}) or list(range(7))
+    if tipo == 'mensal':
+        # dia do mês (1–31); em meses mais curtos roda no último dia
+        g2['dia'] = max(1, min(int(gt.get('dia')) if str(gt.get('dia') or '').isdigit() else 1, 31))
+    if tipo == 'intervalo':
+        g2['minutos'] = int(max(15, min(_num(gt.get('minutos'), 60), 7 * 1440)))
+    return {'id': (atual or {}).get('id') or _id_curto(), 'nome': str(f.get('nome') or 'Fluxo').strip()[:60] or 'Fluxo',
+            'icone': str(f.get('icone') or '🔀')[:24], 'gota': str(f.get('gota') or 'gota')[:40], 'ativo': bool(f.get('ativo', True)),
+            'gatilho': g2, 'nos': nos, 'arestas': arestas, 'etapas': _etapas_do_grafo(nos, arestas),
+            'criado': (atual or {}).get('criado') or time.time(),
+            'ultimo': (atual or {}).get('ultimo', time.time()), 'modelo': str(f.get('modelo') or (atual or {}).get('modelo') or '')[:30]}
+
+
+def _com_grafo(f):
+    """Fluxos gravados antes do editor em grafo ganham nós e setas na leitura (sem regravar)."""
+    return f if isinstance(f.get('nos'), list) and f['nos'] else _limpar_fluxo(f, f)
+
+
+def _extra_fluxos(a, m):
+    ex = ler_json(FLUXOS_EXEC, [])
+    rotinas = [dict(l, descricao=descrever_lembrete(l)) for l in lembretes() if l.get('tarefa') and l.get('repetir', 'nao') != 'nao']
+    return {'fluxos': [_com_grafo(f) for f in _fluxos()], 'modelos': MODELOS_FLUXO, 'execucoes': ex[-40:][::-1],
+            'rodando': list(_fluxos_rodando), 'rotinas': rotinas, 'tipos': list(TIPOS_ETAPA)}
+
+
+def _extra_fluxo_salvar(a, m):
+    f = a.get('fluxo') if isinstance(a.get('fluxo'), dict) else {}
+    with _trava_telas:
+        l = _fluxos()
+        atual = next((x for x in l if x['id'] == f.get('id')), None)
+        novo = _limpar_fluxo(f, atual)
+        if atual:
+            l[l.index(atual)] = novo
+        else:
+            l.append(novo)
+        gravar_json(FLUXOS, l[-100:])
+    log(f'fluxo salvo: {novo["id"]} {novo["nome"]}')
+    return {'fluxo': novo}
+
+
+def _extra_fluxo_apagar(a, m):
+    with _trava_telas:
+        gravar_json(FLUXOS, [x for x in _fluxos() if x['id'] != str(a.get('id'))])
+    return {'ok': True}
+
+
+def _extra_fluxo_rodar(a, m):
+    f = next((x for x in _fluxos() if x['id'] == str(a.get('id'))), None)
+    if not f:
+        raise RuntimeError('fluxo não encontrado')
+    if f['id'] in _fluxos_rodando:
+        raise RuntimeError('este fluxo já está rodando')
+    threading.Thread(target=rodar_fluxo, args=(f, 'manual'), daemon=True).start()
+    return {'ok': True}
+
+
+def _extra_fluxo_parar(a, m):
+    """Botão Parar: interrompe a espera, a aprovação pendente e a gota que estiver trabalhando no fluxo."""
+    fid = str(a.get('id') or '')
+    ev = _fluxos_parar.get(fid)
+    if not ev or fid not in _fluxos_rodando:
+        return {'ok': False}
+    ev.set()
+    with _ev:
+        for x in _aprov.values():
+            if x.get('fluxo') == fid and x['resposta'] is None:
+                x['resposta'] = 'parar'
+        _ev.notify_all()
+    f = next((x for x in _fluxos() if x['id'] == fid), None) or {}
+    for g in {f.get('gota') or 'gota'} | {e.get('gota') for e in f.get('etapas') or [] if e.get('gota')}:
+        parar_gota(f'{g}~f{fid}')
+    return {'ok': True}
+
+
+def _extra_fluxo_aprovar(a, m):
+    """Aprovar/negar pelo nó de aprovação no editor (mesma regra dos cartões: vale a primeira resposta)."""
+    r = str(a.get('resposta') or '')
+    if r not in ('permitir', 'negar'):
+        raise RuntimeError('resposta inválida')
+    ok = responder_aprovacao(str(a.get('id') or ''), r)
+    return {'ok': ok, 'motivo': '' if ok else 'já respondida em outro aparelho'}
+
+
+def _extra_rotina_para_fluxo(a, m):
+    """Transforma uma rotina antiga (lembrete com tarefa que repete) num fluxo equivalente."""
+    l = next((x for x in lembretes() if x.get('id') == str(a.get('id'))), None)
+    if not l:
+        raise RuntimeError('rotina não encontrada')
+    lt = time.localtime(l['quando'])
+    if l.get('repetir') == 'mensal':
+        gat = {'tipo': 'mensal', 'hora': time.strftime('%H:%M', lt), 'dia': int(l.get('dia') or lt.tm_mday)}
+    else:
+        dias = {'diario': list(range(7)), 'dias_uteis': [0, 1, 2, 3, 4], 'semanal': [lt.tm_wday]}.get(l.get('repetir'), list(range(7)))
+        gat = {'tipo': 'horario', 'hora': time.strftime('%H:%M', lt), 'dias': dias}
+    r = _extra_fluxo_salvar({'fluxo': {'nome': l['texto'][:60], 'icone': '⏰', 'gota': l.get('gota') or 'gota',
+                                       'gatilho': gat,
+                                       'etapas': [{'tipo': 'gota', 'pedido': l['tarefa']}, {'tipo': 'avisar', 'titulo': l['texto'][:60]}]}}, m)
+    apagar_lembrete(l['id'])
+    return r
+
+
+def _aprovacao_fluxo(f, texto, detalhe, ao_criar=None):
+    """Nó de aprovação: o cartão vai para todas as janelas e aparelhos; vale a primeira resposta (até 12 horas)."""
+    aid = _id_curto()
+    a = {'resposta': None, 'fluxo': f['id']}
+    a['ev'] = publicar('aprovar', id=aid, gota=f.get('gota') or 'gota', texto=f'🔀 {f["nome"]}: {texto}', detalhe=str(detalhe)[-500:],
+                       servidor_nome=nome_local(), fluxo=f['id'])
+    if PC and not SEM_TELA:
+        try:
+            subprocess.Popen(['notify-send', '-a', 'Gota', 'Fluxo pede aprovação', f'{f["nome"]}: {texto}'],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            pass
+    with _ev:
+        _aprov[aid] = a
+    if ao_criar:
+        ao_criar(aid)
+    with _ev:
+        fim = time.time() + 12 * 3600
+        while a['resposta'] is None and time.time() < fim:
+            _ev.wait(min(60, max(0.1, fim - time.time())))
+        _aprov.pop(aid, None)
+    publicar('aprovado', id=aid, resposta=a['resposta'] or 'vencido')
+    return a['resposta']
+
+
+def _pagina_texto(url):
+    if not re.match(r'https?://[^/\s]+\.[^/\s]+', url or ''):
+        raise RuntimeError('endereço inválido na etapa "Ler página"')
+    rq = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (Gota)', 'Accept-Language': 'pt-BR,pt;q=0.9'})
+    with urllib.request.urlopen(rq, timeout=40) as r:
+        html = r.read(3_000_000).decode(r.headers.get_content_charset() or 'utf-8', errors='ignore')
+    html = re.sub(r'(?is)<(script|style|noscript|svg)[^>]*>.*?</\1>', ' ', html)
+    txt = re.sub(r'<[^>]+>', ' ', html)
+    txt = re.sub(r'&nbsp;', ' ', txt)
+    txt = re.sub(r'&amp;', '&', txt)
+    return re.sub(r'\s+', ' ', txt).strip()[:12000]
+
+
+def _gerar_imagem(descricao, nome):
+    chave = chaves().get('openai')
+    if not chave:
+        return None, 'sem chave da OpenAI (Configurações › Contas de IA) para criar a imagem'
+    o = requisitar('https://api.openai.com/v1/images/generations', chave,
+                   {'model': 'gpt-image-1', 'prompt': descricao[:3000], 'size': '1024x1024', 'n': 1}, timeout=240)
+    dados = (o.get('data') or [{}])[0].get('b64_json')
+    if not dados:
+        return None, 'o provedor não devolveu a imagem'
+    pasta = f'{PASTA_GOTA_SD}/Fluxos'
+    os.makedirs(pasta, exist_ok=True)
+    cam = f'{pasta}/{time.strftime("%Y%m%d-%H%M%S")}-{re.sub(r"[^A-Za-z0-9_-]+", "-", nome)[:30]}.png'
+    with open(cam, 'wb') as fp:
+        fp.write(base64.b64decode(dados))
+    return cam, ''
+
+
+def _salvar_arquivo_fluxo(nome, texto, fluxo_nome, formato='md'):
+    """Nó "Salvar arquivo": grava o texto em Gota › Fluxos (aparece na Biblioteca). {data} no nome vira a data de hoje."""
+    pasta = f'{PASTA_GOTA_SD}/Fluxos'
+    os.makedirs(pasta, exist_ok=True)
+    ext = 'txt' if formato == 'txt' else 'md'
+    base = re.sub(r'(?i)\.(md|txt)$', '', str(nome or '').replace('{data}', time.strftime('%Y-%m-%d')))
+    base = re.sub(r'\s+', ' ', re.sub(r'[^\w .-]+', '', base)).strip(' .-')[:60]
+    if not base:
+        base = (re.sub(r'\s+', ' ', re.sub(r'[^\w .-]+', '', fluxo_nome)).strip(' .-')[:40] or 'Fluxo') + time.strftime(' %Y-%m-%d %H%M')
+    cam = f'{pasta}/{base}.{ext}'
+    if os.path.exists(cam):
+        cam = f'{pasta}/{base} {time.strftime("%H%M%S")}.{ext}'
+    with open(cam, 'w', encoding='utf-8') as fp:
+        fp.write(texto if texto.endswith('\n') else texto + '\n')
+    return cam
+
+
+def _trecho(t, n=1000):
+    """Saída de um nó no histórico: mantém as quebras de linha (a tela mostra o começo e "ver saída completa")."""
+    t = re.sub(r'\n{3,}', '\n\n', re.sub(r'[ \t]+', ' ', str(t or ''))).strip()
+    return t if len(t) <= n else t[:n - 1].rstrip() + '…'
+
+
+def _rotulo_no(n):
+    t = n['tipo']
+    if t == 'web':
+        return 'Ler página: ' + re.sub(r'^https?://(www\.)?', '', n.get('url') or '').split('/')[0]
+    if t == 'texto':
+        return 'Texto: ' + curto(n.get('texto') or '', 40)
+    return n.get('titulo') or NOMES_NO.get(t, t)
+
+
+_trava_rodando = threading.Lock()
+
+
+def rodar_fluxo(f, motivo='horario'):
+    """Roda os nós em ordem a partir do gatilho. A entrada de cada nó é a saída dos pais (vários pais: juntadas com
+    títulos). Condição falsa ou aprovação negada param só o caminho que sai daquele nó."""
+    with _trava_rodando:   # manual e agendador (ou dois aparelhos) ao mesmo tempo: só uma execução
+        if f['id'] in _fluxos_rodando:
+            return
+        _fluxos_rodando[f['id']] = time.time()
+        parar = _fluxos_parar[f['id']] = threading.Event()
+    f = _com_grafo(f)
+    ex = {'id': _id_curto(), 'fluxo': f['id'], 'nome': f['nome'], 'icone': f.get('icone', '🔀'), 'motivo': motivo,
+          'inicio': time.time(), 'fim': 0, 'estado': 'rodando', 'etapas': []}
+    gid = f.get('gota') or 'gota'
+
+    def guardar():
+        with _trava_telas:
+            l = [x for x in ler_json(FLUXOS_EXEC, []) if x['id'] != ex['id']]
+            l.append(ex)
+            gravar_json(FLUXOS_EXEC, l[-60:])
+        publicar('fluxo', id=f['id'], execucao=ex['id'], estado=ex['estado'], nome=f['nome'])
+
+    def checar():
+        if parar.is_set():
+            raise Parado()
+
+    guardar()
+    passo = None
+    try:
+        with _trava_telas:
+            l = _fluxos()
+            x = next((y for y in l if y['id'] == f['id']), None)
+            if x:
+                x['ultimo'] = time.time()
+                gravar_json(FLUXOS, l)
+        nos = {n['id']: n for n in f['nos']}
+        pais, filhos = {i: [] for i in nos}, {i: [] for i in nos}
+        for a in f['arestas']:
+            pais[a['para']].append(a['de'])
+            filhos[a['de']].append(a['para'])
+        alcance, pilha = set(), ['gatilho']   # nós sem caminho a partir do gatilho não rodam
+        while pilha:
+            i = pilha.pop()
+            if i not in alcance:
+                alcance.add(i)
+                pilha.extend(filhos[i])
+        ordem = [i for i in _ordem_topologica(f['nos'], f['arestas']) if i in alcance and i != 'gatilho']
+        saida, estado = {'gatilho': ''}, {'gatilho': 'ok'}
+        primeira_gota = True
+        for k, nid in enumerate(ordem):
+            checar()
+            n, t = nos[nid], nos[nid]['tipo']
+            passo = {'no': nid, 'tipo': t, 'estado': 'rodando', 'saida': '', 'inicio': time.time(), 'fim': 0}
+            ex['etapas'].append(passo)
+            ativos = [p for p in pais[nid] if estado.get(p) == 'ok']
+            if not ativos:
+                estado[nid] = 'pulado'
+                passo.update(estado='pulado', saida='Pulado: o caminho até aqui parou antes.', fim=passo['inicio'])
+                continue
+            com_texto = [p for p in ativos if saida.get(p)]
+            if len(com_texto) > 1:
+                entrada = '\n\n'.join(f'### {_rotulo_no(nos[p])}\n{saida[p]}' for p in com_texto)
+            else:
+                entrada = saida[com_texto[0]] if com_texto else ''
+            guardar()
+            out, nota, fim_estado = entrada, '', 'ok'
+            if t == 'texto':
+                out = str(n.get('texto') or '').replace('{data}', agora_texto()).replace('{anterior}', entrada)
+            elif t == 'gota':
+                g0 = gota(n.get('gota') or gid)
+                pedido = str(n.get('pedido') or '').replace('{data}', agora_texto())
+                if '{anterior}' in pedido:
+                    pedido = pedido.replace('{anterior}', entrada)
+                elif entrada:
+                    pedido += '\n\nResultado da etapa anterior:\n' + entrada
+                pedido = (f'[Agora: {agora_texto()}]\n[Etapa {k + 1} do fluxo automático "{f["nome"]}"; a pessoa não está olhando. '
+                          'Faça e responda pronto para ler. Não envie, pague nem apague nada sozinha: só prepare.]\n' + pedido)
+                publicar('trabalho', gota=g0['id'], origem='rotina', texto=f'Fluxo {f["nome"]}: etapa {k + 1}')
+                try:
+                    out = semmarcas_txt(rodar_sessao(g0, 'f' + f['id'], pedido, nova=primeira_gota))
+                finally:
+                    publicar('pronto', gota=g0['id'], origem='rotina', texto='')
+                primeira_gota = False
+                checar()
+            elif t == 'web':
+                out = _pagina_texto(n.get('url'))
+            elif t == 'condicao':
+                if not ((not n.get('contem') or n['contem'].lower() in entrada.lower()) and
+                        (not n.get('nao_contem') or n['nao_contem'].lower() not in entrada.lower())):
+                    fim_estado, out, nota = 'parou', '', 'A condição não foi atendida: este caminho parou aqui (normal).'
+            elif t == 'imagem':
+                m_ = re.search(r'(?im)^\s*IMAGEM:\s*(.+)$', entrada)
+                desc = m_.group(1) if m_ else entrada[-800:]
+                cam, erro = _gerar_imagem(desc, f['nome'])
+                _anotar_arquivo_fluxo(cam, f, gid)
+                if cam:
+                    out = (entrada[:m_.start()].rstrip() if m_ else entrada) + f'\n\n🖼️ Imagem: {cam}'
+                else:
+                    out = entrada + f'\n\n(Imagem não criada: {erro}.)'
+            elif t == 'esperar':
+                mins = int(n.get('minutos') or 5)
+                passo['saida'] = f'Esperando {mins} min (até {time.strftime("%H:%M", time.localtime(time.time() + mins * 60))}).'
+                guardar()
+                if parar.wait(mins * _SEG_MINUTO):
+                    raise Parado()
+                nota = f'Esperou {mins} min.'
+            elif t == 'aprovacao':
+                passo['estado'] = ex['estado'] = 'esperando'
+
+                def criado(aid):
+                    passo['aprovacao'] = aid
+                    guardar()
+                r = _aprovacao_fluxo(f, n.get('texto') or 'Pode continuar?', entrada, criado)
+                passo.pop('aprovacao', None)
+                ex['estado'] = 'rodando'
+                checar()
+                if r != 'permitir':
+                    fim_estado, out = 'negado', ''
+                    nota = 'Não aprovado: este caminho parou aqui.' if r == 'negar' else 'Ninguém respondeu em 12 horas.'
+                else:
+                    nota = 'Aprovado.'
+            elif t == 'avisar':
+                publicar_mensagem(n.get('gota') or gid, entrada or f'O fluxo "{f["nome"]}" terminou.', n.get('titulo') or f['nome'])
+                nota = 'Aviso enviado no chat.'
+            elif t == 'arquivo':
+                cam = _salvar_arquivo_fluxo(n.get('arquivo'), entrada or '(vazio)', f['nome'], n.get('formato'))
+                _anotar_arquivo_fluxo(cam, f, gid)
+                nota = f'Salvo em {cam}'
+            estado[nid], saida[nid] = fim_estado, out
+            passo.update(estado=fim_estado, saida=nota or _trecho(out), fim=time.time())
+        folhas = [i for i in ordem if not filhos[i]]
+        if folhas and all(estado.get(i) != 'ok' for i in folhas):
+            ex['estado'] = 'negado' if any(estado.get(i) == 'negado' for i in ordem) else 'sem-novidade'
+        else:
+            ex['estado'] = 'ok'
+    except Parado:
+        ex['estado'] = 'parado'
+        if passo and passo['estado'] in ('rodando', 'esperando'):
+            passo.update(estado='parado', saida='Parado por você.', fim=time.time())
+    except Exception as exc:
+        log(f'fluxo {f["id"]}: {exc}')
+        if passo and passo['estado'] in ('rodando', 'esperando'):
+            passo.update(estado='erro', saida=erro_amigavel(str(exc)), fim=time.time())
+        ex['estado'] = 'erro'
+        publicar_mensagem(gid, f'O fluxo "{f["nome"]}" falhou: {erro_amigavel(str(exc))}', 'Fluxo')
+    finally:
+        ex['fim'] = time.time()
+        _fluxos_rodando.pop(f['id'], None)
+        _fluxos_parar.pop(f['id'], None)
+        guardar()
+
+
+def verificar_fluxos():
+    agora = time.time()
+    lt = time.localtime(agora)
+    for f in _fluxos():
+        if not f.get('ativo') or f['id'] in _fluxos_rodando:
+            continue
+        g = f.get('gatilho') or {}
+        ult = float(f.get('ultimo') or 0)
+        if g.get('tipo') == 'intervalo':
+            vence = agora - ult >= int(g.get('minutos') or 60) * 60
+        elif g.get('tipo') == 'horario':
+            h, mi = (int(x) for x in str(g.get('hora') or '08:00').split(':'))
+            alvo = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, h, mi, 0, 0, 0, -1))
+            vence = lt.tm_wday in (g.get('dias') or range(7)) and alvo <= agora < alvo + 3 * 3600 and ult < alvo
+        elif g.get('tipo') == 'mensal':
+            import calendar
+            h, mi = (int(x) for x in str(g.get('hora') or '08:00').split(':'))
+            dia = min(int(g.get('dia') or 1), calendar.monthrange(lt.tm_year, lt.tm_mon)[1])
+            alvo = time.mktime((lt.tm_year, lt.tm_mon, dia, h, mi, 0, 0, 0, -1))
+            vence = alvo <= agora < alvo + 3 * 3600 and ult < alvo
+        else:
+            vence = False
+        if vence:
+            log(f'fluxo {f["id"]} ({f["nome"]}): hora de rodar')
+            threading.Thread(target=rodar_fluxo, args=(f, 'horario'), daemon=True).start()
+
+
+# ----- CRM simples: clientes e pagamentos -----
+
+ETAPAS_CRM = ['lead', 'conversa', 'proposta', 'cliente', 'perdido']
+
+
+def _crm():
+    c = ler_json(CRM, {})
+    return {'clientes': c.get('clientes') or [], 'pagamentos': c.get('pagamentos') or []}
+
+
+def _extra_crm(a, m):
+    c = _crm()
+    hoje = time.strftime('%Y-%m-%d')
+    for p in c['pagamentos']:
+        if p.get('estado') == 'pendente' and p.get('vencimento') and p['vencimento'] < hoje:
+            p['estado_visto'] = 'atrasado'
+        else:
+            p['estado_visto'] = p.get('estado', 'pendente')
+    mes = time.strftime('%Y-%m')
+    soma = lambda f: round(sum(float(p.get('valor') or 0) for p in c['pagamentos'] if f(p)), 2)
+    c['resumo'] = {'recebido_mes': soma(lambda p: p.get('estado') == 'pago' and str(p.get('pago_em') or p.get('vencimento') or '').startswith(mes)),
+                   'a_receber': soma(lambda p: p.get('estado') == 'pendente'),
+                   'atrasado': soma(lambda p: p['estado_visto'] == 'atrasado'),
+                   'clientes': sum(1 for x in c['clientes'] if x.get('etapa') == 'cliente'),
+                   'leads': sum(1 for x in c['clientes'] if x.get('etapa') in ('lead', 'conversa', 'proposta'))}
+    c['etapas'] = ETAPAS_CRM
+    return c
+
+
+def _pasta_downloads():
+    """Pasta Downloads da pessoa (respeita o idioma: Downloads, Transferências…); no celular, /sdcard/Download."""
+    if not PC:
+        return '/sdcard/Download' if os.path.isdir('/sdcard/Download') else PASTA_GOTA_SD
+    try:
+        r = subprocess.run(['xdg-user-dir', 'DOWNLOAD'], capture_output=True, text=True, timeout=5).stdout.strip()
+        if r and r != CASA and os.path.isdir(r):
+            return r
+    except Exception:
+        pass
+    return next((f'{CASA}/{n}' for n in ('Downloads', 'Transferências') if os.path.isdir(f'{CASA}/{n}')), f'{CASA}/Downloads')
+
+
+def _extra_crm_exportar(a, m):
+    """Exportar do CRM: grava o CSV (montado pela tela, com as colunas visíveis) na pasta Downloads e devolve o caminho."""
+    texto = str(a.get('csv') or '')
+    if not texto.strip():
+        raise RuntimeError('nada para exportar')
+    if len(texto) > 5_000_000:
+        raise RuntimeError('o CSV ficou grande demais')
+    base = re.sub(r'\s+', ' ', re.sub(r'[^\w .-]+', '', str(a.get('nome') or 'CRM'))).strip(' .-')[:60] or 'CRM'
+    pasta = _pasta_downloads()
+    os.makedirs(pasta, exist_ok=True)
+    cam = f'{pasta}/{base}.csv'
+    n = 2
+    while os.path.exists(cam):
+        cam = f'{pasta}/{base} ({n}).csv'; n += 1
+    with open(cam, 'w', encoding='utf-8-sig', newline='') as fp:   # com BOM: o Excel abre os acentos certo
+        fp.write(texto)
+    return {'caminho': cam}
+
+
+def _crm_salvar_item(lista, item, campos):
+    with _trava_telas:
+        c = _crm()
+        l = c[lista]
+        atual = next((x for x in l if x.get('id') == item.get('id')), None)
+        novo = dict(atual or {'id': _id_curto(), 'criado': time.time()})
+        for k, lim in campos:
+            if k in item:
+                novo[k] = str(item[k] if item[k] is not None else '').strip()[:lim]
+        if atual:
+            l[l.index(atual)] = novo
+        else:
+            l.append(novo)
+        gravar_json(CRM, c, privado=True)
+    return novo
+
+
+def _extra_crm_cliente(a, m):
+    x = a.get('cliente') if isinstance(a.get('cliente'), dict) else {}
+    if not str(x.get('nome') or '').strip() and not x.get('id'):
+        raise RuntimeError('dê um nome para o cliente')
+    if x.get('etapa') and x['etapa'] not in ETAPAS_CRM:
+        x['etapa'] = 'lead'
+    return {'cliente': _crm_salvar_item('clientes', x, (('nome', 80), ('email', 120), ('telefone', 40), ('empresa', 80),
+                                                         ('etapa', 20), ('notas', 3000), ('etiquetas', 200)))}
+
+
+def _extra_crm_pagamento(a, m):
+    x = a.get('pagamento') if isinstance(a.get('pagamento'), dict) else {}
+    if 'valor' in x:
+        try:
+            v = re.sub(r'[^\d,.-]', '', str(x['valor']))
+            x['valor'] = '%.2f' % float(v.replace('.', '').replace(',', '.') if ',' in v else v)
+        except ValueError:
+            raise RuntimeError('valor inválido')
+    if not x.get('id') and not x.get('estado'):
+        x['estado'] = 'pendente'
+    if x.get('estado') == 'pago' and not x.get('pago_em'):
+        x['pago_em'] = time.strftime('%Y-%m-%d')
+    if x.get('estado') not in (None, 'pendente', 'pago', 'cancelado'):
+        x['estado'] = 'pendente'
+    return {'pagamento': _crm_salvar_item('pagamentos', x, (('cliente', 20), ('descricao', 120), ('valor', 20), ('vencimento', 10),
+                                                             ('estado', 12), ('pago_em', 10), ('origem', 20), ('link', 500)))}
+
+
+def _extra_crm_apagar(a, m):
+    lista = 'clientes' if a.get('tipo') == 'cliente' else 'pagamentos'
+    with _trava_telas:
+        c = _crm()
+        c[lista] = [x for x in c[lista] if x.get('id') != str(a.get('id'))]
+        gravar_json(CRM, c, privado=True)
+    return {'ok': True}
+
+
+def _extra_crm_importar(a, m):
+    """Importa pagamentos de um CSV exportado (Mercado Pago, Hotmart ou planilha): procura colunas de nome, valor, data e status."""
+    import csv, io
+    texto = str(a.get('csv') or '')[:2_000_000]
+    if not texto.strip():
+        raise RuntimeError('cole ou escolha o arquivo CSV')
+    amostra = texto[:4000]
+    sep = ';' if amostra.count(';') > amostra.count(',') else ','
+    linhas = list(csv.DictReader(io.StringIO(texto), delimiter=sep))
+    if not linhas:
+        raise RuntimeError('não achei linhas no CSV')
+    cols = {k.lower().strip(): k for k in linhas[0].keys() if k}
+
+    def achar(*ns):
+        # vale a ordem dos nomes (o primeiro é o preferido); nome exato antes de "contém"
+        for n in ns:
+            if n in cols:
+                return cols[n]
+        return next((cols[c] for n in ns for c in cols if n in c), None)
+    c_nome, c_valor = achar('comprador', 'cliente', 'nome', 'pagador', 'buyer', 'name'), achar('valor', 'amount', 'preço', 'preco', 'price', 'total')
+    c_data, c_estado = achar('data', 'date', 'criado', 'aprovação', 'aprovacao'), achar('status', 'estado', 'situação', 'situacao')
+    c_desc, c_email = achar('produto', 'descrição', 'descricao', 'item', 'product', 'title'), achar('email', 'e-mail')
+    # coluna com o código único da venda (só nomes bem específicos: "Código do produto" ou "Data da transação" não servem)
+    c_ref = next((cols[n] for n in ('transação', 'transacao', 'transaction', 'id', 'código', 'codigo', 'referência', 'referencia',
+                                    'reference', 'operation_id', 'payment_id', 'order_id') if n in cols), None) or \
+        next((cols[c] for n in ('id da transa', 'código da transa', 'codigo da transa', 'id da opera', 'número da opera',
+                                'numero da opera', 'código da opera', 'codigo da opera', 'transaction id', 'operation id',
+                                'payment id', 'order id', 'id do pagamento', 'id do pedido') for c in cols if n in c), None)
+    if not c_valor:
+        raise RuntimeError('não achei a coluna de valor no CSV')
+    origem = str(a.get('origem') or 'csv')[:20]
+    n = repetidos = 0
+    atual = _crm()
+    clientes = {x.get('nome', '').lower(): x for x in atual['clientes']}
+    por_email = {x.get('email', '').lower(): x for x in atual['clientes'] if x.get('email')}
+    # sem duplicar ao importar o mesmo arquivo de novo: pela coluna de transação/código, senão por cliente+valor+data+descrição
+    refs = {x['ref'] for x in atual['pagamentos'] if x.get('ref')}
+    marca = lambda cid, valor, data, desc: '|'.join((cid, '%.2f' % float(valor or 0), data, desc.strip().lower()))
+    vistos = set()
+    for x in atual['pagamentos']:
+        try:
+            vistos.add(marca(x.get('cliente', ''), x.get('valor') or 0, x.get('vencimento', ''), x.get('descricao', '')))
+        except ValueError:
+            pass
+    for ln in linhas[:2000]:
+        bruto = str(ln.get(c_valor) or '').replace('R$', '').strip()
+        try:
+            valor = float(bruto.replace('.', '').replace(',', '.')) if ',' in bruto else float(bruto or 0)
+        except ValueError:
+            continue
+        nome = str(ln.get(c_nome) or '').strip()[:80] if c_nome else ''
+        email = str(ln.get(c_email) or '').strip()[:120] if c_email else ''
+        ref = str(ln.get(c_ref) or '').strip()[:60] if c_ref else ''
+        ref = f'{origem}:{ref}' if ref else ''
+        if ref and ref in refs:
+            repetidos += 1
+            continue
+        st = str(ln.get(c_estado) or '').lower() if c_estado else ''
+        pago = any(x in st for x in ('aprov', 'approved', 'pago', 'paid', 'complete', 'conclu'))
+        data = str(ln.get(c_data) or '').strip()[:10] if c_data else ''
+        if re.fullmatch(r'\d{2}/\d{2}/\d{4}', data):
+            data = f'{data[6:]}-{data[3:5]}-{data[:2]}'
+        desc = str(ln.get(c_desc) or origem)[:120] if c_desc else origem
+        cl = (clientes.get(nome.lower()) if nome else None) or (por_email.get(email.lower()) if email else None)
+        if not ref and marca(cl['id'] if cl else '', valor, data, desc) in vistos:
+            repetidos += 1
+            continue
+        if not cl and (nome or email):
+            cl = _crm_salvar_item('clientes', {'nome': nome or email, 'email': email, 'etapa': 'cliente'},
+                                  (('nome', 80), ('email', 120), ('etapa', 20)))
+            clientes[(nome or email).lower()] = cl
+            if email:
+                por_email[email.lower()] = cl
+        cid = cl['id'] if cl else ''
+        _crm_salvar_item('pagamentos', {'cliente': cid, 'descricao': desc,
+                                        'valor': '%.2f' % valor, 'vencimento': data, 'estado': 'pago' if pago else 'pendente',
+                                        'pago_em': data if pago else '', 'origem': origem, 'ref': ref},
+                         (('cliente', 20), ('descricao', 120), ('valor', 20), ('vencimento', 10), ('estado', 12), ('pago_em', 10),
+                          ('origem', 20), ('ref', 80)))
+        if ref:
+            refs.add(ref)
+        n += 1
+    return {'ok': True, 'importados': n, 'repetidos': repetidos}
+
+
+# ----- e-mail completo: pastas, etiquetas e responder com IA (contas por senha de app; leitura e rascunho) -----
+
+ETIQUETAS_PADRAO = ['Follow up', 'Urgente', 'Aguardando', 'Pessoal']
+
+
+def _extra_email_caixa(a, m):
+    if E is None:
+        raise RuntimeError('o e-mail não está disponível neste servidor')
+    tags = ler_json(EMAIL_TAGS, {})
+    contas_ = E.listar()
+    conta = str(a.get('conta') or '')
+    if a.get('pasta') == 'notificacoes' or not contas_:
+        itens = [{'id': i['id'], 'de': i.get('de') or i.get('app', ''), 'assunto': i.get('assunto', ''), 'data': time.strftime('%d/%m %H:%M', time.localtime(i['t'])),
+                  'previa': curto(i.get('previa') or '', 140), 'lido': True, 'conta': 'notificacoes'} for i in reversed(E.R.itens(30))][:80]
+        pastas_, conta = [], ''
+    else:
+        r = E.caixa(conta or contas_[0]['id'], int(a.get('pasta') or 0) if str(a.get('pasta') or '0').isdigit() else 0,
+                    dias=int(a.get('dias') or 14), maximo=60, busca=str(a.get('busca') or ''))
+        itens, pastas_ = r['itens'], r['pastas']
+        conta = r['conta']
+    for i in itens:
+        i['etiquetas'] = tags.get(i['id'], [])
+    filtro = str(a.get('etiqueta') or '')
+    if filtro:
+        itens = [i for i in itens if filtro in i['etiquetas']]
+    todas = sorted(set(ETIQUETAS_PADRAO) | {t for l in tags.values() for t in l})
+    return {'contas': contas_, 'conta': conta, 'pastas': pastas_, 'itens': itens, 'etiquetas': todas,
+            'notificacoes': E.R.status() if hasattr(E.R, 'status') else {}}
+
+
+def _extra_email_ler(a, m):
+    if E is None:
+        raise RuntimeError('o e-mail não está disponível neste servidor')
+    return {'texto': E.ler(str(a.get('id') or '')), 'etiquetas': ler_json(EMAIL_TAGS, {}).get(str(a.get('id')), [])}
+
+
+def _extra_email_etiquetar(a, m):
+    mid, tags = str(a.get('id') or ''), [str(t).strip()[:30] for t in (a.get('etiquetas') or []) if str(t).strip()][:8]
+    with _trava_telas:
+        d = ler_json(EMAIL_TAGS, {})
+        if tags:
+            d[mid] = tags
+        else:
+            d.pop(mid, None)
+        gravar_json(EMAIL_TAGS, dict(list(d.items())[-3000:]))
+    return {'ok': True, 'etiquetas': tags}
+
+
+_email_ia_jobs = {}   # id -> {'t', 'fim', 'texto', 'erro'}: rascunhos escritos em segundo plano
+
+
+def _extra_email_ia(a, m):
+    """Rascunho de resposta escrito pela gota (não envia: a pessoa revisa e toca em Enviar).
+    Com assinc=True devolve logo um 'job' e a tela pergunta por 'email_ia_estado' (a gota pode levar mais que o
+    tempo limite de uma chamada pela rede/web)."""
+    if a.get('assinc'):
+        if E is None:
+            raise RuntimeError('o e-mail não está disponível neste servidor')
+        jid = _id_curto()
+        agora_ = time.time()
+        for k in [k for k, v in _email_ia_jobs.items() if agora_ - v['t'] > 3600]:
+            _email_ia_jobs.pop(k, None)
+        if sum(1 for v in _email_ia_jobs.values() if not v['fim']) >= 3:
+            raise RuntimeError('já há respostas sendo escritas; espere uma terminar')
+        job = _email_ia_jobs[jid] = {'t': agora_, 'fim': False, 'texto': '', 'erro': ''}
+        b = {k: v for k, v in a.items() if k != 'assinc'}
+
+        def tarefa():
+            try:
+                job['texto'] = _extra_email_ia(b, m)['texto']
+            except Exception as exc:
+                # mensagens próprias (e-mail não achado etc.) passam como estão; erros técnicos viram frase amigável
+                proprio = isinstance(exc, RuntimeError) or (E is not None and isinstance(exc, getattr(E, 'Erro', ())))
+                job['erro'] = str(exc) if proprio else erro_amigavel(str(exc))
+                if not proprio:
+                    log(f'email_ia: {exc}')
+            finally:
+                job['fim'] = True
+        threading.Thread(target=tarefa, daemon=True).start()
+        return {'job': jid}
+    if E is None:
+        raise RuntimeError('o e-mail não está disponível neste servidor')
+    mid = str(a.get('id') or '')
+    original = E.ler(mid)
+    g0 = gota(str(a.get('gota') or 'gota'))
+    pedido = (f'[Agora: {agora_texto()}]\nEscreva a resposta para o e-mail abaixo, em nome de {usuario()}. '
+              + (f'Orientação dele: {str(a.get("orientacao"))[:600]}. ' if a.get('orientacao') else '')
+              + 'Devolva SOMENTE o corpo do e-mail pronto (sem assunto, sem aspas, sem explicações, sem markdown). '
+                'Não invente fatos, valores nem compromissos; se faltar algo, deixe [entre colchetes].\n\n' + original[:8000])
+    texto = semmarcas_txt(rodar_sessao(g0, 'email', pedido, nova=True))
+    return {'texto': texto}
+
+
+def _extra_email_ia_estado(a, m):
+    job = _email_ia_jobs.get(str(a.get('job') or ''))
+    if not job:
+        raise RuntimeError('esse rascunho não existe mais (o servidor reiniciou?); peça de novo')
+    if job['fim'] and job['erro']:
+        raise RuntimeError(job['erro'])
+    return {'pronto': job['fim'], 'texto': job['texto'], 'segundos': int(time.time() - job['t'])}
+
+
+def _extra_email_responder(a, m):
+    """Prepara a resposta (rascunho pendente) e, se a pessoa mandou enviar, envia na hora pela conta (modo agir)."""
+    if E is None:
+        raise RuntimeError('o e-mail não está disponível neste servidor')
+    r = E.preparar_resposta(str(a.get('id') or ''), str(a.get('texto') or ''), bool(a.get('todos')), gota=str(a.get('gota') or ''))
+    if r.get('tipo') == 'email' and a.get('enviar'):
+        _, aviso = E.enviar(r['id'])
+        return {'ok': True, 'enviado': True, 'aviso': aviso}
+    return {'ok': True, 'enviado': False, 'rascunho': E.resumo(r) if hasattr(E, 'resumo') else '',
+            'aviso': 'Esta conta está só para leitura: a resposta abre no app de e-mail.' if r.get('tipo') != 'email' else ''}
+
+
+def _extra_email_mover(a, m):
+    if E is None:
+        raise RuntimeError('o e-mail não está disponível neste servidor')
+    r = E.preparar_mover(str(a.get('id') or ''), a.get('destino') or None)
+    E.executar_mover(r['id'])
+    return {'ok': True}
+
+
+# ----- loja: apps (integrações), gotas prontas e habilidades -----
+
+GOTAS_PRONTAS = [
+    {'id': 'secretaria', 'nome': 'Secretária', 'cor': 'rosa', 'forma': 'gota', 'roupa': 'laco', 'papel': 'Agenda',
+     'descricao': 'Cuida da agenda, lembretes, e-mails e organiza o seu dia.',
+     'persona': 'Você é a secretária pessoal: organiza a agenda, lembra compromissos, faz rascunhos de e-mails e mensagens, '
+                'sempre confirmando antes de enviar algo. Seja breve e prática.'},
+    {'id': 'redatora', 'nome': 'Redatora', 'cor': 'roxo', 'forma': 'nuvem', 'roupa': 'oculos', 'papel': 'Textos',
+     'descricao': 'Escreve e revisa textos, posts, e-mails e roteiros no seu tom.',
+     'persona': 'Você é redatora: escreve textos claros, envolventes e sem clichês, no tom que a pessoa pedir. '
+                'Sempre ofereça uma versão curta e uma alternativa.'},
+    {'id': 'financeiro', 'nome': 'Financeiro', 'cor': 'verde', 'forma': 'seixo', 'roupa': 'nenhuma', 'papel': 'Finanças',
+     'descricao': 'Controla gastos, cobranças, planilhas e o CRM de clientes.',
+     'persona': 'Você cuida das finanças: organiza gastos e recebimentos, monta planilhas, acompanha cobranças e avisa '
+                'vencimentos. Nunca faça pagamentos: só prepare e explique.'},
+    {'id': 'programador', 'nome': 'Dev', 'cor': 'grafite', 'forma': 'circulo', 'roupa': 'fones', 'papel': 'Código',
+     'descricao': 'Escreve, revisa e roda código; cuida de servidores e scripts.',
+     'persona': 'Você é uma pessoa desenvolvedora sênior: escreve código limpo, testa antes de dizer que funciona e '
+                'explica o que mudou em poucas linhas.'},
+    {'id': 'pesquisadora', 'nome': 'Pesquisadora', 'cor': 'azul', 'forma': 'agua-viva', 'roupa': 'oculos', 'papel': 'Pesquisa',
+     'descricao': 'Pesquisa a fundo, compara opções e traz as fontes.',
+     'persona': 'Você pesquisa a fundo antes de responder, compara opções em tabelas e sempre cita as fontes com links.'},
+    {'id': 'social', 'nome': 'Social', 'cor': 'laranja', 'forma': 'estrela', 'roupa': 'chapeu', 'papel': 'Redes sociais',
+     'descricao': 'Planeja posts, legendas, hashtags e o calendário das redes.',
+     'persona': 'Você cuida das redes sociais: cria ideias de posts, legendas com chamada para ação, hashtags e um '
+                'calendário semanal. Nunca publica sozinha.'},
+    {'id': 'atendimento', 'nome': 'Atendimento', 'cor': 'amarelo', 'forma': 'fantasma', 'roupa': 'nenhuma', 'papel': 'Clientes',
+     'descricao': 'Responde clientes com educação, usa o CRM e sugere respostas.',
+     'persona': 'Você faz o atendimento a clientes: respostas educadas, claras e resolutivas, sempre como rascunho para a '
+                'pessoa aprovar. Consulte o histórico do cliente quando houver.'},
+]
+HABILIDADES = [
+    {'id': 'resumir', 'nome': 'Resumos de 3 linhas', 'icone': '📝', 'descricao': 'Sempre começa as respostas longas com um resumo de 3 linhas.',
+     'texto': 'Quando a resposta for longa, comece com um resumo de no máximo 3 linhas.'},
+    {'id': 'tabelas', 'nome': 'Comparações em tabela', 'icone': '📊', 'descricao': 'Compara opções em tabelas.',
+     'texto': 'Ao comparar opções, produtos ou preços, use uma tabela em markdown.'},
+    {'id': 'diagramas', 'nome': 'Diagramas', 'icone': '🔀', 'descricao': 'Explica processos com diagramas (mermaid).',
+     'texto': 'Ao explicar processos ou fluxos, inclua um diagrama em bloco ```mermaid (flowchart).'},
+    {'id': 'ingles', 'nome': 'Professora de inglês', 'icone': '🇬🇧', 'descricao': 'Corrige o seu inglês com gentileza.',
+     'texto': 'Quando a pessoa escrever em inglês, responda e depois mostre gentilmente as correções do texto dela.'},
+    {'id': 'fontes', 'nome': 'Sempre com fontes', 'icone': '🔗', 'descricao': 'Cita as fontes com links.',
+     'texto': 'Sempre que trouxer fatos da internet, cite as fontes com links no fim.'},
+    {'id': 'curta', 'nome': 'Respostas curtas', 'icone': '⚡', 'descricao': 'Vai direto ao ponto.',
+     'texto': 'Responda sempre de forma curta e direta, sem introduções.'},
+]
+
+
+def _extra_loja(a, m):
+    apps, conectadas = [], []
+    if I is not None:
+        try:
+            apps = I.destaques()
+            conectadas = I.listar()
+        except Exception as ex:
+            log(f'loja: {ex}')
+    gs = gotas()
+    ids = {(g.get('nome'), g.get('papel')) for g in gs}
+    personas = {g['id']: g.get('persona') or '' for g in gs}
+    prontas = [dict(x, instalada=(x['nome'], x['papel']) in ids) for x in GOTAS_PRONTAS]
+    habs = [dict(h, em=[gid for gid, p in personas.items() if f'[Habilidade: {h["nome"]}]' in p]) for h in HABILIDADES]
+    return {'apps': apps, 'conectadas': conectadas, 'gotas_prontas': prontas, 'habilidades': habs,
+            'categorias': list(getattr(I, 'CATEGORIAS', [])) if I is not None else [],
+            'gotas': [{'id': g['id'], 'nome': g['nome'], 'cor': g.get('cor', 'azul')} for g in gs], 'integracoes': I is not None}
+
+
+def _extra_loja_gerenciar(a, m):
+    """Seus apps: desconectar, entrar de novo (login vencido) ou mudar o que cada gota pode fazer com o app."""
+    if I is None:
+        raise RuntimeError('as integrações não estão disponíveis neste servidor')
+    iid, acao = str(a.get('id') or ''), str(a.get('acao') or '')
+    x = I.pegar(iid)
+    if not x:
+        raise RuntimeError('integração não encontrada')
+    if acao == 'remover':
+        I.remover(iid)
+        log(f'integração removida: {x["nome"]}')
+        return {'ok': True}
+    if acao == 'relogar':
+        return {'abrir': I.relogar(iid)}
+    if acao == 'permissao':
+        I.permissao(iid, str(a.get('gota') or ''), str(a.get('modo') or 'nao'))
+        return {'ok': True}
+    raise RuntimeError('ação inválida')
+
+
+def _extra_loja_buscar(a, m):
+    if I is None:
+        raise RuntimeError('as integrações não estão disponíveis neste servidor')
+    return {'itens': I.buscar(str(a.get('q') or ''))}
+
+
+def _extra_loja_detalhe(a, m):
+    if I is None:
+        raise RuntimeError('as integrações não estão disponíveis neste servidor')
+    return I.detalhe(str(a.get('registro') or ''))
+
+
+def _extra_loja_conectar(a, m):
+    if I is None:
+        raise RuntimeError('as integrações não estão disponíveis neste servidor')
+    gs = a.get('gotas') if isinstance(a.get('gotas'), dict) else {g['id']: 'ler' for g in gotas() if g.get('provedor') in ('auto', 'claude', 'codex')}
+    return I.conectar(a.get('registro'), a.get('valores'), gs, a.get('custom'))
+
+
+def _extra_loja_instalar(a, m):
+    tipo = a.get('tipo')
+    if tipo == 'gota':
+        x = next((g for g in GOTAS_PRONTAS if g['id'] == a.get('id')), None)
+        if not x:
+            raise RuntimeError('gota pronta não encontrada')
+        if any(g.get('nome') == x['nome'] and g.get('papel') == x['papel'] for g in gotas()):
+            raise RuntimeError(f'a {x["nome"]} já está instalada')
+        prov = 'auto' if 'auto' in CATALOGO else next(iter(CATALOGO))
+        r = salvar_gota({'nome': x['nome'], 'cor': x['cor'], 'provedor': prov, 'persona': x['persona'], 'roupa': x['roupa'],
+                         'forma': x['forma'], 'papel': x['papel'], 'visivel': True})
+        return r
+    if tipo == 'habilidade':
+        h = next((x for x in HABILIDADES if x['id'] == a.get('id')), None)
+        g = next((x for x in gotas() if x['id'] == a.get('gota')), None)
+        if not h or not g:
+            raise RuntimeError('habilidade ou gota não encontrada')
+        marca = f'[Habilidade: {h["nome"]}]'
+        p = g.get('persona') or ''
+        if marca in p:   # tirar
+            p = re.sub(r'\n?' + re.escape(marca) + r' [^\n]*', '', p).strip()
+        else:
+            p = (p + f'\n{marca} {h["texto"]}').strip()
+            if len(p) > 2000:
+                raise RuntimeError('a personalidade desta gota está no limite de tamanho: encurte-a para ligar a habilidade')
+        return salvar_gota(dict(g, persona=p[:2000]))
+    raise RuntimeError('tipo inválido')
+
+
+_SERVIR_EXTRA.update({
+    'uso': _extra_uso, 'topicos': _extra_topicos, 'topico': _extra_topico, 'topico_criar': _extra_topico_criar,
+    'topico_responder': _extra_topico_responder, 'topico_parar': _extra_topico_parar, 'topico_apagar': _extra_topico_apagar,
+    'topico_concluir': _extra_topico_concluir, 'biblioteca': _extra_biblioteca, 'miniatura': _extra_miniatura,
+    'fluxos': _extra_fluxos, 'fluxo_salvar': _extra_fluxo_salvar, 'fluxo_apagar': _extra_fluxo_apagar, 'fluxo_rodar': _extra_fluxo_rodar,
+    'fluxo_parar': _extra_fluxo_parar, 'fluxo_aprovar': _extra_fluxo_aprovar,
+    'rotina_para_fluxo': _extra_rotina_para_fluxo, 'crm': _extra_crm, 'crm_cliente': _extra_crm_cliente,
+    'crm_pagamento': _extra_crm_pagamento, 'crm_apagar': _extra_crm_apagar, 'crm_importar': _extra_crm_importar, 'crm_exportar': _extra_crm_exportar,
+    'email_caixa': _extra_email_caixa, 'email_ler': _extra_email_ler, 'email_etiquetar': _extra_email_etiquetar,
+    'email_ia': _extra_email_ia, 'email_ia_estado': _extra_email_ia_estado, 'email_responder': _extra_email_responder, 'email_mover': _extra_email_mover,
+    'loja': _extra_loja, 'loja_buscar': _extra_loja_buscar, 'loja_detalhe': _extra_loja_detalhe,
+    'loja_conectar': _extra_loja_conectar, 'loja_instalar': _extra_loja_instalar, 'loja_gerenciar': _extra_loja_gerenciar,
+})
+
+
+ASSINATURA_PADRAO = R.ASSINATURA_S if R is not None else 150
+
+
+def _assinar(de, ttl):
+    if not de:
+        return
+    with _trava_ass:
+        _assinantes[de] = time.time() + max(10, min(float(ttl), 600))
+
+
+def servidor_renomear(nome):
+    nome = str(nome or '').strip()[:60]
+    if not nome or REDE is None or not REDE.cfg:
+        return
+    c = dict(REDE.cfg, nome_aparelho=nome)
+    REDE.configurar(c['url'], c['token'], c['conta'], c['aparelho'], nome, c['frase'])
+    REDE.atualizar_presenca()
+
+
+# ----- lado cliente: a janela daqui conversando com as gotas de outro servidor -----
+
+_olhando, _trava_olhando = {}, threading.Lock()   # servidor -> última vez que a janela daqui mexeu nele
+
+
+def ao_evento_remoto(de, de_nome, eventos):
+    for e in eventos:
+        if e.get('tipo') in TIPOS_REPASSE:
+            publicar('remoto', servidor=de, servidor_nome=de_nome, ev=e)
+
+
+def _olhar(sid):
+    with _trava_olhando:
+        novo = time.time() - _olhando.get(sid, 0) > 60
+        _olhando[sid] = time.time()
+    if novo:   # assina já (sem esperar o laço) para os eventos começarem a chegar
+        threading.Thread(target=lambda: _rpc_quieto(sid, 'assinar', {'ttl': ASSINATURA_PADRAO}), daemon=True).start()
+
+
+def _rpc_quieto(sid, op, args):
+    try:
+        return REDE.rpc(sid, op, args, timeout=20)
+    except Exception as ex:
+        log(f'v2 {op} {sid}: {str(ex)[:120]}')
+
+
+def laco_assinaturas():
+    """Renova as assinaturas dos servidores que a janela daqui está usando (enquanto ela estiver aberta)."""
+    while True:
+        time.sleep(55)
+        if REDE is None or not REDE.cfg:
+            continue
+        janela_aberta = time.time() - _ultimo_poll[0] < 120
+        with _trava_olhando:
+            ativos = [s for s, t in _olhando.items() if time.time() - t < 30 * 60]
+        for sid in ativos if janela_aberta else []:
+            threading.Thread(target=_rpc_quieto, args=(sid, 'assinar', {'ttl': ASSINATURA_PADRAO}), daemon=True).start()
+
+
+def _exigir_rede():
+    if REDE is None or not REDE.estado()['configurada']:
+        raise RuntimeError('Entre na Conta Gota para ver os seus outros servidores.')
+
+
+def servidores_lista():
+    """Este cérebro (Local) + os outros aparelhos da conta. v>=2 = servidor completo; v1 = só pedidos."""
+    local = {'id': 'local', 'nome': nome_local(), 'este': True, 'online': True, 'v': 2,
+             'servidor': info_servidor(), 'gotas': gotas_v2()}
+    out, erro = [local], ''
+    if REDE is not None and REDE.estado()['configurada']:
+        try:
+            for a in REDE.listar_cache(10):
+                if a.get('este') or a.get('app') == 'web' or str(a.get('id', '')).startswith('web-'):
+                    continue
+                out.append({k: a.get(k) for k in ('id', 'nome', 'online', 'visto', 'v', 'servidor', 'gotas', 'trancado', 'na_rede', 'app')})
+        except Exception as ex:
+            erro = f'Não consegui ver os outros servidores agora: {str(ex)[:120]}'
+    # ordem estável na lista (a presença chega em ordem variável): pelo nome
+    out[1:] = sorted(out[1:], key=lambda a: (str(a.get('nome') or '').lower(), str(a.get('id'))))
+    esp = espelhadas(out if not erro else None)
+    marcas = {(e['servidor'], e['gota']) for e in esp}
+    for s in out[1:]:
+        s['gotas'] = [dict(g, espelhada=(s.get('id'), g.get('id')) in marcas) for g in (s.get('gotas') or [])]
+    return {'servidores': out, 'erro': erro, 'conta': bool(REDE is not None and REDE.estado()['configurada']),
+            'espelhadas': esp}
+
+
+# ----- gotas de outros aparelhos na lista (espelhos: a conversa é a MESMA, guardada no aparelho de origem) -----
+# Regra: as gotas daqui aparecem sempre; as de outro aparelho só depois de "Adicionar gota de outro aparelho"
+# (escolhe o aparelho → escolhe a gota). Nada é copiado: o histórico, o estado e as aprovações vêm de lá, ao vivo.
+
+def espelhadas(servidores=None):
+    """Lista {servidor, gota, nome, servidor_nome, t}. Na primeira vez (atualização), entram as gotas dos outros
+    servidores que já apareciam na lista, para nada sumir de repente."""
+    cfg = ler_json(CONFIG, {})
+    l = cfg.get('espelhadas')
+    if l is None:
+        if servidores is None:
+            return []
+        l = [{'servidor': s['id'], 'gota': g['id'], 'nome': g.get('nome', ''), 'servidor_nome': s.get('nome', ''), 't': time.time()}
+             for s in servidores[1:] if not s.get('trancado') and (s.get('v') or 1) >= 2 for g in (s.get('gotas') or []) if g.get('id')]
+        cfg['espelhadas'] = l
+        gravar_json(CONFIG, cfg)
+    return [e for e in l if isinstance(e, dict) and e.get('servidor') and e.get('gota')]
+
+
+def espelhada_adicionar(d):
+    sid, gid = str(d.get('servidor') or ''), str(d.get('gota') or '')
+    if not sid or sid == 'local' or not gid or (REDE is not None and REDE.cfg and sid == REDE.cfg.get('aparelho')):
+        return {'erro': 'Escolha uma gota de outro aparelho (as daqui já estão na lista).'}
+    r = servidor_chamar({'servidor': sid}, 'gotas', {}, timeout=30)   # confere que existe e que o servidor fala v2
+    g = next((x for x in r.get('gotas') or [] if x.get('id') == gid), None)
+    if not g:
+        return {'erro': 'Essa gota não existe mais nesse aparelho.'}
+    nome_s = next((a.get('nome') for a in servidores_lista()['servidores'] if a.get('id') == sid), '') or str(d.get('servidor_nome') or '')
+    with _trava_conv:
+        cfg = ler_json(CONFIG, {})
+        l = [e for e in (cfg.get('espelhadas') or []) if not (e.get('servidor') == sid and e.get('gota') == gid)]
+        l.append({'servidor': sid, 'gota': gid, 'nome': g.get('nome', ''), 'servidor_nome': nome_s, 't': time.time()})
+        cfg['espelhadas'] = l
+        gravar_json(CONFIG, cfg)
+    log(f'espelho: {gid} de {sid} na lista')
+    publicar('espelhadas')
+    return {'ok': True, 'gota': g, 'servidor': sid}
+
+
+def espelhada_remover(d):
+    sid, gid = str(d.get('servidor') or ''), str(d.get('gota') or '')
+    with _trava_conv:
+        cfg = ler_json(CONFIG, {})
+        cfg['espelhadas'] = [e for e in espelhadas() if not (e.get('servidor') == sid and e.get('gota') == gid)]
+        gravar_json(CONFIG, cfg)
+    publicar('espelhadas')
+    return {'ok': True}
+
+
+def servidor_chamar(d, op, args, timeout=40):
+    """Chama a operação no servidor pedido: 'local' roda aqui mesmo; os outros vão pela rede v2."""
+    sid = str(d.get('servidor') or 'local')
+    if sid == 'local' or (REDE is not None and REDE.cfg and sid == REDE.cfg.get('aparelho')):
+        return servir_v2(op, args, {'de_aparelho': '', 'de_nome': 'este aparelho'})
+    _exigir_rede()
+    _olhar(sid)
+    return REDE.rpc(sid, op, args, timeout=timeout)
+
+
+def servidor_enviar(d):
+    sid = str(d.get('servidor') or 'local')
+    args = {'gota': str(d.get('gota') or ''), 'texto': str(d.get('texto') or '')[:4000], 'mostrar': d.get('mostrar'),
+            'modelo': d.get('modelo'), 'esforco': d.get('esforco')}
+    if sid == 'local':
+        args['anexos'] = []
+        dd = dict(args, anexos=anexos_validos(d.get('anexos')), modelo_conversa=d.get('modelo'))
+        threading.Thread(target=lambda: conversar(dd, origem='app'), daemon=True).start()
+        return {'aceito': True}
+    _exigir_rede()
+    anexos = []
+    for c in anexos_validos(d.get('anexos')):
+        anexos.append({'blob': REDE.blob_enviar(open(c, 'rb').read(), dias=2), 'nome': os.path.basename(c)[16:]})
+    args['anexos'] = anexos
+    return servidor_chamar(d, 'enviar', args, timeout=60)
+
+
+def servidor_baixar(d):
+    """Arquivo que a gota de outro servidor criou: vem trancado e fica em recebidos/ (para abrir ou compartilhar)."""
+    r = servidor_chamar(d, 'arquivo', {'caminho': str(d.get('caminho') or '')}, timeout=120)
+    if d.get('servidor') in (None, '', 'local'):
+        return {'caminho': _caminho_permitido(d.get('caminho')), 'nome': os.path.basename(str(d.get('caminho')))}
+    dados = REDE.blob_baixar(r['blob'])
+    cam = salvar_arquivo(r.get('nome') or 'arquivo', base64.b64encode(dados).decode())
+    return {'caminho': cam, 'nome': r.get('nome') or os.path.basename(cam)}
+
+
+def servidores_parear(d):
+    """O app/janela leu o QR (ou colou o código) de um servidor novo: ele entra nesta conta."""
+    _exigir_rede()
+    try:
+        R.codigo_ler(d.get('codigo'))
+    except ValueError:
+        return {'erro': 'Código inválido. Confira e tente de novo (são 32 letras e números).'}
+    try:
+        REDE.parear_aceitar(d.get('codigo'), {'email': ler_json(CONTA_PC, {}).get('email', '') or str(d.get('email') or '')})
+    except Exception as ex:
+        return {'erro': f'Não deu certo: {str(ex)[:160]}. O código vale 2 minutos; gere outro no servidor.'}
+    log('servidor novo pareado por código')
+    return {'ok': True, 'aviso': 'Pronto! O servidor entra na sua conta em alguns segundos.'}
+
+
+def servidores_convite(d):
+    _exigir_rede()
+    nome = str(d.get('nome') or 'Servidor').strip()[:60] or 'Servidor'
+    cod = REDE.convite_criar(nome, {'email': ler_json(CONTA_PC, {}).get('email', '') or str(d.get('email') or '')})
+    base = os.environ.get('GOTA_SITE') or 'https://getgota.com.br'
+    return {'codigo': cod, 'expira': time.time() + 900,
+            'comando': f'curl -fsSL {base}/servidor | bash -s -- --convite {cod}',
+            'comando_local': f'gota servidor convite {cod}'}
+
+
+
+_parear_atual = {}   # código de pareamento que a janela daqui está mostrando no QR
+
+
+def servidor_parear_iniciar():
+    """A janela deste servidor mostra um QR (2 min) para o app de outro aparelho trazê-lo para a conta dele."""
+    if REDE is None:
+        return {'erro': 'A rede de gotas não está disponível nesta versão.'}
+    if REDE.estado().get('configurada'):
+        return {'erro': 'Este aparelho já está na Conta Gota.'}
+    import qr
+    cod = R.parear_iniciar(CONTA_GOTA_URL, nome_local())
+    _parear_atual.clear(); _parear_atual.update({'codigo': cod, 'expira': time.time() + 120})
+    return {'svg': qr.svg('gota://parear?c=' + cod), 'bonito': R.codigo_bonito(cod), 'expira': _parear_atual['expira']}
+
+
+def servidor_parear_estado():
+    cod = _parear_atual.get('codigo')
+    if not cod:
+        return {'estado': 'nenhum'}
+    if time.time() > _parear_atual.get('expira', 0):
+        _parear_atual.clear()
+        return {'estado': 'vencido', 'erro': 'O código venceu (2 minutos). Gere outro.'}
+    try:
+        cfg = R.parear_buscar(CONTA_GOTA_URL, cod)
+    except Exception as ex:
+        return {'estado': 'erro', 'erro': f'Não deu: {str(ex)[:150]}'}
+    if not cfg:
+        return {'estado': 'esperando'}
+    REDE.configurar(cfg['url'], cfg['token'], cfg['conta'], cfg['aparelho'], cfg['nome_aparelho'], cfg['frase'])
+    if cfg.get('email'):
+        gravar_json(CONTA_PC, {'email': cfg['email']}, privado=True)
+    _parear_atual.clear()
+    log(f'conta gota: entrou pelo QR como "{cfg["nome_aparelho"]}"')
+    return {'estado': 'pronto', 'nome': cfg['nome_aparelho']}
+
+
+def rota_servidores(p, d):
+    """Menu de servidores e chat completo com as gotas de qualquer servidor da conta (este = 'local')."""
+    try:
+        if p == '/servidores':
+            return servidores_lista()
+        if p == '/servidores/gotas':
+            return servidor_chamar(d, 'gotas', {})
+        if p == '/espelhadas':
+            return {'espelhadas': espelhadas(servidores_lista()['servidores'])}
+        if p == '/espelhadas/adicionar':
+            return espelhada_adicionar(d)
+        if p == '/espelhadas/remover':
+            return espelhada_remover(d)
+        if p == '/servidores/info':
+            return servidor_chamar(d, 'info', {})
+        if p == '/servidores/historico':
+            return servidor_chamar(d, 'historico', {'gota': d.get('gota'), 'antes': d.get('antes'), 'limite': d.get('limite') or 30})
+        if p == '/servidores/enviar':
+            return servidor_enviar(d)
+        if p in ('/servidores/parar', '/servidores/lida', '/servidores/nova'):
+            return servidor_chamar(d, p.rsplit('/', 1)[1], {'gota': d.get('gota')})
+        if p == '/servidores/aprovar':
+            return servidor_chamar(d, 'aprovar', {'id': d.get('id'), 'resposta': d.get('resposta')})
+        if p == '/servidores/assinar':
+            return servidor_chamar(d, 'assinar', {'ttl': ASSINATURA_PADRAO})
+        if p == '/servidores/arquivo':
+            return servidor_baixar(d)
+        if p == '/servidores/reiniciar':
+            if str(d.get('servidor') or 'local') == 'local':
+                log('reiniciando a pedido da janela')
+                threading.Timer(1.0, lambda: os._exit(0)).start()
+                return {'ok': True}
+            return servidor_chamar(d, 'reiniciar', {})
+        if p == '/servidores/config':
+            args = {k: d[k] for k in ('nome', 'aceita') if k in d}
+            return servidor_chamar(d, 'config', args)
+        if p == '/servidores/parear':
+            return servidores_parear(d)
+        if p == '/servidores/convite':
+            return servidores_convite(d)
+        if p == '/servidores/remover':
+            _exigir_rede()
+            sid = str(d.get('servidor') or '')
+            if not sid or sid == 'local' or sid == REDE.cfg.get('aparelho'):
+                return {'erro': 'Para tirar este aparelho, saia da Conta Gota nele.'}
+            REDE.remover_aparelho(sid)
+            REDE._lista_cache = (0.0, None)
+            return {'ok': True}
+        if p == '/servidores/op':   # operações das telas novas (tópicos, biblioteca, uso, fluxos…) em qualquer servidor
+            op = str(d.get('op') or '')
+            if op not in _SERVIR_EXTRA:
+                return {'erro': 'operação desconhecida'}
+            return servidor_chamar(d, op, d.get('args') if isinstance(d.get('args'), dict) else {}, timeout=60)
+        if p == '/servidor/parear/iniciar':
+            return servidor_parear_iniciar()
+        if p == '/servidor/parear/estado':
+            return servidor_parear_estado()
+        if p == '/servidor/estado':
+            est_ = REDE.estado() if REDE is not None else {}
+            return dict(info_servidor(), nome=nome_local(), na_conta=bool(est_.get('configurada')), ligada=bool(est_.get('ligada')),
+                        erro=est_.get('erro', ''), aparelho=est_.get('aparelho', ''), olhando=len(assinantes_ativos()))
+        if p == '/servidor/config':
+            c2 = ler_json(CONFIG, {})
+            if 'aceita' in d:
+                c2['servidor'] = bool(d['aceita'])
+            if 'reserva' in d:
+                c2['reserva'] = bool(d['reserva'])
+            if 'aprov_terminal' in d:
+                c2['aprov_terminal'] = bool(d['aprov_terminal'])
+            gravar_json(CONFIG, c2)
+            if d.get('nome'):
+                servidor_renomear(d['nome'])
+            if REDE is not None:
+                REDE.atualizar_presenca()
+            return dict(info_servidor(), nome=nome_local(), reserva=c2.get('reserva', True), aprov_terminal=c2.get('aprov_terminal', True))
+        if p == '/conversas/historico':
+            msgs, mais = conversa_ler(str(d.get('gota') or ''), d.get('antes'), max(1, min(int(d.get('limite') or 50), 200)))
+            return {'mensagens': msgs, 'mais': mais}
+        if p == '/conversas/lida':
+            conversa_lida(str(d.get('gota') or ''))
+            return {'ok': True}
+        if p == '/conversas/resumo':
+            return {'gotas': {g['id']: conversa_resumo(g['id']) for g in gotas()}}
+    except TimeoutError as ex:
+        return {'erro': str(ex)}
+    except Exception as ex:
+        log(f'erro {p}: {str(ex)[:200]}')
+        return {'erro': str(ex)[:200]}
+    return {'erro': 'não encontrado'}
+
+
 ARQ_APP = {'index.html': 'text/html; charset=utf-8', 'app.js': 'text/javascript; charset=utf-8',
-           'estilo.css': 'text/css; charset=utf-8', 'gota.svg': 'image/svg+xml', 'gota-desenho.js': 'text/javascript; charset=utf-8',
-           'gotinha.html': 'text/html; charset=utf-8', 'gotinha.js': 'text/javascript; charset=utf-8', 'gotinha.css': 'text/css; charset=utf-8'}
+           'estilo.css': 'text/css; charset=utf-8', 'fluxos.css': 'text/css; charset=utf-8', 'gota.svg': 'image/svg+xml', 'gota-desenho.js': 'text/javascript; charset=utf-8', 'rico.js': 'text/javascript; charset=utf-8', 'telas.js': 'text/javascript; charset=utf-8',
+           'telas2.css': 'text/css; charset=utf-8', 'acoes-msg.js': 'text/javascript; charset=utf-8',
+           'gotinha.html': 'text/html; charset=utf-8', 'gotinha.js': 'text/javascript; charset=utf-8', 'gotinha.css': 'text/css; charset=utf-8',
+           'fluxos.html': 'text/html; charset=utf-8', 'fluxos-pagina.js': 'text/javascript; charset=utf-8', 'fluxos-pagina.css': 'text/css; charset=utf-8'}
+# só a tela de Fluxos (fluxos.html): servida também no celular, onde o app abre /app/fluxos.html#t=CHAVE numa WebView.
+# No Android o cérebro fica numa pasta só (sem app/): os arquivos vêm junto dele, na mesma pasta.
+ARQ_PAGINA_FLUXOS = {'fluxos.html', 'fluxos-pagina.js', 'fluxos-pagina.css', 'estilo.css', 'fluxos.css', 'telas.js', 'gota-desenho.js', 'rico.js', 'gota.svg'}
+ARQ_APP.update({f'pelucia/{f}-{t}.webp': 'image/webp' for f in ('gota', 'nuvem', 'seixo', 'fantasma', 'agua-viva', 'polvo', 'circulo', 'estrela')
+                for t in (128, 256, 512)})   # pelúcias pré-renderizadas (scripts/pelucia/pelucia.py)
 CSP_APP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
            "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 
@@ -2210,13 +4964,14 @@ class H(BaseHTTPRequestHandler):
         if PC and self.path.split('?')[0] in ('/', '/app'):
             self.send_response(302); self.send_header('Location', '/app/'); self.send_header('Content-Length', '0'); self.end_headers()
             return
-        if PC and self.path.startswith('/app/'):
+        if self.path.startswith('/app/') and (PC or self.path.split('?')[0][5:] in ARQ_PAGINA_FLUXOS):
             nome = self.path.split('?')[0][5:] or 'index.html'
-            if nome in ARQ_APP and os.path.isfile(f'{APP_WEB}/{nome}'):
-                b = open(f'{APP_WEB}/{nome}', 'rb').read()
+            pasta = APP_WEB if os.path.isdir(APP_WEB) else os.path.dirname(os.path.abspath(__file__))
+            if nome in ARQ_APP and os.path.isfile(f'{pasta}/{nome}'):
+                b = open(f'{pasta}/{nome}', 'rb').read()
                 self.send_response(200); self.send_header('Content-Type', ARQ_APP[nome])
                 self.send_header('Content-Security-Policy', CSP_APP); self.send_header('X-Content-Type-Options', 'nosniff')
-                self.send_header('Referrer-Policy', 'no-referrer'); self.send_header('Cache-Control', 'no-cache')
+                self.send_header('Referrer-Policy', 'no-referrer'); self.send_header('Cache-Control', 'max-age=86400' if nome.endswith('.webp') else 'no-cache')
                 self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
                 return
         if self.path == '/rede' and (self._ok() or self._ok_hook()):
@@ -2426,6 +5181,8 @@ class H(BaseHTTPRequestHandler):
             return self._json(200, {'ok': True})
         if PC and p == '/abrir':
             return self._json(200, abrir_no_pc(d))
+        if p.startswith('/servidores') or p.startswith('/espelhadas') or p.startswith('/servidor/') or p.startswith('/conversas'):
+            return self._json(200, rota_servidores(p, d))
         if p == '/remotas':
             return self._json(200, remotas_estado())
         if p == '/remotas/adicionar':
@@ -2478,7 +5235,9 @@ class H(BaseHTTPRequestHandler):
         if p == '/contas':
             return self._json(200, {'contas': [info_conta(c) for c in contas()]})
         if p == '/contas/login':
-            return self._json(200, iniciar_login(d.get('provedor')))
+            return self._json(200, iniciar_login(d.get('provedor'), conta=str(d.get('conta') or '') or None))
+        if p == '/contas/manter':   # confere agora (sem mandar aviso no chat): renova o ChatGPT parado e lista o que vence
+            return self._json(200, {'avisos': manter_logins(avisar=False)})
         if p == '/contas/codigo':
             return self._json(200, enviar_codigo(d.get('id', ''), d.get('codigo', '')))
         if p == '/contas/status':
@@ -2494,7 +5253,11 @@ class H(BaseHTTPRequestHandler):
             return self._json(200, {'eventos': ev, 'seq': seq})
         if p == '/caixa/lida':
             with _trava_global:
-                gravar_json(CAIXA, [m for m in ler_json(CAIXA, []) if m.get('id') != d.get('id')])
+                caixa_ = ler_json(CAIXA, [])
+                gravar_json(CAIXA, [m for m in caixa_ if m.get('id') != d.get('id')])
+            gm = next((m.get('gota') for m in caixa_ if m.get('id') == d.get('id')), None)
+            if gm:
+                conversa_lida(gm)
             return self._json(200, {'ok': True})
         if p == '/aprovacao':
             return self._json(200, {'ok': responder_aprovacao(d.get('id', ''), d.get('resposta', ''))})
@@ -2539,6 +5302,8 @@ class H(BaseHTTPRequestHandler):
                 return self._json(200, {'erro': str(ex)[:200]})
         if p == '/lembretes/apagar':
             return self._json(200, {'ok': apagar_lembrete(str(d.get('id') or ''))})
+        if p == '/dock/config':
+            return self._json(200, dock_config(d))
         if p == '/config':
             cfg = ler_json(AGENDA, {})
             if 'semanal' in d:
@@ -2559,29 +5324,8 @@ class H(BaseHTTPRequestHandler):
             threading.Thread(target=resumo_semanal, daemon=True).start()
             return self._json(200, {'ok': True})
         if p == '/gotas/salvar':
-            g = d.get('gota') or {}
-            nome = (g.get('nome') or '').strip()[:30]
-            if not nome:
-                return self._json(400, {'erro': 'Dê um nome para a gota'})
-            if g.get('provedor') not in CATALOGO:
-                return self._json(400, {'erro': 'Provedor inválido'})
-            lista = gotas()
-            atual = next((x for x in lista if x['id'] == g.get('id')), None)
-            novo = {'id': atual['id'] if atual else slug(nome), 'nome': nome,
-                    'cor': g.get('cor') if g.get('cor') in CORES else 'azul', 'provedor': g['provedor'],
-                    'modelo': (g.get('modelo') or '').strip()[:120], 'persona': (g.get('persona') or '').strip()[:2000],
-                    'visivel': bool(g.get('visivel', True)),
-                    'roupa': g.get('roupa') if g.get('roupa') in ROUPAS else 'auto',
-                    'conta': g.get('conta') if any(c['id'] == g.get('conta') and c['provedor'] == g.get('provedor') for c in contas()) else ''}
-            if atual:
-                lista[lista.index(atual)] = novo
-            else:
-                lista.append(novo)
-            gravar_json(GOTAS, lista)
-            if REDE is not None:
-                REDE.atualizar_presenca()
-            log(f'gota salva: {novo["id"]} ({novo["provedor"]} {novo["modelo"]})')
-            return self._json(200, {'gota': novo})
+            r_ = salvar_gota(d.get('gota') or {})
+            return self._json(400 if r_.get('erro') else 200, r_)
         if p == '/gotas/apagar':
             lista = [x for x in gotas() if x['id'] != d.get('id')]
             if not lista:
@@ -2591,10 +5335,12 @@ class H(BaseHTTPRequestHandler):
                 REDE.atualizar_presenca()
             try: os.remove(f'{EST}/{d.get("id")}.json')
             except Exception: pass
+            conversa_apagar(d.get('id'))
             return self._json(200, {'ok': True})
         if p == '/nova':
             g = gota(d.get('gota', 'gota'))
             gravar_json(f'{EST}/{g["id"]}.json', {})
+            conversa_add(g['id'], 'sistema', 'Nova conversa', origem='app')
             log(f'nova conversa: {g["id"]}')
             return self._json(200, {'ok': True})
         if p == '/maos-resultado':
@@ -2633,62 +5379,11 @@ class H(BaseHTTPRequestHandler):
             if not texto_:
                 return self._json(400, {'erro': 'mensagem vazia'})
             parar_gota(gota(d.get('gota', 'gota'))['id'])
-            d = dict(d, texto=prefixo_correcao() + texto_)
+            d = dict(d, texto=prefixo_correcao() + texto_, mostrar=d.get('mostrar') or texto_)
             p = '/chat'
         if p == '/chat':
-            texto = (d.get('texto') or '').strip()[:4000]
-            anexos = anexos_validos(d.get('anexos'))
-            if not texto and not anexos:
-                return self._json(400, {'erro': 'mensagem vazia'})
-            g = gota(d.get('gota', 'gota'))
-            mb = re.fullmatch(BOTOES, texto.strip().lower())
-            if mb:
-                r_ = tratar_botao(g, mb.group(1), mb.group(2))
-                if isinstance(r_, dict):
-                    return self._json(200, r_)
-                if r_:   # "Editar": vira um pedido para a gota reescrever
-                    texto = r_
-            if not gota_pronta(g):
-                if g['provedor'] == 'auto':
-                    msg = ('Para eu conseguir responder, conecte uma conta de IA: toque na engrenagem ⚙️ aqui em cima '
-                           'e escolha Claude ou ChatGPT. Leva menos de um minuto!')
-                elif g['provedor'] in ('claude', 'codex'):
-                    nome_p = 'do Claude' if g['provedor'] == 'claude' else 'do ChatGPT'
-                    msg = (f'Esta gota usa a sua conta {nome_p}, que ainda não está conectada: toque na engrenagem ⚙️ '
-                           'aqui em cima e depois em Conectar.')
-                else:
-                    msg = (f'Esta gota usa o {CATALOGO[g["provedor"]]["nome"].split(" (")[0]}, que precisa de uma chave: '
-                           'toque na engrenagem ⚙️ e cole a chave em Provedores.')
-                if PC:
-                    msg = msg.replace('toque na engrenagem ⚙️ aqui em cima', 'clique em ⚙️ Configurações (embaixo, à esquerda)') \
-                             .replace('toque na engrenagem ⚙️', 'clique em ⚙️ Configurações').replace('depois em Conectar', 'depois em Contas de IA › Conectar').replace('em Provedores', 'em Contas de IA')
-                return self._json(200, {'resposta': msg})
-            g = efetivo(g)
-            with trava(g['id']):
-                e = estado(g['id'])
-                pend = e.pop('pendente', None)
-                if pend:
-                    gravar_json(f'{EST}/{g["id"]}.json', e)
-                    texto = ('[Contexto: desde a última conversa você (a gota) mostrou sozinha estas mensagens à pessoa:\n'
-                             + '\n---\n'.join(pend) + ']\n\n' + texto)
-                if d.get('relogio'):
-                    texto = ('[Mensagem enviada pelo relógio: responda em no máximo 2 frases curtas, sem listas e sem '
-                             'botões de ação, porque aparece numa tela pequena]\n' + texto)
-                if d.get('bloqueado'):
-                    texto = ('[O celular está BLOQUEADO e qualquer pessoa pode estar falando: responda só perguntas gerais e '
-                             'ajude com alarme, timer e lembrete. Não use as Mãos, não leia mensagens, agenda, contatos nem '
-                             'arquivos, e não fale de dados pessoais; para isso peça para desbloquear]\n' + texto)
-                texto = f'[Agora: {agora_texto()}]\n' + texto
-                t0 = time.time()
-                try:
-                    resp = (responder_claude(g, texto_com_anexos(texto, anexos)) if g['provedor'] == 'claude'
-                            else responder_codex(g, texto_com_anexos(texto, anexos)) if g['provedor'] == 'codex'
-                            else responder_api(g, texto, anexos))
-                except Parado:
-                    log(f'parado {g["id"]} {time.time()-t0:.1f}s')
-                    return self._json(200, {'resposta': RESPOSTA_PARADO, 'parado': True})
-                log(f'ok {g["id"]} {time.time()-t0:.1f}s')
-                return self._json(200, {'resposta': resp})
+            r_ = conversar(d, origem='app')
+            return self._json(r_.pop('_codigo', 200), r_)
         self._json(404, {'erro': 'não encontrado'})
 
     def rota_integracoes(self, p, d):
@@ -2887,7 +5582,12 @@ if __name__ == '__main__':
             log(f'integrações: {ex}')
     else:
         log(f'integrações indisponíveis: {_erro_integracoes}')
+    try:
+        limpar_interrompidos()
+    except Exception as ex:
+        log(f'limpar interrompidos: {ex}')
     threading.Thread(target=agendador, daemon=True).start()
+    threading.Thread(target=laco_assinaturas, daemon=True).start()
     if REDE is not None:
         try:
             REDE.carregar()   # já estava na Conta Gota: liga a rede sozinha

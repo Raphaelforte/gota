@@ -38,7 +38,7 @@ import org.json.JSONObject;
 
 /** Configuração: permissões, ligar/desligar, criar e editar gotas, chaves dos provedores. */
 public class MainActivity extends Activity {
-    private static final int FUNDO = 0xFF0F111B, CARTAO = 0xFF1A1E2C, TEXTO_2 = 0xFF9AA3B8;
+    private static final int FUNDO = Ui.FUNDO, CARTAO = Ui.PAINEL, TEXTO_2 = Ui.TEXTO_2;
     private LinearLayout lista;
     private final ExecutorService rede = Executors.newSingleThreadExecutor();
     private final android.os.Handler h = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -51,21 +51,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(FUNDO);
         lista = new LinearLayout(this);
         lista.setOrientation(LinearLayout.VERTICAL);
-        lista.setPadding(dp(22), dp(28), dp(22), dp(40));
-        FrameLayout centro = new FrameLayout(this);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.min(dp(largo() ? 980 : 560), getResources().getDisplayMetrics().widthPixels), -2);   // tela larga: cartões em 2 colunas
-        lp.gravity = Gravity.CENTER_HORIZONTAL;
-        centro.addView(lista, lp);
-        sv.addView(centro);
-        sv.setOnApplyWindowInsetsListener((v, ins) -> {
-            android.graphics.Insets bs = ins.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.ime());
-            v.setPadding(bs.left, bs.top, bs.right, bs.bottom);
-            return android.view.WindowInsets.CONSUMED;
-        });
+        lista.setPadding(dp(16), dp(14), dp(16), dp(40));
+        ScrollView sv = Ui.tela(this, lista, largo() ? 760 : 600);
         setContentView(sv);
     }
 
@@ -84,6 +73,7 @@ public class MainActivity extends Activity {
             return;
         }
         FloatService.garantir(this);
+        ServidorService.garantir(this);   // "Este celular é servidor" volta sozinho se o Android derrubou o serviço
         Sincronia.talvezAutomatico(this, true);   // Conta Gota: sincroniza ao abrir o app (só quando não há conflito)
         Sincronia.redeAoAbrir(this);   // rede de gotas: o cérebro vê e conversa com as gotas dos outros aparelhos
         if (Cerebro.prefs(this).getBoolean("maos_instalar", false) && getPackageManager().canRequestPackageInstalls()) {
@@ -122,62 +112,22 @@ public class MainActivity extends Activity {
         if (FloatService.rodando) startForegroundService(new Intent(this, FloatService.class).setAction("RECARREGAR"));
     }
 
-    // ---------- peças de interface ----------
+    // ---------- peças de interface (padrão da janela do PC: ver Ui) ----------
 
     private TextView texto(String s, float tam, boolean negrito, int cor) {
-        TextView t = new TextView(this);
-        t.setText(s);
-        t.setTextSize(tam);
-        t.setTextColor(cor);
-        if (negrito) t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        t.setPadding(0, dp(4), 0, dp(4));
+        TextView t = Ui.texto(this, s, tam, negrito, cor == Color.WHITE ? Ui.TEXTO : cor);
+        t.setPadding(0, dp(3), 0, dp(3));
         return t;
     }
 
-    private TextView titulo(String s) {
-        TextView t = texto(s, 13, true, TEXTO_2);
-        t.setAllCaps(true);
-        t.setLetterSpacing(0.08f);
-        t.setPadding(dp(4), dp(22), 0, dp(6));
-        return t;
-    }
+    private TextView titulo(String s) { return Ui.grupo(this, s); }
 
-    private GradientDrawable fundo(int cor, float raio) {
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(cor);
-        g.setCornerRadius(dp(raio));
-        return g;
-    }
+    private GradientDrawable fundo(int cor, float raio) { return Ui.fundo(this, cor, raio); }
 
-    private Button botao(String s, boolean principal, Runnable acao) {
-        Button bt = new Button(this);
-        bt.setText(s);
-        bt.setAllCaps(false);
-        bt.setTextSize(15);
-        bt.setTextColor(Color.WHITE);
-        GradientDrawable g;
-        if (principal) {
-            g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF6366F1, 0xFF3B82F6});
-            g.setCornerRadius(dp(24));
-        } else g = fundo(0xFF242A3D, 24);
-        bt.setBackground(g);
-        bt.setStateListAnimator(null);
-        bt.setOnClickListener(v -> acao.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(50));
-        lp.topMargin = dp(10);
-        bt.setLayoutParams(lp);
-        return bt;
-    }
+    private TextView botao(String s, boolean principal, Runnable acao) { return Ui.botao(this, s, principal, acao); }
 
     private EditText campo(String dica, String valor, boolean multilinha) {
-        EditText e = new EditText(this);
-        e.setHint(dica);
-        e.setText(valor);
-        e.setTextColor(Color.WHITE);
-        e.setHintTextColor(0x88FFFFFF);
-        e.setTextSize(15);
-        e.setBackground(fundo(CARTAO, 14));
-        e.setPadding(dp(14), dp(12), dp(14), dp(12));
+        EditText e = Ui.campo(this, dica, valor);
         if (multilinha) {
             e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
             e.setMinLines(3);
@@ -186,18 +136,47 @@ public class MainActivity extends Activity {
         return e;
     }
 
-    private void cabecalho(String sub) {
+    private LinearLayout cabecalho(String sub) {
         LinearLayout topo = new LinearLayout(this);
         topo.setGravity(Gravity.CENTER_VERTICAL);
         GotaView g = new GotaView(this, true);
-        topo.addView(g, new LinearLayout.LayoutParams(dp(64), dp(64)));
+        topo.addView(g, new LinearLayout.LayoutParams(dp(38), dp(38)));
         LinearLayout t = new LinearLayout(this);
         t.setOrientation(LinearLayout.VERTICAL);
-        t.setPadding(dp(12), 0, 0, 0);
-        t.addView(texto("Gotas", 26, true, Color.WHITE));
-        t.addView(texto(sub, 14, false, TEXTO_2));
+        t.setPadding(dp(10), 0, dp(6), 0);
+        t.addView(Ui.texto(this, "Gotas", 20, true, Ui.TEXTO));
+        t.addView(Ui.umaLinha(Ui.texto(this, sub, 12.5f, false, Ui.TEXTO_2)));
         topo.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         lista.addView(topo);
+        return topo;
+    }
+
+    /** Atalho para os Servidores no topo, com a bolinha verde quando "Este celular é servidor" está ligado. */
+    private View botaoServidores() {
+        LinearLayout b = new LinearLayout(this);
+        b.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable g = Ui.contorno(this, 0x00000000, 8);
+        g.setStroke(Math.max(1, dp(1)), 0x29FFFFFF);
+        b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x1FFFFFFF), g, null));
+        b.setPadding(dp(10), 0, dp(12), 0);
+        if (ServidorService.ligado(this)) {
+            View p = Ui.ponto(this, Ui.VERDE, 7);
+            ((LinearLayout.LayoutParams) p.getLayoutParams()).rightMargin = dp(6);
+            b.addView(p);
+        }
+        b.addView(Ui.texto(this, "Servidores", 13, true, Ui.TEXTO));
+        b.setContentDescription(ServidorService.ligado(this) ? "Servidores (servidor ligado)" : "Servidores");
+        b.setOnClickListener(v -> startActivity(new Intent(this, ServidoresActivity.class)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(32));
+        lp.leftMargin = dp(6);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    /** Atalho para a tela "Mais" (tópicos, fluxos, uso, biblioteca, CRM). */
+    private View botaoMais() {
+        TextView t = Ui.botaoLinha(this, "Mais", false, () -> startActivity(new Intent(this, MaisActivity.class)));
+        return t;
     }
 
     // ---------- tela principal ----------
@@ -209,7 +188,7 @@ public class MainActivity extends Activity {
         boolean sobrepor = Settings.canDrawOverlays(this);
         boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
         boolean notif = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
-        cabecalho("Assistentes em forma de gota, por cima de qualquer app.");
+        LinearLayout topo = cabecalho("Assistentes em forma de gota, por cima de qualquer app.");
         android.content.SharedPreferences pf = Cerebro.prefs(this);
 
         if (!pf.getBoolean("bemvindo", false)) { boasVindas(); return; }
@@ -253,41 +232,19 @@ public class MainActivity extends Activity {
             Intent fs = new Intent(this, FloatService.class);
             fs.putExtra("tela", getDisplay() != null ? getDisplay().getDisplayId() : 0);
             startForegroundService(fs);
-            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                    .setTitle("Pronto! 💧")
+            new AlertDialog.Builder(this, Ui.DIALOGO)
+                    .setTitle("Pronto!")
                     .setMessage("Sua Gota está na lateral da tela, por cima de qualquer app.\n\n"
                             + "• Toque nela para falar.\n• Arraste para o meio da tela para abrir o chat.\n• Arraste para a outra borda para trocar de lado.")
                     .setPositiveButton("Entendi", null).show();
         }
 
-        // ----- abas -----
-        HorizontalScrollView rolaAbas = new HorizontalScrollView(this);
-        rolaAbas.setHorizontalScrollBarEnabled(false);
-        rolaAbas.setFillViewport(true);   // cabendo, as pílulas dividem a largura; senão, rola para o lado
-        LinearLayout abas = new LinearLayout(this);
-        String[][] nomes = {{"gotas", "Gotas"}, {"conexoes", "Conexões"}, {"integracoes", "Integrações"}, {"automacoes", "Automações"}, {"prefs", "Preferências"}};
-        View[] ativa = {null};
-        for (String[] a : nomes) {
-            boolean ativo = a[0].equals(aba);
-            TextView t = texto(a[1], 13, ativo, ativo ? Color.WHITE : TEXTO_2);
-            t.setGravity(Gravity.CENTER);
-            t.setSingleLine(true);
-            t.setBackground(fundo(ativo ? 0xFF4F46E5 : CARTAO, 20));
-            t.setPadding(dp(11), dp(10), dp(11), dp(10));
-            t.setOnClickListener(v -> { if (!a[0].equals(aba)) { aba = a[0]; montar(); } });
-            LinearLayout.LayoutParams lt = new LinearLayout.LayoutParams(-2, -2, 1);
-            lt.setMargins(dp(3), 0, dp(3), 0);
-            abas.addView(t, lt);
-            if (ativo) ativa[0] = t;
-        }
-        rolaAbas.addView(abas, new FrameLayout.LayoutParams(-2, -2));
-        if (ativa[0] != null) rolaAbas.post(() -> {   // aba escolhida sempre à vista no celular estreito
-            View v = ativa[0];
-            if (v.getRight() > rolaAbas.getWidth() || v.getLeft() < rolaAbas.getScrollX()) rolaAbas.scrollTo(Math.max(0, v.getLeft() - dp(24)), 0);
-        });
-        LinearLayout.LayoutParams lpa = new LinearLayout.LayoutParams(-1, -2);
-        lpa.topMargin = dp(16);
-        lista.addView(rolaAbas, lpa);
+        topo.addView(botaoMais());
+        topo.addView(botaoServidores());
+
+        // ----- abas sublinhadas, como na janela do PC -----
+        String[][] nomes = {{"gotas", "Conversas"}, {"conexoes", "Conexões"}, {"integracoes", "Integrações"}, {"automacoes", "Automações"}, {"prefs", "Preferências"}};
+        lista.addView(Ui.abasComFio(this, nomes, aba, id -> { if (!id.equals(aba)) { aba = id; montar(); } }), Ui.margem(-1, dp(12)));
 
         if (aba.equals("integracoes")) {
             // o painel de integrações mora dentro da aba; ao voltar de outra tela, reaproveita (mantém busca e login em andamento)
@@ -347,30 +304,22 @@ public class MainActivity extends Activity {
 
     private boolean largo() { return getResources().getConfiguration().screenWidthDp >= 840; }
 
-    /** Distribui os cartões em colunas (2 em tela larga). */
-    private LinearLayout grade(List<View> itens, int cols) {
-        LinearLayout g = new LinearLayout(this);
-        g.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout linha = null;
-        for (int i = 0; i < itens.size(); i++) {
-            if (i % cols == 0) {
-                linha = new LinearLayout(this);
-                g.addView(linha, new LinearLayout.LayoutParams(-1, -2));
-            }
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1);
-            lp.setMargins(i % cols == 0 ? 0 : dp(5), dp(7), i % cols == cols - 1 ? 0 : dp(5), 0);
-            View v = itens.get(i);
-            if (v.getParent() != null) ((ViewGroup) v.getParent()).removeView(v);
-            linha.addView(v, lp);
+    /** Põe os itens num bloco de linhas planas separadas por fios finos (padrão das Configurações do PC). */
+    private void por(LinearLayout destino, List<View> itens) {
+        if (itens.isEmpty()) return;
+        LinearLayout b = Ui.bloco(this);
+        for (View v : itens) {
+            Ui.soltar(v);
+            v.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
+            Ui.por(b, v);
         }
-        if (linha != null) for (int k = itens.size() % cols; k > 0 && k < cols; k++) linha.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
-        return g;
+        destino.addView(b, Ui.margem(-1, dp(4)));
     }
 
-    /** Põe os itens no destino: um embaixo do outro no celular, em 2 colunas na tela larga. */
-    private void por(LinearLayout destino, List<View> itens) {
-        if (largo() && itens.size() > 1) destino.addView(grade(itens, 2));
-        else for (View v : itens) destino.addView(v);
+    private void por(LinearLayout destino, View item) {
+        List<View> l = new ArrayList<>();
+        l.add(item);
+        por(destino, l);
     }
 
     private LinearLayout caixa() {
@@ -379,20 +328,405 @@ public class MainActivity extends Activity {
         return l;
     }
 
-    // ----- aba Gotas -----
-    private void abaGotas(LinearLayout corpo, Blocos b) {
-        corpo.addView(botao(FloatService.rodando ? "Trazer as gotas para esta tela" : "Mostrar as gotas nesta tela", true, this::ligar));
-        if (FloatService.rodando) corpo.addView(botao("Esconder todas as gotas", false, () -> {
-            stopService(new Intent(this, FloatService.class));
-            Cerebro.prefs(this).edit().putBoolean("ligado", false).apply();
-            lista.postDelayed(this::montar, 300);
-        }));
+    // ----- aba Conversas: a lista de gotas no padrão do PC -----
+    // busca + "＋", abas "Todos | Não lidas N", grupos por servidor (e pasta), linhas densas com avatar, papel, hora e prévia.
 
-        corpo.addView(titulo("Suas gotas"));
+    private String filtroLista = "todos", buscaLista = "";
+    private JSONArray servidoresLista;   // última resposta de /servidores: resumo das conversas daqui e as gotas dos outros servidores
+    private LinearLayout listaConversas, abasConversas;
+
+    private void abaGotas(LinearLayout corpo, Blocos b) {
+        LinearLayout acoes = new LinearLayout(this);
+        acoes.addView(Ui.botao(this, FloatService.rodando ? "Trazer as gotas para esta tela" : "Mostrar as gotas nesta tela", true, this::ligar),
+                new LinearLayout.LayoutParams(0, dp(40), 1));
+        if (FloatService.rodando) {
+            TextView esc = Ui.botao(this, "Esconder", false, () -> {
+                stopService(new Intent(this, FloatService.class));
+                Cerebro.prefs(this).edit().putBoolean("ligado", false).apply();
+                lista.postDelayed(this::montar, 300);
+            });
+            LinearLayout.LayoutParams le = new LinearLayout.LayoutParams(-2, dp(40));
+            le.leftMargin = dp(8);
+            acoes.addView(esc, le);
+        }
+        corpo.addView(acoes, Ui.margem(-1, dp(14)));
+
+        LinearLayout lb = new LinearLayout(this);
+        lb.setGravity(Gravity.CENTER_VERTICAL);
+        EditText[] e = new EditText[1];
+        lb.addView(Ui.busca(this, "Buscar conversa…", e), new LinearLayout.LayoutParams(0, -2, 1));
+        lb.addView(Ui.botaoIcone(this, Icone.MAIS, "Nova gota", () -> editar(null)));
+        corpo.addView(lb, Ui.margem(-1, dp(12)));
+        e[0].setText(buscaLista);
+        e[0].addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence c, int a, int x, int n) {}
+            public void onTextChanged(CharSequence c, int a, int x, int n) {}
+            public void afterTextChanged(android.text.Editable s) { buscaLista = s.toString().trim(); desenharLista(); }
+        });
+
+        abasConversas = caixa();
+        corpo.addView(abasConversas, Ui.margem(-1, dp(4)));
         b.cartoes = caixa();
-        b.cartoes.addView(texto("Carregando…", 14, false, TEXTO_2));
+        listaConversas = b.cartoes;
+        try { servidoresLista = new JSONArray(Cerebro.prefs(this).getString("lista_servidores", "[]")); } catch (Exception ignored) {}
+        if (gotas.isEmpty()) b.cartoes.addView(texto("Carregando…", 14, false, Ui.TEXTO_2));
+        else desenharLista();
         corpo.addView(b.cartoes);
-        corpo.addView(botao("+  Nova gota", true, () -> editar(null)));
+        carregarServidoresLista();
+    }
+
+    /** /servidores traz a última mensagem e as não lidas de cada gota, e as gotas dos outros servidores da conta. */
+    private void carregarServidoresLista() {
+        new Thread(() -> {
+            try {
+                JSONObject r = Cerebro.chamar(this, "/servidores", new JSONObject(), 30000, null);
+                JSONArray sv = r.optJSONArray("servidores");
+                if (sv == null) return;
+                Cerebro.prefs(this).edit().putString("lista_servidores", sv.toString()).apply();
+                runOnUiThread(() -> { servidoresLista = sv; if (!editando && aba.equals("gotas")) desenharLista(); });
+            } catch (Exception ignored) {}   // cérebro antigo ou sem rede: fica só a lista local
+        }, "lista").start();
+    }
+
+    private static final class Item {
+        Gota g; JSONObject resumo; String servidor, grupo, papel, pasta; boolean online; int plataforma;
+    }
+
+    private void desenharLista() {
+        if (listaConversas == null || editando) return;
+        List<Item> itens = new ArrayList<>();
+        java.util.Map<String, JSONObject> resumoLocal = new java.util.HashMap<>();
+        java.util.Map<String, JSONObject> jsonLocal = new java.util.HashMap<>();
+        String nomeLocal = "Este celular";
+        JSONObject servLocal = null;
+        for (int i = 0; servidoresLista != null && i < servidoresLista.length(); i++) {
+            JSONObject s = servidoresLista.optJSONObject(i);
+            if (s == null || !s.optString("id").equals("local")) continue;
+            servLocal = s;
+            if (!s.optString("nome").isEmpty()) nomeLocal = s.optString("nome") + " (este)";
+            JSONArray gs = s.optJSONArray("gotas");
+            for (int k = 0; gs != null && k < gs.length(); k++) { JSONObject o = gs.optJSONObject(k); if (o != null) resumoLocal.put(o.optString("id"), o); }
+        }
+        try {
+            JSONArray a = new JSONArray(Cerebro.prefs(this).getString("gotas", "[]"));
+            for (int i = 0; i < a.length(); i++) { JSONObject o = a.optJSONObject(i); if (o != null) jsonLocal.put(o.optString("id"), o); }
+        } catch (Exception ignored) {}
+        for (Gota g : gotas) {
+            Item it = new Item();
+            it.g = g;
+            it.resumo = resumoLocal.get(g.id);
+            JSONObject o = jsonLocal.get(g.id);
+            it.papel = o != null ? o.optString("papel") : it.resumo != null ? it.resumo.optString("papel") : "";
+            it.pasta = o != null ? o.optString("pasta") : it.resumo != null ? it.resumo.optString("pasta") : "";
+            it.grupo = nomeLocal;
+            it.online = true;
+            it.plataforma = Icone.CELULAR;
+            itens.add(it);
+        }
+        for (int i = 0; servidoresLista != null && i < servidoresLista.length(); i++) {
+            JSONObject s = servidoresLista.optJSONObject(i);
+            if (s == null || s.optString("id").equals("local") || s.optBoolean("trancado") || s.optInt("v", 1) < 2) continue;
+            JSONArray gs = s.optJSONArray("gotas");
+            for (int k = 0; gs != null && k < gs.length(); k++) {
+                JSONObject o = gs.optJSONObject(k);
+                if (o == null || o.optString("id").isEmpty()) continue;
+                if (o.has("espelhada") && !o.optBoolean("espelhada")) continue;   // de outro aparelho: só as que a pessoa adicionou
+                Item it = new Item();
+                it.g = Gota.de(o);
+                it.resumo = o;
+                it.servidor = s.optString("id");
+                it.papel = o.optString("papel");
+                it.pasta = o.optString("pasta");
+                it.grupo = s.optString("nome", "Servidor");
+                it.online = s.optBoolean("online");
+                it.plataforma = Ui.iconePlataforma(s);
+                itens.add(it);
+            }
+        }
+        int naoLidas = 0;
+        for (Item it : itens) if (it.resumo != null && it.resumo.optInt("nao_lidas") > 0) naoLidas++;
+        if (naoLidas == 0 && filtroLista.equals("naolidas")) filtroLista = "todos";
+
+        abasConversas.removeAllViews();
+        String[][] abas = {{"todos", "Todos"}, {"naolidas", naoLidas > 0 ? "Não lidas  " + naoLidas : "Não lidas"}};
+        abasConversas.addView(Ui.abas(this, abas, filtroLista, id -> { filtroLista = id; desenharLista(); }));
+
+        listaConversas.removeAllViews();
+        String q = buscaLista.toLowerCase(java.util.Locale.ROOT);
+        String grupoAtual = null;
+        int mostradas = 0;
+        for (Item it : itens) {
+            int nl = it.resumo == null ? 0 : it.resumo.optInt("nao_lidas");
+            if (filtroLista.equals("naolidas") && nl == 0) continue;
+            if (!q.isEmpty() && !(it.g.nome + " " + it.papel + " " + it.pasta + " " + it.grupo).toLowerCase(java.util.Locale.ROOT).contains(q)) continue;
+            String grupo = it.grupo + (it.pasta.isEmpty() ? "" : "  ›  " + it.pasta);
+            if (!grupo.equals(grupoAtual)) {
+                grupoAtual = grupo;
+                listaConversas.addView(cabecalhoGrupo(grupo, it.plataforma, it.servidor != null && !it.online));
+            }
+            listaConversas.addView(linhaConversa(it));
+            mostradas++;
+        }
+        if (Sincronia.logado(this)) listaConversas.addView(linhaAdicionarEspelho());
+        if (mostradas == 0)
+            listaConversas.addView(texto(gotas.isEmpty() ? "Nenhuma gota ainda. Toque em ＋ para criar."
+                    : filtroLista.equals("naolidas") ? "Nenhuma conversa não lida." : "Nada encontrado com \"" + buscaLista + "\".", 13.5f, false, Ui.TEXTO_2),
+                    Ui.margem(-1, dp(16)));
+    }
+
+    private View cabecalhoGrupo(String nome, int icone, boolean offline) {
+        LinearLayout l = new LinearLayout(this);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setPadding(dp(4), dp(16), dp(4), dp(4));
+        Icone ic = Ui.icone(this, icone, Ui.TEXTO_2, 16);
+        ((LinearLayout.LayoutParams) ic.getLayoutParams()).rightMargin = dp(8);
+        l.addView(ic);
+        l.addView(Ui.umaLinha(Ui.texto(this, nome + (offline ? " · offline" : ""), 12.5f, true, Ui.TEXTO_2)), new LinearLayout.LayoutParams(0, -2, 1));
+        return l;
+    }
+
+    /** Uma conversa: avatar 40dp (com selo de não lidas e bolinha de online), nome + papel + hora, prévia numa linha. */
+    private View linhaConversa(Item it) {
+        Gota g = it.g;
+        JSONObject res = it.resumo;
+        LinearLayout l = new LinearLayout(this);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setBaselineAligned(false);
+        l.setMinimumHeight(dp(60));
+        l.setPadding(dp(6), dp(8), dp(8), dp(8));
+        l.setBackground(Ui.toque(this, 0, 8));
+
+        FrameLayout av = new FrameLayout(this);
+        GotaView v = new GotaView(this, true);
+        v.setCor(Gota.cores(g.cor));
+        v.setForma(g.forma.isEmpty() ? null : g.forma);
+        v.setRoupa(g.roupaEfetiva());
+        FrameLayout.LayoutParams lv = new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.BOTTOM | Gravity.START);
+        av.addView(v, lv);
+        if (it.online && g.visivel && g.pronta) {
+            View p = new View(this);
+            GradientDrawable d = Ui.circulo(Ui.VERDE);
+            d.setStroke(dp(2), Ui.FUNDO);
+            p.setBackground(d);
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(dp(12), dp(12), Gravity.BOTTOM | Gravity.START);
+            lp.leftMargin = dp(30);
+            av.addView(p, lp);
+        }
+        int nl = res == null ? 0 : res.optInt("nao_lidas");
+        if (nl > 0) {
+            TextView bd = Ui.texto(this, nl > 99 ? "99+" : String.valueOf(nl), 10, true, Color.WHITE);
+            bd.setGravity(Gravity.CENTER);
+            GradientDrawable d = Ui.fundo(this, Ui.ROXO, 9);
+            d.setStroke(dp(2), Ui.FUNDO);
+            bd.setBackground(d);
+            bd.setMinWidth(dp(18));
+            bd.setPadding(dp(4), 0, dp(4), 0);
+            av.addView(bd, new FrameLayout.LayoutParams(-2, dp(18), Gravity.TOP | Gravity.END));
+        }
+        LinearLayout.LayoutParams la = new LinearLayout.LayoutParams(dp(48), dp(46));
+        la.rightMargin = dp(8);
+        l.addView(av, la);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout l1 = new LinearLayout(this);
+        l1.setGravity(Gravity.CENTER_VERTICAL);
+        TextView nome = Ui.umaLinha(Ui.texto(this, g.nome, 14.5f, true, Ui.TEXTO));
+        l1.addView(nome, new LinearLayout.LayoutParams(-2, -2, 0));
+        if (!it.papel.isEmpty()) {
+            TextView pp = Ui.etiqueta(this, it.papel);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.leftMargin = dp(6);
+            l1.addView(pp, lp);
+        }
+        if (it.servidor != null) {   // espelho: selo com o aparelho onde a gota mora
+            LinearLayout selo = new LinearLayout(this);
+            selo.setGravity(Gravity.CENTER_VERTICAL);
+            selo.setPadding(dp(5), 0, dp(6), 0);
+            GradientDrawable sd = Ui.fundo(this, Color.TRANSPARENT, 5);
+            sd.setStroke(dp(1), 0x33FFFFFF);
+            selo.setBackground(sd);
+            Icone si = Ui.icone(this, it.plataforma, Ui.TEXTO_3, 11);
+            ((LinearLayout.LayoutParams) si.getLayoutParams()).rightMargin = dp(3);
+            selo.addView(si);
+            selo.addView(Ui.umaLinha(Ui.texto(this, it.grupo, 10.5f, false, Ui.TEXTO_3)));
+            LinearLayout.LayoutParams ls = new LinearLayout.LayoutParams(-2, -2, 0);
+            ls.leftMargin = dp(6);
+            l1.addView(selo, ls);
+        }
+        l1.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        JSONObject ult = res == null ? null : res.optJSONObject("ultima");
+        TextView hora = Ui.texto(this, ult == null ? "" : Ui.hora(ult.optDouble("t", 0)), 12, false, nl > 0 ? Ui.ROXO : Ui.TEXTO_3);
+        LinearLayout.LayoutParams lh = new LinearLayout.LayoutParams(-2, -2);
+        lh.leftMargin = dp(8);
+        l1.addView(hora, lh);
+        col.addView(l1);
+
+        String previa;
+        int corPrevia = Ui.TEXTO_2;
+        if (res != null && res.optBoolean("ocupada")) { previa = "pensando…"; corPrevia = Ui.ROXO; }
+        else if (ult != null && !ult.optString("texto").isEmpty())
+            previa = ("eu".equals(ult.optString("de")) ? "Você: " : "") + Md.plano(Acoes.semAcoes(ult.optString("texto"))).replace('\n', ' ');
+        else if (!g.pronta) { previa = "conecte uma conta de IA"; corPrevia = Ui.LARANJA; }
+        else previa = g.rotulo();
+        if (!g.visivel) previa = "escondida da tela · " + previa;
+        TextView pv = Ui.umaLinha(Ui.texto(this, previa, 13, false, corPrevia));
+        pv.setPadding(0, dp(2), 0, 0);
+        col.addView(pv);
+        l.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        if (!g.visivel) l.setAlpha(0.6f);
+
+        if (it.servidor == null) {
+            l.setOnClickListener(x -> editar(g));   // como antes: tocar abre a gota para editar
+            l.setOnLongClickListener(x -> { menuConversa(it); return true; });
+        } else {
+            l.setOnClickListener(x -> abrirConversa(it.servidor + "/" + g.id));
+            l.setOnLongClickListener(x -> { menuConversa(it); return true; });
+        }
+        return l;
+    }
+
+    /** Toque longo: abrir a conversa no dock, editar, mostrar/esconder na tela. */
+    private void menuConversa(Item it) {
+        Gota g = it.g;
+        if (it.servidor != null) {
+            Ui.dialogo(this).setTitle(g.nome + " · " + it.grupo)
+                    .setItems(new String[]{"Abrir a conversa", "Tirar da lista"}, (d, w) -> {
+                        if (w == 0) abrirConversa(it.servidor + "/" + g.id);
+                        else espelhoMudar("/espelhadas/remover", it.servidor, g.id, "Tirei da lista. A conversa continua no " + it.grupo + ".", false);
+                    }).show();
+            return;
+        }
+        String[] ops = {"Abrir a conversa", "Editar", g.visivel ? "Esconder da tela" : "Mostrar na tela"};
+        Ui.dialogo(this).setTitle(g.nome)
+                .setItems(ops, (d, w) -> {
+                    if (w == 0) abrirConversa(g.id);
+                    else if (w == 1) editar(g);
+                    else { g.visivel = !g.visivel; salvar(g, true); }
+                }).show();
+    }
+
+    // ----- gotas de outros aparelhos (espelhos): a MESMA conversa, que mora no aparelho de origem -----
+
+    private View linhaAdicionarEspelho() {
+        LinearLayout l = new LinearLayout(this);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setMinimumHeight(dp(56));
+        l.setPadding(dp(10), dp(8), dp(8), dp(8));
+        l.setBackground(Ui.toque(this, 0, 8));
+        FrameLayout av = new FrameLayout(this);
+        GradientDrawable d = Ui.circulo(Color.TRANSPARENT);
+        d.setStroke(dp(1), Ui.BORDA);
+        av.setBackground(d);
+        av.addView(Ui.icone(this, Icone.MAIS, Ui.TEXTO_2, 18), new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
+        LinearLayout.LayoutParams la = new LinearLayout.LayoutParams(dp(38), dp(38));
+        la.rightMargin = dp(14);
+        l.addView(av, la);
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.addView(Ui.texto(this, "Adicionar gota de outro aparelho", 14, true, Ui.TEXTO_2));
+        col.addView(Ui.umaLinha(Ui.texto(this, "A mesma conversa, ao vivo, em todos os aparelhos", 12.5f, false, Ui.TEXTO_3)));
+        l.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
+        l.setOnClickListener(x -> adicionarEspelho());
+        return l;
+    }
+
+    /** Passo 1: escolher o aparelho. Passo 2: escolher a gota de lá. Ela entra na lista como espelho (não é cópia). */
+    private void adicionarEspelho() {
+        List<JSONObject> outros = new ArrayList<>();
+        for (int i = 0; servidoresLista != null && i < servidoresLista.length(); i++) {
+            JSONObject s = servidoresLista.optJSONObject(i);
+            if (s != null && !s.optString("id").equals("local") && !s.optBoolean("trancado")) outros.add(s);
+        }
+        if (outros.isEmpty()) {
+            Ui.dialogo(this).setTitle("Adicionar gota de outro aparelho")
+                    .setMessage("Nenhum outro aparelho na sua Conta Gota ainda. Entre na mesma conta no outro aparelho (ou adicione um servidor) e tente de novo.")
+                    .setPositiveButton("Ok", null).show();
+            return;
+        }
+        String[] nomes = new String[outros.size()];
+        for (int i = 0; i < nomes.length; i++) {
+            JSONObject s = outros.get(i);
+            int n = s.optJSONArray("gotas") == null ? 0 : s.optJSONArray("gotas").length();
+            nomes[i] = s.optString("nome", "Aparelho") + "\n" + (s.optInt("v", 1) < 2 ? "versão antiga: atualize a Gota de lá"
+                    : (s.optBoolean("online") ? "ligado agora" : "offline") + " · " + n + (n == 1 ? " gota" : " gotas"));
+        }
+        Ui.dialogo(this).setTitle("De qual aparelho?")
+                .setItems(nomes, (d, w) -> {
+                    JSONObject s = outros.get(w);
+                    if (s.optInt("v", 1) < 2) {
+                        Toast.makeText(this, "Esse aparelho tem uma versão antiga da Gota: atualize lá para espelhar as gotas.", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    escolherGotaEspelho(s);
+                }).setNegativeButton("Cancelar", null).show();
+    }
+
+    private void escolherGotaEspelho(JSONObject s) {
+        final String sid = s.optString("id"), snome = s.optString("nome", "Aparelho");
+        Toast.makeText(this, "Buscando as gotas do " + snome + "…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            JSONArray gs = s.optJSONArray("gotas");
+            String erro = null;
+            try {
+                JSONObject r = Cerebro.chamar(this, "/servidores/gotas", new JSONObject().put("servidor", sid), 40000, null);
+                if (r.optJSONArray("gotas") != null) gs = r.optJSONArray("gotas");
+                else if (r.has("erro")) erro = r.optString("erro");
+            } catch (Exception e) { erro = e.getMessage(); }
+            final JSONArray lista = gs;
+            final String er = erro;
+            runOnUiThread(() -> {
+                if (lista == null || lista.length() == 0) {
+                    Ui.dialogo(this).setTitle(snome).setMessage(er != null ? "Não consegui ver as gotas de lá: " + er : "Nenhuma gota nesse aparelho.")
+                            .setPositiveButton("Ok", null).show();
+                    return;
+                }
+                java.util.Set<String> ja = new java.util.HashSet<>();
+                for (int k = 0; k < s.optJSONArray("gotas").length(); k++) {
+                    JSONObject o = s.optJSONArray("gotas").optJSONObject(k);
+                    if (o != null && o.optBoolean("espelhada")) ja.add(o.optString("id"));
+                }
+                String[] itens = new String[lista.length()];
+                for (int i = 0; i < itens.length; i++) {
+                    JSONObject g = lista.optJSONObject(i);
+                    String sub = g.optString("papel");
+                    if (sub.isEmpty()) sub = g.optString("provedor");
+                    itens[i] = g.optString("nome") + (ja.contains(g.optString("id")) ? "  (já na lista)" : "") + (sub.isEmpty() ? "" : "\n" + sub);
+                }
+                Ui.dialogo(this).setTitle("Gotas do " + snome)
+                        .setItems(itens, (d, w) -> {
+                            JSONObject g = lista.optJSONObject(w);
+                            espelhoMudar("/espelhadas/adicionar", sid, g.optString("id"), g.optString("nome") + " do " + snome + " está na sua lista.", true);
+                        }).setNegativeButton("Voltar", (d, w) -> adicionarEspelho()).show();
+            });
+        }, "espelho").start();
+    }
+
+    private void espelhoMudar(String rota, String sid, String gid, String ok, boolean abrir) {
+        new Thread(() -> {
+            String erro = null;
+            try {
+                JSONObject r = Cerebro.chamar(this, rota, new JSONObject().put("servidor", sid).put("gota", gid), 40000, null);
+                if (r.has("erro")) erro = r.optString("erro");
+            } catch (Exception e) { erro = e.getMessage(); }
+            final String er = erro;
+            runOnUiThread(() -> {
+                Toast.makeText(this, er != null ? er : ok, Toast.LENGTH_LONG).show();
+                if (er == null) {
+                    carregarServidoresLista();
+                    if (abrir) abrirConversa(sid + "/" + gid);
+                }
+            });
+        }, "espelho").start();
+    }
+
+    /** Abre o chat da gota por cima (no dock). */
+    private void abrirConversa(String chave) {
+        if (!Settings.canDrawOverlays(this)) { Toast.makeText(this, "Permita a sobreposição para abrir o chat.", Toast.LENGTH_LONG).show(); return; }
+        Intent i = new Intent(this, FloatService.class).setAction("ABRIR").putExtra("gota", chave).putExtra("exata", true);
+        i.putExtra("tela", getDisplay() != null ? getDisplay().getDisplayId() : 0);
+        startForegroundService(i);
+        Cerebro.prefs(this).edit().putBoolean("ligado", true).apply();
     }
 
     // ----- aba Conexões: contas, provedores, uso, e-mail, agenda -----
@@ -400,21 +734,17 @@ public class MainActivity extends Activity {
         // Conta Gota (sincronização entre aparelhos) no topo
         android.content.SharedPreferences cg = Sincronia.prefs(this);
         boolean logado = Sincronia.logado(this);
-        String estado = !logado ? "entrar" : cg.getBoolean("conflito", false) || !Sincronia.temFrase(this) ? "⚠️ ver" : "✓ " + cg.getString("email", "");
-        LinearLayout conta = new LinearLayout(this);
-        conta.setOrientation(LinearLayout.VERTICAL);
-        conta.setBackground(fundo(CARTAO, 14));
-        conta.setPadding(dp(14), dp(12), dp(14), dp(12));
-        LinearLayout lc = new LinearLayout(this);
-        lc.setGravity(Gravity.CENTER_VERTICAL);
-        lc.addView(texto("☁️ Conta Gota", 16, true, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1));
-        lc.addView(texto(estado, 13, true, logado && estado.startsWith("✓") ? 0xFF6EE7B7 : 0xFF93C5FD));
-        conta.addView(lc);
-        conta.addView(texto("Suas gotas, atalhos, preferências, conversas e memória iguais em todos os seus aparelhos, trancados com uma frase que só você sabe.", 13, false, TEXTO_2));
-        conta.setOnClickListener(v -> startActivity(new Intent(this, ContaActivity.class)));
-        LinearLayout.LayoutParams lpc = new LinearLayout.LayoutParams(-1, -2);
-        lpc.topMargin = dp(16);
-        corpo.addView(conta, lpc);
+        String estado = !logado ? "entrar" : cg.getBoolean("conflito", false) || !Sincronia.temFrase(this) ? "ver" : "✓ " + cg.getString("email", "");
+        corpo.addView(titulo("Sincronização e servidores"));
+        List<View> topo = new ArrayList<>();
+        topo.add(Ui.linha(this, Ui.icone(this, Icone.NUVEM, Ui.TEXTO_2, 20), "Conta Gota",
+                "Gotas, atalhos, preferências, conversas e memória iguais em todos os seus aparelhos, trancados com uma frase que só você sabe.",
+                Ui.estado(this, estado, logado && estado.startsWith("✓")), () -> startActivity(new Intent(this, ContaActivity.class))));
+        // Servidores: este celular, computadores e VPS da conta
+        topo.add(Ui.linha(this, Ui.icone(this, Icone.COMPUTADOR, Ui.TEXTO_2, 20), "Servidores", "Este celular, computador, VPS",
+                Ui.estado(this, ServidorService.ligado(this) ? "● servidor ligado" : "abrir", ServidorService.ligado(this)),
+                () -> startActivity(new Intent(this, ServidoresActivity.class))));
+        por(corpo, topo);
 
         corpo.addView(titulo("Contas"));
         b.ctas = caixa();
@@ -428,17 +758,17 @@ public class MainActivity extends Activity {
 
         corpo.addView(titulo("Uso dos planos"));
         b.usoTxt = texto("Carregando…", 14, false, TEXTO_2);
-        b.usoTxt.setBackground(fundo(CARTAO, 14));
+        b.usoTxt.setBackground(Ui.contorno(this, CARTAO, 10));
         b.usoTxt.setPadding(dp(14), dp(12), dp(14), dp(12));
         corpo.addView(b.usoTxt);
 
         corpo.addView(titulo("E-mail e agenda"));
         List<View> l = new ArrayList<>();
-        l.add(linhaAcao("✉️ E-mail (pelo app de e-mail do celular, sem senha; ou senha de app para a caixa inteira)", "abrir", false,
+        l.add(linhaAcao("E-mail (pelo app de e-mail do celular, sem senha; ou senha de app para a caixa inteira)", "abrir", false,
                 () -> startActivity(new Intent(this, EmailActivity.class))));
         boolean agCt = Aparelho.pode(this, Manifest.permission.READ_CALENDAR) && Aparelho.pode(this, Manifest.permission.WRITE_CALENDAR)
                 && Aparelho.pode(this, Manifest.permission.READ_CONTACTS);
-        l.add(linhaAcao("📅 Agenda e contatos do celular (a Gota usa a agenda do próprio aparelho, inclusive a do Google, e marca compromissos com o seu toque de confirmação)", agCt ? "✓ permitido" : "permitir", agCt,
+        l.add(linhaAcao("Agenda e contatos do celular (a Gota usa a agenda do próprio aparelho, inclusive a do Google, e marca compromissos com o seu toque de confirmação)", agCt ? "✓ permitido" : "permitir", agCt,
                 () -> requestPermissions(new String[]{Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR, Manifest.permission.READ_CONTACTS}, 31)));
         por(corpo, l);
     }
@@ -446,7 +776,7 @@ public class MainActivity extends Activity {
     // ----- aba Automações: lembretes, atalhos do chat, gota proativa -----
     private void abaAutomacoes(LinearLayout corpo, Blocos b) {
         corpo.addView(titulo("Lembretes e rotinas"));
-        corpo.addView(linhaAcao("⏰ Lembretes e rotinas", "ver", false, this::verLembretes));
+        por(corpo, linhaAcao("Lembretes e rotinas", "ver", false, this::verLembretes));
 
         corpo.addView(titulo("Atalhos do chat"));
         corpo.addView(texto("Botões no topo da conversa. Toque para editar.", 13, false, TEXTO_2));
@@ -455,7 +785,7 @@ public class MainActivity extends Activity {
         corpo.addView(botao("+  Novo atalho", false, () -> editarPilula(-1)));
 
         corpo.addView(titulo("Gota proativa"));
-        corpo.addView(chave("✨ Gota proativa: avisa antes dos compromissos e oferece copiar códigos que chegam", Cerebro.prefs(this).getBoolean("proativa", false), v -> {
+        por(corpo, chave("Gota proativa\nAvisa antes dos compromissos e oferece copiar códigos que chegam", Cerebro.prefs(this).getBoolean("proativa", false), v -> {
             Cerebro.prefs(this).edit().putBoolean("proativa", v).apply();
             if (v && !Aparelho.pode(this, Manifest.permission.READ_CALENDAR)) requestPermissions(new String[]{Manifest.permission.READ_CALENDAR}, 32);
             if (v) Toast.makeText(this, "Para os códigos, as Mãos da Gota precisam estar com \"Ler notificações\" ligado.", Toast.LENGTH_LONG).show();
@@ -484,57 +814,60 @@ public class MainActivity extends Activity {
         List<View> l = new ArrayList<>();
         l.add(chave("Sons das gotas", Cerebro.prefs(this).getBoolean("sons", true),
                 v -> Cerebro.prefs(this).edit().putBoolean("sons", v).apply()));
+        // Dock: lado, altura, tamanho, ocultar, gotas dos outros servidores e quais gotas aparecem (DockActivity)
+        l.add(Ui.linha(this, Ui.icone(this, Icone.DOCK, Ui.TEXTO_2, 20), "Dock", "Lado, altura, tamanho, ocultar e quais gotas aparecem",
+                Ui.icone(this, Icone.SETA, Ui.TEXTO_3, 16), () -> startActivity(new Intent(this, DockActivity.class))));
         View semanal = chave("Resumo da semana (segunda, 8h)", true, v -> rede.submit(() -> {
             try { Cerebro.chamar(this, "/config", new JSONObject().put("semanal", v), 15000, null); } catch (Exception ignored) {}
         }));
         bl.semanal = (Switch) ((LinearLayout) semanal).getChildAt(1);
         l.add(semanal);
-        l.add(chave("🧓 Modo simples: letra grande, voz e passo a passo", Cerebro.prefs(this).getBoolean("simples", false), v -> {
+        l.add(chave("Modo simples\nLetra grande, voz e passo a passo", Cerebro.prefs(this).getBoolean("simples", false), v -> {
             Cerebro.prefs(this).edit().putBoolean("simples", v).apply();
             FloatService.definirFala(this, v);
             rede.submit(() -> { try { Cerebro.chamar(this, "/config", new JSONObject().put("simples", v), 15000, null); } catch (Exception ignored) {} });
             startService(new Intent(this, FloatService.class).setAction("RECARREGAR"));
         }));
-        l.add(linhaAcao("✍️ Como eu escrevo (a Gota imita nas mensagens)", "contar", false, this::editarEstilo));
-        l.add(chave("⌚ Conversar pelo relógio (Galaxy Watch e outros)", Cerebro.prefs(this).getBoolean("relogio", false), v -> {
+        l.add(linhaAcao("Como eu escrevo (a Gota imita nas mensagens)", "contar", false, this::editarEstilo));
+        l.add(chave("Conversar pelo relógio (Galaxy Watch e outros)", Cerebro.prefs(this).getBoolean("relogio", false), v -> {
             Cerebro.prefs(this).edit().putBoolean("relogio", v).apply();
             Pulso.convite(this, v);
-            if (v) new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("⌚ Gota no relógio")
-                    .setMessage("No relógio, abra as notificações e toque em \"💧 Falar com a Gota\" › Responder. Fale ou escreva: a resposta chega ali mesmo e você pode continuar a conversa.\n\n"
+            if (v) new AlertDialog.Builder(this, Ui.DIALOGO).setTitle("Gota no relógio")
+                    .setMessage("No relógio, abra as notificações e toque em \"Falar com a Gota\" › Responder. Fale ou escreva: a resposta chega ali mesmo e você pode continuar a conversa.\n\n"
                             + "Se não aparecer no relógio, no app Galaxy Wearable › Configurações do relógio › Notificações:\n"
                             + "1) ligue a Gota nas notificações de apps;\n"
                             + "2) ligue \"mostrar mesmo com o celular em uso\" (senão só chega com a tela do celular apagada).\n\n"
                             + "Dica: depois de mudar, desligue e ligue esta chave de novo.")
                     .setPositiveButton("Entendi", null).show();
         }));
-        l.add(linhaAcao("🔒 Falar com a Gota com o celular bloqueado", "como", false, this::guiaBloqueado));
+        l.add(linhaAcao("Falar com a Gota com o celular bloqueado", "como", false, this::guiaBloqueado));
         por(corpo, l);
 
         corpo.addView(titulo("Recursos extras"));
         l = new ArrayList<>();
         boolean bateria = Linux.livreDaBateria(this);
-        l.add(linhaAcao("🔋 Funcionar com a tela apagada", bateria ? "✓ liberado" : "liberar", bateria, () -> Linux.pedirLiberacaoBateria(this)));
-        l.add(linhaAcao("📁 Organizar seus arquivos", arquivos ? "✓ permitido" : "permitir", arquivos, this::pedirArquivos));
+        l.add(linhaAcao("Funcionar com a tela apagada", bateria ? "✓ liberado" : "liberar", bateria, () -> Linux.pedirLiberacaoBateria(this)));
+        l.add(linhaAcao("Organizar seus arquivos", arquivos ? "✓ permitido" : "permitir", arquivos, this::pedirArquivos));
         boolean maosOk = MaosPonte.instalado(this) && MaosPonte.versaoInstalada(this) >= MaosPonte.VERSAO;
-        if (!maosOk) l.add(linhaAcao("🖐️ Mãos da Gota (usar os apps por você)", maosEstado(), false, this::guiaMaos));
+        if (!maosOk) l.add(linhaAcao("Mãos da Gota (usar os apps por você)", maosEstado(), false, this::guiaMaos));
         else {
-            l.add(chave("🖐️ Mãos da Gota (usar os apps por você)\n⚠️ Desligue antes de abrir apps de banco", maosProntas(), v -> {
+            l.add(chave("Mãos da Gota\nUsa os apps por você. Desligue antes de abrir apps de banco", maosProntas(), v -> {
                 if (v) ligarMaos(); else desligarMaos();
             }));
-            l.add(chave("⏱️ Desligar as Mãos sozinha depois de 5 minutos sem uso",
+            l.add(chave("Desligar as Mãos sozinha\nDepois de 5 minutos sem uso",
                     Cerebro.prefs(this).getInt("maos_minutos", 5) > 0, v -> {
                         Cerebro.prefs(this).edit().putInt("maos_minutos", v ? 5 : 0).apply();
                         rede.submit(() -> MaosPonte.configurar(this));
                         if (!v) Toast.makeText(this, "Atenção: com as Mãos ligadas, apps de banco bloqueiam o celular.", Toast.LENGTH_LONG).show();
                     }));
             if (android.os.Build.VERSION.SDK_INT >= 33)
-                l.add(linhaAcao("⚡ Botão rápido das Mãos (ligar/desligar puxando a barra de cima)", "adicionar", false, () ->
+                l.add(linhaAcao("Botão rápido das Mãos (ligar/desligar puxando a barra de cima)", "adicionar", false, () ->
                         getSystemService(android.app.StatusBarManager.class).requestAddTileService(
                                 new android.content.ComponentName(this, MaosTile.class), "Mãos da Gota",
                                 android.graphics.drawable.Icon.createWithResource(this, R.drawable.ic_maos_tile), getMainExecutor(), r -> {})));
         }
         boolean teclado = tecladoLigado();
-        l.add(linhaAcao("⌨️ Teclado da Gota (ditar e escrever em qualquer app)", teclado ? "trocar" : "ligar", teclado, this::ligarTeclado));
+        l.add(linhaAcao("Teclado da Gota (ditar e escrever em qualquer app)", teclado ? "trocar" : "ligar", teclado, this::ligarTeclado));
         por(corpo, l);
 
         corpo.addView(titulo("Backup"));
@@ -565,12 +898,8 @@ public class MainActivity extends Activity {
                     gotas = l;
                     provedores = p.optJSONArray("provedores");
                     contas = ct.optJSONArray("contas");
-                    if (cartoes != null) {
-                        cartoes.removeAllViews();
-                        List<View> vs = new ArrayList<>();
-                        for (Gota g : gotas) vs.add(cartao(g));
-                        por(cartoes, vs);
-                    }
+                    Cerebro.prefs(this).edit().putString("gotas", a.toString()).apply();   // papel e pasta para a lista
+                    if (cartoes != null) desenharLista();
                     if (provs != null) {
                         provs.removeAllViews();
                         List<View> vs = new ArrayList<>();
@@ -580,11 +909,15 @@ public class MainActivity extends Activity {
                     }
                     if (ctas != null) {
                         ctas.removeAllViews();
+                        View av = avisoLogin(contas);
+                        if (av != null) ctas.addView(av);
+                        List<View> vs = new ArrayList<>();
                         for (int i = 0; i < contas.length(); i++) {
                             JSONObject ci = contas.optJSONObject(i);
                             // conta que nunca foi conectada não aparece: os botões "Conectar…" logo abaixo já resolvem
-                            if (ci.optBoolean("conectada") || !ci.optString("email").isEmpty()) ctas.addView(linhaConta(ci));
+                            if (ci.optBoolean("conectada") || !ci.optString("email").isEmpty()) vs.add(linhaConta(ci));
                         }
+                        por(ctas, vs);
                     }
                 });
                 JSONObject pl = Cerebro.chamar(this, "/pilulas", new JSONObject(), 15000, null);
@@ -602,7 +935,7 @@ public class MainActivity extends Activity {
                 });
                 if (usoTxt != null) {
                     JSONObject u = Cerebro.chamar(this, "/uso", new JSONObject(), 90000, null);
-                    runOnUiThread(() -> usoTxt.setText(u.optString("texto").replaceFirst("^📊 Uso dos planos\\s*", "")));
+                    runOnUiThread(() -> usoTxt.setText(u.optString("texto").replaceFirst("^(\\S+ )?Uso dos planos\\s*", "")));
                 }
             } catch (Exception e) {
                 LinearLayout onde = cartoes != null ? cartoes : ctas != null ? ctas : pils;
@@ -617,42 +950,28 @@ public class MainActivity extends Activity {
 
     private JSONArray pilulas = new JSONArray();
 
+    /** Linha com chave à direita; "Título\nDescrição" vira título e descrição. */
     private View chave(String rotulo, boolean valor, java.util.function.Consumer<Boolean> mudou) {
-        LinearLayout l = new LinearLayout(this);
-        l.setGravity(Gravity.CENTER_VERTICAL);
-        l.setBackground(fundo(CARTAO, 14));
-        l.setPadding(dp(14), dp(8), dp(10), dp(8));
-        l.addView(texto(rotulo, 15, false, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1));
-        Switch s = new Switch(this);
-        s.setChecked(valor);
-        s.setOnCheckedChangeListener((b, v) -> mudou.accept(v));
-        l.addView(s);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = dp(6);
-        l.setLayoutParams(lp);
-        return l;
+        String[] p = rotulo.split("\n", 2);
+        return Ui.linha(this, null, p[0], p.length > 1 ? p[1] : null, Ui.chave(this, valor, mudou), null);
+    }
+
+    private GradientDrawable chipFundo(boolean sel) {
+        GradientDrawable d = Ui.fundo(this, sel ? Ui.ELEVADO : CARTAO, 8);
+        d.setStroke(Math.max(1, dp(1)), sel ? Ui.ROXO : Ui.BORDA);
+        return d;
     }
 
     private View linhaPilula(int i) {
         JSONObject o = pilulas.optJSONObject(i);
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.VERTICAL);
-        l.setBackground(fundo(CARTAO, 14));
-        l.setPadding(dp(14), dp(10), dp(14), dp(10));
-        l.addView(texto(o.optString("rotulo"), 15, true, Color.WHITE));
         String acao = o.optString("acao");
         String sub = acao.equals("uso") ? "Mostra o uso dos planos" : acao.equals("explicar") ? "Print da tela + explicação e alerta de golpe" : acao.equals("print") ? "Tira um print da tela e anexa"
                 : acao.equals("reuniao") ? "Grava, transcreve e resume uma reunião" : o.optString("texto");
-        TextView t = texto(sub, 13, false, TEXTO_2);
-        t.setMaxLines(2);
-        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        l.addView(t);
-        l.setOnClickListener(v -> editarPilula(i));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = dp(6);
-        l.setLayoutParams(lp);
+        LinearLayout l = Ui.linha(this, null, o.optString("rotulo"), curtoUmaLinha(sub), Ui.icone(this, Icone.SETA, Ui.TEXTO_3, 16), () -> editarPilula(i));
         return l;
     }
+
+    private static String curtoUmaLinha(String s) { s = s == null ? "" : s.replace('\n', ' ').trim(); return s.length() > 90 ? s.substring(0, 89) + "…" : s; }
 
     private void editarPilula(int i) {
         JSONObject o = i >= 0 ? pilulas.optJSONObject(i) : new JSONObject();
@@ -660,13 +979,13 @@ public class MainActivity extends Activity {
         LinearLayout f = new LinearLayout(this);
         f.setOrientation(LinearLayout.VERTICAL);
         f.setPadding(dp(20), dp(8), dp(20), 0);
-        EditText rot = campo("Nome no botão (ex.: 💰 Vendas)", o.optString("rotulo"), false);
+        EditText rot = campo("Nome no botão (ex.: Vendas)", o.optString("rotulo"), false);
         f.addView(rot);
         EditText txt = campo("O que a gota deve fazer quando tocar", o.optString("texto"), true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(10);
         if (!acao) f.addView(txt, lp);
-        AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog.Builder b = new AlertDialog.Builder(this, Ui.DIALOGO)
                 .setTitle(i >= 0 ? "Editar atalho" : "Novo atalho")
                 .setView(f)
                 .setPositiveButton("Salvar", (d, w) -> {
@@ -697,51 +1016,12 @@ public class MainActivity extends Activity {
         });
     }
 
-    private View cartao(Gota g) {
-        LinearLayout c = new LinearLayout(this);
-        c.setGravity(Gravity.CENTER_VERTICAL);
-        c.setBackground(fundo(CARTAO, 18));
-        c.setPadding(dp(12), dp(10), dp(12), dp(10));
-        GotaView v = new GotaView(this, true);
-        v.setCor(Gota.cores(g.cor));
-        c.addView(v, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        LinearLayout t = new LinearLayout(this);
-        t.setOrientation(LinearLayout.VERTICAL);
-        t.setPadding(dp(12), 0, dp(8), 0);
-        t.addView(texto(g.nome, 17, true, Color.WHITE));
-        t.addView(texto(g.rotulo(), 13, false, TEXTO_2));
-        c.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-        Switch s = new Switch(this);
-        s.setChecked(g.visivel);
-        s.setOnCheckedChangeListener((b, marcado) -> {
-            g.visivel = marcado;
-            salvar(g, false);
-        });
-        c.addView(s);
-        c.setOnClickListener(x -> editar(g));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = dp(8);
-        c.setLayoutParams(lp);
-        return c;
-    }
-
     private View linhaProvedor(JSONObject p) {
-        LinearLayout c = new LinearLayout(this);
-        c.setGravity(Gravity.CENTER_VERTICAL);
-        c.setBackground(fundo(CARTAO, 14));
-        c.setPadding(dp(14), dp(12), dp(14), dp(12));
         boolean pronto = p.optBoolean("pronto");
-        TextView n = texto(p.optString("nome"), 15, false, Color.WHITE);
-        c.addView(n, new LinearLayout.LayoutParams(0, -2, 1));
         boolean chave = p.optBoolean("precisa_chave");
-        TextView st = texto(pronto ? "✓ conectado" : chave ? "colar chave" : "conectar", 13, true, pronto ? 0xFF6EE7B7 : 0xFF93C5FD);
-        c.addView(st);
-        if (chave) c.setOnClickListener(v -> pedirChave(p));
-        else if (!pronto) c.setOnClickListener(v -> conectar(p.optString("id")));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = dp(6);
-        c.setLayoutParams(lp);
-        return c;
+        TextView st = Ui.estado(this, pronto ? "✓ conectado" : chave ? "colar chave" : "conectar", pronto);
+        Runnable r = chave ? () -> pedirChave(p) : !pronto ? () -> conectar(p.optString("id")) : null;
+        return Ui.linha(this, null, p.optString("nome"), null, st, r);
     }
 
     private void pedirChave(JSONObject p) {
@@ -750,7 +1030,7 @@ public class MainActivity extends Activity {
         FrameLayout f = new FrameLayout(this);
         f.setPadding(dp(20), dp(8), dp(20), 0);
         f.addView(e);
-        AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog.Builder b = new AlertDialog.Builder(this, Ui.DIALOGO)
                 .setTitle(p.optString("nome"))
                 .setMessage(p.optBoolean("pronto") ? "Já tem uma chave salva. Cole outra para trocar." : "A chave fica guardada só neste aparelho, num arquivo protegido.")
                 .setView(f)
@@ -761,7 +1041,7 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton("Cancelar", null);
         if (p.optBoolean("pronto")) b.setNeutralButton("Remover chave", (d, w) ->
-                new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                new AlertDialog.Builder(this, Ui.DIALOGO)
                         .setTitle("Remover a chave do " + p.optString("nome") + "?")
                         .setMessage("As gotas desse provedor param de funcionar até você colar outra chave.")
                         .setPositiveButton("Remover", (d2, w2) -> enviarChave(p, ""))
@@ -791,19 +1071,36 @@ public class MainActivity extends Activity {
     private View linhaConta(JSONObject c) {
         LinearLayout l = new LinearLayout(this);
         l.setGravity(Gravity.CENTER_VERTICAL);
-        l.setBackground(fundo(CARTAO, 14));
-        l.setPadding(dp(14), dp(10), dp(14), dp(10));
+        l.setMinimumHeight(dp(56));
+        l.setPadding(dp(14), dp(8), dp(14), dp(8));
         LinearLayout t = new LinearLayout(this);
         t.setOrientation(LinearLayout.VERTICAL);
-        t.addView(texto(nomeConta(c), 15, false, Color.WHITE));
+        t.addView(texto(nomeConta(c), 14.5f, false, Color.WHITE));
         String plano = c.optString("plano");
         String sub = (plano.isEmpty() ? "" : "plano " + plano) + (c.optBoolean("principal") && c.optBoolean("conectada") ? (plano.isEmpty() ? "" : " · ") + "principal (usada pelas gotas)" : "");
         if (!sub.isEmpty()) t.addView(texto(sub, 12, false, TEXTO_2));
-        l.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         boolean ok = c.optBoolean("conectada");
-        l.addView(texto(ok ? "✓ conectada" : "desconectada", 13, true, ok ? 0xFF6EE7B7 : 0xFFFCA5A5));
+        // validade do login: "Login de 1 ano · vence 03/12/2027" ou "Login normal · vence 06/12"
+        String val = c.optString("login_texto");
+        boolean aviso = c.optBoolean("aviso");
+        if (ok && !val.isEmpty()) {
+            int dias = c.optInt("dias", 999);
+            String falta = !aviso ? "" : dias < 0 ? " · vencido" : dias == 0 ? " · vence hoje" : " · faltam " + dias + " dia(s)";
+            t.addView(texto(val + falta, 12, aviso, aviso ? 0xFFFCD34D : TEXTO_2));
+        }
+        boolean renovar = ok && precisaRenovar(c);
+        if (renovar) {
+            if ("normal".equals(c.optString("login")) && !aviso)
+                t.addView(texto("Dica: renove por 1 ano para não precisar entrar de novo tão cedo.", 12, false, TEXTO_2));
+            TextView b = texto("Renovar por 1 ano", 13, true, Ui.ROXO);
+            b.setPadding(0, dp(6), 0, dp(2));
+            b.setOnClickListener(v -> renovarAno(c));
+            t.addView(b);
+        }
+        l.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+        l.addView(texto(ok ? "✓ conectada" : "desconectada", 13, true, ok ? Ui.VERDE_T : 0xFFFCA5A5));
         if (!c.optBoolean("principal")) l.setOnClickListener(v ->
-                new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                new AlertDialog.Builder(this, Ui.DIALOGO)
                         .setTitle("Remover " + nomeConta(c) + "?")
                         .setMessage("A conta sai deste aparelho. As gotas que usavam essa conta passam a usar a principal.")
                         .setPositiveButton("Remover", (d, w) -> rede.submit(() -> {
@@ -819,19 +1116,65 @@ public class MainActivity extends Activity {
         return l;
     }
 
+    /** Login de 1 ano: Claude no login normal (ou perto de vencer) ganha o "Renovar por 1 ano". */
+    private static boolean precisaRenovar(JSONObject c) {
+        return c.optString("provedor").equals("claude") && (!"ano".equals(c.optString("login")) || c.optBoolean("aviso"));
+    }
+
+    /** Faixa no topo das contas quando algum login vence em até 7 dias (ou já venceu). */
+    private View avisoLogin(JSONArray cs) {
+        if (cs == null) return null;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < cs.length(); i++) {
+            JSONObject c = cs.optJSONObject(i);
+            if (c == null || !c.optBoolean("conectada") || !c.optBoolean("aviso")) continue;
+            if (sb.length() > 0) sb.append("\n");
+            sb.append(nomeConta(c)).append(c.optInt("dias") < 0 ? ": venceu em " : ": vence em ").append(c.optString("vence_txt"));
+        }
+        if (sb.length() == 0) return null;
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setBackground(fundo(0xFF3B2F12, 14));
+        l.setPadding(dp(14), dp(10), dp(14), dp(10));
+        l.addView(texto("Renovar login", 15, true, 0xFFFCD34D));
+        l.addView(texto(sb.toString(), 13, false, Color.WHITE));
+        l.addView(texto("Toque em “Renovar por 1 ano” na conta para as gotas não pararem.", 12, false, TEXTO_2));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(6);
+        l.setLayoutParams(lp);
+        return l;
+    }
+
+    private void renovarAno(JSONObject c) {
+        new AlertDialog.Builder(this, Ui.DIALOGO)
+                .setTitle("Renovar por 1 ano")
+                .setMessage("Vai abrir a página do Claude. Entre com a MESMA conta" + (c.optString("email").isEmpty() ? "" : " (" + c.optString("email") + ")")
+                        + ", autorize e cole o código aqui. Depois disso, não precisa entrar de novo por um ano.")
+                .setPositiveButton("Continuar", (d, w) -> conectar("claude", c.optString("id")))
+                .setNegativeButton("Agora não", null).show();
+    }
+
     private void abrirLink(String url) {
         try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
         catch (Exception e) { Toast.makeText(this, "Não consegui abrir o navegador", Toast.LENGTH_LONG).show(); }
     }
 
-    private void conectar(String prov) {
+    private void conectar(String prov) { conectar(prov, null); }
+
+    /** conta: id de uma conta do Claude já conectada para trocar o login dela pelo de 1 ano. */
+    private void conectar(String prov, String conta) {
         Toast.makeText(this, "Abrindo a página de login…", Toast.LENGTH_SHORT).show();
         rede.submit(() -> {
             try {
-                JSONObject r = Cerebro.chamar(this, "/contas/login", new JSONObject().put("provedor", prov), 60000, null);
+                JSONObject pedido = new JSONObject().put("provedor", prov);
+                if (conta != null) pedido.put("conta", conta);
+                JSONObject r = Cerebro.chamar(this, "/contas/login", pedido, 60000, null);
                 String id = r.getString("id"), url = r.getString("url");
                 runOnUiThread(() -> {
                     abrirLink(url);
+                    renovando = conta != null;
+                    if (prov.equals("claude") && !r.optBoolean("ano", true))
+                        Toast.makeText(this, "O Claude Code do cérebro é antigo: este será o login normal (vence em algumas semanas).", Toast.LENGTH_LONG).show();
                     if (r.optBoolean("precisa_codigo")) pedirCodigo(id, url, null); else aguardarLogin(id, url);
                 });
             } catch (Exception ex) {
@@ -844,9 +1187,13 @@ public class MainActivity extends Activity {
         rede.submit(() -> { try { Cerebro.chamar(this, "/contas/cancelar", new JSONObject().put("id", id), 15000, null); } catch (Exception ignored) {} });
     }
 
+    private boolean renovando = false;
+
     private void contaConectada(JSONObject r) {
         JSONObject c = r.optJSONObject("conta");
-        Toast.makeText(this, "Conta conectada" + (c != null && !c.optString("email").isEmpty() ? ": " + c.optString("email") : "") + " ✓", Toast.LENGTH_LONG).show();
+        String ano = c != null && "ano".equals(c.optString("login")) ? " por 1 ano" : "";
+        if (r.optBoolean("renovado")) Toast.makeText(this, "Pronto: login de 1 ano salvo" + (c != null && !c.optString("vence_txt").isEmpty() ? " (vence " + c.optString("vence_txt") + ")" : "") + " ✓", Toast.LENGTH_LONG).show();
+        else Toast.makeText(this, "Conta conectada" + ano + (c != null && !c.optString("email").isEmpty() ? ": " + c.optString("email") : "") + " ✓", Toast.LENGTH_LONG).show();
         Cerebro.prefs(this).edit().putBoolean("conta_ok", true).apply();
         recarregarTela();
         if (!editando) montar();
@@ -861,9 +1208,10 @@ public class MainActivity extends Activity {
         f.setPadding(dp(20), dp(8), dp(20), 0);
         if (erro != null) f.addView(texto(erro, 14, true, 0xFFFCA5A5));
         f.addView(e);
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("Conectar conta do Claude")
-                .setMessage("1. Entre na conta na página que abriu no navegador.\n2. No fim aparece um código: toque em copiar (ou copie ele todo).\n3. Volte aqui e cole.")
+        new AlertDialog.Builder(this, Ui.DIALOGO)
+                .setTitle(renovando ? "Renovar o Claude por 1 ano" : "Conectar conta do Claude")
+                .setMessage((renovando ? "1. Entre com a MESMA conta na página que abriu no navegador e autorize." : "1. Entre na conta na página que abriu no navegador.")
+                        + "\n2. No fim aparece um código: toque em copiar (ou copie ele todo).\n3. Volte aqui e cole.")
                 .setView(f)
                 .setCancelable(false)
                 .setPositiveButton("Conectar", (d, w) -> {
@@ -891,7 +1239,7 @@ public class MainActivity extends Activity {
     /** ChatGPT/Codex: o login volta sozinho para o aparelho; só esperamos ele terminar. */
     private void aguardarLogin(String id, String url) {
         final boolean[] ativo = {true};
-        AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog dlg = new AlertDialog.Builder(this, Ui.DIALOGO)
                 .setTitle("Conectar conta do ChatGPT")
                 .setMessage("Entre na conta na página que abriu no navegador. Quando terminar, volte aqui: a conta aparece sozinha.")
                 .setCancelable(false)
@@ -987,7 +1335,7 @@ public class MainActivity extends Activity {
 
         lista.addView(titulo("Provedor"));
         Spinner prov = new Spinner(this, Spinner.MODE_DROPDOWN);
-        prov.setBackground(fundo(CARTAO, 14));
+        prov.setBackground(Ui.contorno(this, CARTAO, 8));
         prov.setPadding(dp(6), dp(6), dp(6), dp(6));
         List<String> ids = new ArrayList<>(), nomes = new ArrayList<>();
         for (int i = 0; i < provedores.length(); i++) {
@@ -1011,7 +1359,7 @@ public class MainActivity extends Activity {
         TextView tituloConta = titulo("Conta");
         lista.addView(tituloConta);
         Spinner conta = new Spinner(this, Spinner.MODE_DROPDOWN);
-        conta.setBackground(fundo(CARTAO, 14));
+        conta.setBackground(Ui.contorno(this, CARTAO, 8));
         conta.setPadding(dp(6), dp(6), dp(6), dp(6));
         lista.addView(conta, new LinearLayout.LayoutParams(-1, dp(52)));
         List<String> idsConta = new ArrayList<>();
@@ -1046,7 +1394,7 @@ public class MainActivity extends Activity {
         modelo.setTextSize(15);
         modelo.setSingleLine(true);
         modelo.setThreshold(0);
-        modelo.setBackground(fundo(CARTAO, 14));
+        modelo.setBackground(Ui.contorno(this, CARTAO, 8));
         modelo.setPadding(dp(14), dp(12), dp(14), dp(12));
         modelo.setOnClickListener(v -> modelo.showDropDown());
         lista.addView(modelo);
@@ -1097,9 +1445,9 @@ public class MainActivity extends Activity {
             t.setTag(id);
             t.setOnClickListener(v -> {
                 g.roupa = id;
-                for (TextView x : chips) x.setBackground(fundo(id.equals(x.getTag()) ? 0xFF6366F1 : CARTAO, 16));
+                for (TextView x : chips) x.setBackground(chipFundo(id.equals(x.getTag())));
             });
-            t.setBackground(fundo(id.equals(g.roupa) ? 0xFF6366F1 : CARTAO, 16));
+            t.setBackground(chipFundo(id.equals(g.roupa)));
             LinearLayout.LayoutParams lr = new LinearLayout.LayoutParams(-2, -2);
             lr.rightMargin = dp(6);
             roupas.addView(t, lr);
@@ -1130,7 +1478,7 @@ public class MainActivity extends Activity {
             salvar(g, true);
         }));
         if (!nova) lista.addView(botao("Apagar esta gota", false, () ->
-                new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                new AlertDialog.Builder(this, Ui.DIALOGO)
                         .setTitle("Apagar " + g.nome + "?")
                         .setMessage("A conversa dela também será apagada.")
                         .setPositiveButton("Apagar", (d, w) -> rede.submit(() -> {
@@ -1187,11 +1535,11 @@ public class MainActivity extends Activity {
 
     private void boasVindas() {
         lista.addView(titulo("Bem-vindo(a)"));
-        lista.addView(texto("Olá! 👋 Eu sou a Gota. Vou ficar na lateral da sua tela para te ajudar em qualquer app.", 17, true, Color.WHITE));
+        lista.addView(texto("Olá! Eu sou a Gota. Vou ficar na lateral da sua tela para te ajudar em qualquer app.", 17, true, Color.WHITE));
         lista.addView(texto("Como você quer que eu te chame?", 14, false, TEXTO_2));
         EditText nome = campo("Seu nome ou apelido", Cerebro.prefs(this).getString("apelido", ""), false);
         lista.addView(nome);
-        TextView priv = texto("Suas conversas vão direto para a IA da sua conta; tudo fica no seu aparelho. Toque para ler como a Gota trata seus dados.", 13, false, 0xFF93C5FD);
+        TextView priv = texto("Suas conversas vão direto para a IA da sua conta; tudo fica no seu aparelho. Toque para ler como a Gota trata seus dados.", 13, false, Ui.ROXO);
         priv.setOnClickListener(v -> mostrarPrivacidade());
         lista.addView(priv);
         lista.addView(botao("Continuar", true, () -> {
@@ -1200,12 +1548,12 @@ public class MainActivity extends Activity {
             rede.submit(() -> { try { Cerebro.chamar(this, "/config", new JSONObject().put("nome", n), 15000, null); } catch (Exception ignored) {} });
             montar();
         }));
-        lista.addView(botao("☁️ Já uso a Gota: entrar na Conta Gota", false, () -> {
+        lista.addView(botao("Já uso a Gota: entrar na Conta Gota", false, () -> {
             // traz gotas, atalhos, conversas e memória da nuvem; o apelido vem junto
             Cerebro.prefs(this).edit().putBoolean("bemvindo", true).apply();
             startActivity(new Intent(this, ContaActivity.class));
         }));
-        TextView arq = texto("Tenho um arquivo de backup (.gota)", 13, false, 0xFF93C5FD);
+        TextView arq = texto("Tenho um arquivo de backup (.gota)", 13, false, Ui.ROXO);
         arq.setGravity(Gravity.CENTER);
         arq.setPadding(0, dp(10), 0, dp(4));
         arq.setOnClickListener(v -> escolherBackup());
@@ -1252,9 +1600,9 @@ public class MainActivity extends Activity {
     /** Ligar: na primeira vez o passo a passo (o Android pede "configurações restritas"); depois, direto na chave. */
     private void ligarMaos() {
         if (!Cerebro.prefs(this).getBoolean("maos_ja_ligou", false)) { guiaMaos(); return; }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("🖐️ Ligar as Mãos")
+        new AlertDialog.Builder(this, Ui.DIALOGO).setTitle("Ligar as Mãos")
                 .setMessage("Na próxima tela, ligue \"Mãos da Gota\" e toque em Permitir.\n\n"
-                        + "⚠️ Desligue as Mãos ANTES de abrir qualquer app de banco: o banco bloqueia o celular quando vê a Acessibilidade ligada.\n\n"
+                        + "Atenção: desligue as Mãos ANTES de abrir qualquer app de banco: o banco bloqueia o celular quando vê a Acessibilidade ligada.\n\n"
                         + "Enquanto estiverem ligadas, fica um aviso na barra de notificações com o botão \"Desligar agora\". "
                         + "E elas se desligam sozinhas depois de 5 minutos sem uso.")
                 .setPositiveButton("Ligar", (d, w) -> MaosPonte.abrirTelaLigar(this))
@@ -1286,16 +1634,16 @@ public class MainActivity extends Activity {
         android.os.Bundle st = MaosPonte.status(this);
         boolean inst = MaosPonte.instalado(this) && MaosPonte.versaoInstalada(this) >= MaosPonte.VERSAO;
         boolean acess = st != null && st.getBoolean("acessibilidade"), avisos = st != null && st.getBoolean("notificacoes");
-        String passos = (inst ? "✅" : "1️⃣") + " Instalar as Mãos (um complemento da Gota)\n"
-                + (acess ? "✅" : "2️⃣") + " Liberar e ligar na Acessibilidade\n"
-                + (avisos ? "✅" : "3️⃣") + " Ler notificações (opcional)";
+        String passos = (inst ? "✓" : "1.") + " Instalar as Mãos (um complemento da Gota)\n"
+                + (acess ? "✓" : "2.") + " Liberar e ligar na Acessibilidade\n"
+                + (avisos ? "✓" : "3.") + " Ler notificações (opcional)";
         String msg = "Com as Mãos, a Gota usa os apps por você quando você pedir: lê a tela, toca, escreve e rola.\n\n"
-                + "🔒 Ela nunca age sozinha, não lê senhas e mostra um cartão pedindo sua permissão antes de enviar, "
+                + "Ela nunca age sozinha, não lê senhas e mostra um cartão pedindo sua permissão antes de enviar, "
                 + "pagar, comprar ou apagar qualquer coisa. Para parar na hora, toque na gota.\n\n"
-                + "⚠️ Apps de banco bloqueiam o celular quando veem a Acessibilidade ligada. Por isso as Mãos ficam desligadas: "
+                + "Atenção: apps de banco bloqueiam o celular quando veem a Acessibilidade ligada. Por isso as Mãos ficam desligadas: "
                 + "ligue só quando for usar e desligue antes de abrir o banco (tem o botão \"Desligar agora\" no aviso da barra de cima). "
                 + "Elas também se desligam sozinhas depois de 5 minutos sem uso.\n\n" + passos;
-        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("🖐️ Mãos da Gota").setMessage(msg)
+        AlertDialog.Builder b = new AlertDialog.Builder(this).setTitle("Mãos da Gota").setMessage(msg)
                 .setNegativeButton("Agora não", (d, w) -> Cerebro.prefs(this).edit().remove("maos_guia").apply());
         if (!inst) {
             b.setPositiveButton(MaosPonte.instalado(this) ? "Atualizar" : "Instalar", (d, w) -> instalarMaos());
@@ -1348,28 +1696,23 @@ public class MainActivity extends Activity {
             return;
         }
         new android.app.AlertDialog.Builder(this)
-                .setTitle("Teclado da Gota ⌨️")
+                .setTitle("Teclado da Gota")
                 .setMessage("Com ele você dita direto no WhatsApp, e-mail ou qualquer campo, pede para a Gota escrever "
-                        + "a mensagem e melhora textos. Para trocar de teclado, toque em ⌨️ no chat da Gota (ou na notificação dela); "
-                        + "para letras, o 🌐 volta ao seu teclado de sempre.\n\n"
+                        + "a mensagem e melhora textos. Para trocar de teclado, toque no ícone de teclado no chat da Gota (ou na notificação dela); "
+                        + "para letras, a tecla ABC volta ao seu teclado de sempre.\n\n"
                         + "Na tela que abrir, ligue \"Teclado da Gota\" e volte aqui. O Android mostra um aviso padrão para "
-                        + "qualquer teclado novo: a Gota nunca lê campos de senha e só envia o texto para a sua IA quando você toca em 💬 ou ✨.")
+                        + "qualquer teclado novo: a Gota nunca lê campos de senha e só envia o texto para a sua IA quando você toca em Pedir à Gota ou Melhorar texto.")
                 .setPositiveButton("Abrir", (d, w) -> startActivity(new Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS)))
                 .setNegativeButton("Agora não", null).show();
     }
 
+    /** Linha de ação: "Título (descrição)" vira título e descrição; o estado fica à direita. */
     private View linhaAcao(String rotulo, String estado, boolean ok, Runnable acao) {
-        LinearLayout c = new LinearLayout(this);
-        c.setGravity(Gravity.CENTER_VERTICAL);
-        c.setBackground(fundo(CARTAO, 14));
-        c.setPadding(dp(14), dp(12), dp(14), dp(12));
-        c.addView(texto(rotulo, 15, false, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1));
-        c.addView(texto(estado, 13, true, ok ? 0xFF6EE7B7 : 0xFF93C5FD));
-        if (!ok) c.setOnClickListener(v -> acao.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.topMargin = dp(6);
-        c.setLayoutParams(lp);
-        return c;
+        String tit = rotulo, desc = null;
+        int k = rotulo.indexOf(" (");
+        if (k > 0 && rotulo.endsWith(")")) { tit = rotulo.substring(0, k); desc = rotulo.substring(k + 2, rotulo.length() - 1); }
+        desc = desc == null ? null : desc.substring(0, 1).toUpperCase() + desc.substring(1);
+        return Ui.linha(this, null, tit, desc, Ui.estado(this, estado, ok), ok ? null : acao);
     }
 
     // ---------- lembretes, estilo, tela bloqueada ----------
@@ -1380,7 +1723,7 @@ public class MainActivity extends Activity {
                 JSONArray l = Cerebro.chamar(this, "/lembretes", new JSONObject(), 15000, null).optJSONArray("lembretes");
                 runOnUiThread(() -> {
                     if (l == null || l.length() == 0) {
-                        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("⏰ Lembretes e rotinas")
+                        new AlertDialog.Builder(this, Ui.DIALOGO).setTitle("Lembretes e rotinas")
                                 .setMessage("Nenhum por enquanto. Peça no chat, por exemplo:\n• \"me lembra de tomar o remédio todo dia às 8\"\n• \"toda sexta às 18h me manda um resumo dos e-mails\"")
                                 .setPositiveButton("Ok", null).show();
                         return;
@@ -1388,12 +1731,12 @@ public class MainActivity extends Activity {
                     String[] itens = new String[l.length()];
                     for (int i = 0; i < l.length(); i++) {
                         JSONObject o = l.optJSONObject(i);
-                        itens[i] = (o.optString("tarefa").isEmpty() ? "⏰ " : "🔁 ") + o.optString("texto") + "\n    " + o.optString("descricao");
+                        itens[i] = (o.optString("tarefa").isEmpty() ? "Lembrete: " : "Rotina: ") + o.optString("texto") + "\n    " + o.optString("descricao");
                     }
-                    new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Toque para apagar")
+                    new AlertDialog.Builder(this, Ui.DIALOGO).setTitle("Toque para apagar")
                             .setItems(itens, (d, w) -> {
                                 JSONObject o = l.optJSONObject(w);
-                                new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setMessage("Apagar \"" + o.optString("texto") + "\"?")
+                                new AlertDialog.Builder(this, Ui.DIALOGO).setMessage("Apagar \"" + o.optString("texto") + "\"?")
                                         .setPositiveButton("Apagar", (d2, w2) -> rede.submit(() -> {
                                             try { Cerebro.chamar(this, "/lembretes/apagar", new JSONObject().put("id", o.optString("id")), 15000, null); } catch (Exception ignored) {}
                                             runOnUiThread(this::verLembretes);
@@ -1418,7 +1761,7 @@ public class MainActivity extends Activity {
                 LinearLayout f = new LinearLayout(this);
                 f.setPadding(dp(20), dp(8), dp(20), 0);
                 f.addView(e, new LinearLayout.LayoutParams(-1, -2));
-                new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("✍️ Como você escreve?")
+                new AlertDialog.Builder(this, Ui.DIALOGO).setTitle("Como você escreve?")
                         .setMessage("A Gota usa isso quando escreve mensagens por você. Pode colar 2 ou 3 mensagens suas como exemplo.")
                         .setView(f)
                         .setPositiveButton("Salvar", (d, w) -> rede.submit(() -> {
@@ -1430,11 +1773,11 @@ public class MainActivity extends Activity {
     }
 
     private void guiaBloqueado() {
-        AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("🔒 Falar com o celular bloqueado")
+        AlertDialog.Builder b = new AlertDialog.Builder(this, Ui.DIALOGO).setTitle("Falar com o celular bloqueado")
                 .setMessage("Com o celular bloqueado a Gota fica no modo seguro: responde perguntas e ajuda com alarme, timer e lembrete, mas não lê mensagens, agenda nem usa as Mãos.\n\n"
-                        + "1️⃣ Botão rápido: puxe a barra de cima e adicione \"Falar com a Gota\" (toque em Adicionar abaixo).\n\n"
-                        + "2️⃣ Botão lateral (Samsung): Configurações › Recursos avançados › Botão lateral › Pressionar duas vezes › Abrir app › \"Falar com a Gota\".\n\n"
-                        + "3️⃣ Ícone: \"Falar com a Gota\" também aparece na sua lista de apps.")
+                        + "1. Botão rápido: puxe a barra de cima e adicione \"Falar com a Gota\" (toque em Adicionar abaixo).\n\n"
+                        + "2. Botão lateral (Samsung): Configurações › Recursos avançados › Botão lateral › Pressionar duas vezes › Abrir app › \"Falar com a Gota\".\n\n"
+                        + "3. Ícone: \"Falar com a Gota\" também aparece na sua lista de apps.")
                 .setPositiveButton("Fechar", null);
         if (android.os.Build.VERSION.SDK_INT >= 33)
             b.setNeutralButton("Adicionar", (d, w) -> getSystemService(android.app.StatusBarManager.class).requestAddTileService(
@@ -1444,7 +1787,7 @@ public class MainActivity extends Activity {
     }
 
     private void mostrarPrivacidade() {
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(this, Ui.DIALOGO)
                 .setTitle("Seus dados").setMessage(Relatorio.PRIVACIDADE).setPositiveButton("Entendi", null).show();
     }
 
@@ -1458,7 +1801,7 @@ public class MainActivity extends Activity {
         FrameLayout f = new FrameLayout(this);
         f.setPadding(dp(20), dp(8), dp(20), 0);
         f.addView(e);
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(this, Ui.DIALOGO)
                 .setTitle("Fazer backup")
                 .setMessage("Com senha, só quem souber a senha consegue abrir o arquivo. Não esqueça dela: sem a senha não dá para restaurar.")
                 .setView(f)
@@ -1511,7 +1854,7 @@ public class MainActivity extends Activity {
             FrameLayout f = new FrameLayout(this);
             f.setPadding(dp(20), dp(8), dp(20), 0);
             f.addView(e);
-            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            new AlertDialog.Builder(this, Ui.DIALOGO)
                     .setTitle("Backup com senha").setView(f)
                     .setPositiveButton("Restaurar", (d, w) -> restaurar(b, e.getText().toString()))
                     .setNegativeButton("Cancelar", null).show();

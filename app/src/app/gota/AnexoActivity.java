@@ -148,7 +148,7 @@ public class AnexoActivity extends Activity {
             }
         } catch (Exception ignored) {}
         if (ids.size() <= 1) { gotaId = ids.isEmpty() ? "gota" : ids.get(0); enviar(uris); return; }
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new AlertDialog.Builder(this, Ui.DIALOGO)
                 .setTitle("Mandar para qual gota?")
                 .setItems(nomes.toArray(new String[0]), (d, w) -> { gotaId = ids.get(w); enviar(uris); })
                 .setOnCancelListener(d -> finish())

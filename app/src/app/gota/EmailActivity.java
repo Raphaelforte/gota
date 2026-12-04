@@ -38,7 +38,7 @@ import org.json.JSONObject;
  * As gotas leem quando a pessoa pede; enviar, mover e apagar só acontecem quando ela toca no botão de confirmação.
  */
 public class EmailActivity extends Activity {
-    private static final int FUNDO = 0xFF0F111B, CARTAO = 0xFF1A1E2C, TEXTO_2 = 0xFF9AA3B8, VERDE = 0xFF86EFAC, VERMELHO = 0xFFFCA5A5, ROXO = 0xFF818CF8;
+    private static final int FUNDO = 0xFF171719, CARTAO = 0xFF212124, TEXTO_2 = 0xFF8E8E95, VERDE = 0xFF86EFAC, VERMELHO = 0xFFFCA5A5, ROXO = 0xFFA78BFA;
     private LinearLayout lista, contasBox, formBox, appBox;
     private TextView aviso;
     private JSONArray provedores = new JSONArray();
@@ -48,7 +48,7 @@ public class EmailActivity extends Activity {
     private final ExecutorService rede = Executors.newSingleThreadExecutor();
 
     private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
-    private AlertDialog.Builder dialogo() { return new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert); }
+    private AlertDialog.Builder dialogo() { return new AlertDialog.Builder(this, Ui.DIALOGO); }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -101,16 +101,16 @@ public class EmailActivity extends Activity {
 
     private TextView titulo(String s) {
         TextView t = texto(s, 13, true, TEXTO_2);
-        t.setAllCaps(true);
-        t.setLetterSpacing(0.08f);
         t.setPadding(dp(4), dp(22), 0, dp(6));
         return t;
     }
 
+    /** Padrão do PC: raio de 8 a 10dp e contorno fino nos painéis. */
     private GradientDrawable fundo(int cor, float raio) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(cor);
-        g.setCornerRadius(dp(raio));
+        g.setCornerRadius(dp(Math.min(raio, 10)));
+        if (cor == CARTAO || cor == 0xFF29292D) g.setStroke(Math.max(1, dp(1)), Ui.BORDA);
         return g;
     }
 
@@ -119,16 +119,14 @@ public class EmailActivity extends Activity {
         bt.setText(s);
         bt.setAllCaps(false);
         bt.setTextSize(15);
-        bt.setTextColor(Color.WHITE);
-        GradientDrawable g;
-        if (principal) {
-            g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF6366F1, 0xFF3B82F6});
-            g.setCornerRadius(dp(24));
-        } else g = fundo(0xFF242A3D, 24);
+        bt.setTextColor(principal ? Ui.ESCURO : Ui.TEXTO);   // padrão do PC: principal claro, secundário com contorno
+        bt.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+        GradientDrawable g = Ui.fundo(bt.getContext(), principal ? Ui.CLARO : 0x00000000, 8);
+        if (!principal) g.setStroke(Math.max(1, dp(1)), 0x29FFFFFF);
         bt.setBackground(g);
         bt.setStateListAnimator(null);
         bt.setOnClickListener(v -> acao.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(50));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(44));
         lp.topMargin = dp(10);
         bt.setLayoutParams(lp);
         return bt;
@@ -136,7 +134,7 @@ public class EmailActivity extends Activity {
 
     private TextView acao(String s, int cor, Runnable r) {
         TextView t = texto(s, 13, true, cor);
-        t.setBackground(fundo(0xFF242A3D, 14));
+        t.setBackground(fundo(0xFF29292D, 14));
         t.setPadding(dp(12), dp(6), dp(12), dp(6));
         t.setOnClickListener(v -> r.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
@@ -164,7 +162,7 @@ public class EmailActivity extends Activity {
         e.setHintTextColor(TEXTO_2);
         e.setSingleLine(true);
         e.setInputType(tipo);
-        e.setBackground(fundo(0xFF242A3D, 14));
+        e.setBackground(fundo(0xFF29292D, 14));
         e.setPadding(dp(14), dp(10), dp(14), dp(10));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.topMargin = dp(8);
@@ -218,7 +216,7 @@ public class EmailActivity extends Activity {
         LinearLayout t = new LinearLayout(this);
         t.setOrientation(LinearLayout.VERTICAL);
         t.setPadding(dp(12), 0, 0, 0);
-        t.addView(texto("✉️ E-mail", 24, true, Color.WHITE));
+        t.addView(texto("E-mail", 24, true, Color.WHITE));
         t.addView(texto("A Gota usa o app de e-mail do seu celular: acompanha os e-mails que chegam e, para responder, abre o seu app já preenchido. Você só confere e toca em Enviar.", 14, false, TEXTO_2));
         topo.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         lista.addView(topo);
@@ -250,7 +248,7 @@ public class EmailActivity extends Activity {
         formBox.setOrientation(LinearLayout.VERTICAL);
         lista.addView(formBox);
 
-        lista.addView(texto("\n🔒 Tudo fica só neste aparelho e nunca vai no backup: o histórico dos e-mails que chegaram (até 500, por 30 dias) e a senha de app, num arquivo protegido. "
+        lista.addView(texto("\nTudo fica só neste aparelho e nunca vai no backup: o histórico dos e-mails que chegaram (até 500, por 30 dias) e a senha de app, num arquivo protegido. "
                 + "A senha de app não abre a sua conta pelo site: serve só para ler e enviar e-mail, e você pode apagá-la quando quiser no site do seu e-mail.", 13, false, TEXTO_2));
     }
 
@@ -309,10 +307,10 @@ public class EmailActivity extends Activity {
             TextView b = texto(p.optString("nome"), 14, true, Color.WHITE);
             b.setGravity(Gravity.CENTER);
             if (sel) {
-                GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF6366F1, 0xFF3B82F6});
-                g.setCornerRadius(dp(14));
+                GradientDrawable g = Ui.fundo(this, Ui.ELEVADO, 8);
+                g.setStroke(Math.max(1, dp(1)), Ui.ROXO);
                 b.setBackground(g);
-            } else b.setBackground(fundo(CARTAO, 14));
+            } else b.setBackground(Ui.contorno(this, CARTAO, 8));
             b.setPadding(dp(8), dp(12), dp(8), dp(12));
             b.setOnClickListener(v -> { provedor = pid; mostrarFormulario(); });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1);
@@ -334,7 +332,7 @@ public class EmailActivity extends Activity {
         JSONArray ls = p.optJSONArray("links");
         for (int i = 0; ls != null && i < ls.length(); i++) {
             JSONArray l = ls.optJSONArray(i);
-            passos.addView(acao("🔗 " + l.optString(0), ROXO, () -> abrir(l.optString(1))));
+            passos.addView(acao(l.optString(0), ROXO, () -> abrir(l.optString(1))));
         }
         formBox.addView(passos);
 
@@ -390,7 +388,7 @@ public class EmailActivity extends Activity {
                     runOnUiThread(() -> {
                         salvar.setEnabled(true);
                         salvar.setText("Testar e salvar");
-                        if (er != null) { mostrarAviso("⚠️ " + er, true); return; }
+                        if (er != null) { mostrarAviso(er, true); return; }
                         provedor = null;
                         mostrarAviso(av.isEmpty() ? "✓ Conectado! Peça à Gota: \"resume meus e-mails de hoje\"." : "✓ Conectado. " + av, !av.isEmpty());
                         carregar();
@@ -458,13 +456,13 @@ public class EmailActivity extends Activity {
             StringBuilder ds = new StringBuilder();
             for (int i = 0; de != null && i < de.length(); i++) ds.append(i == 0 ? "" : ", ").append(de.optString(i));
             String desde = new java.text.SimpleDateFormat("dd/MM", java.util.Locale.ROOT).format(new java.util.Date((long) (recebidos.optDouble("primeiro") * 1000)));
-            appBox.addView(texto("📬 " + total + (total == 1 ? " e-mail guardado" : " e-mails guardados") + " desde " + desde
+            appBox.addView(texto(String.valueOf(total) + (total == 1 ? " e-mail guardado" : " e-mails guardados") + " desde " + desde
                     + (ds.length() > 0 ? " · " + ds : ""), 14, false, Color.WHITE));
             appBox.addView(acao("Apagar histórico", VERMELHO, () -> dialogo().setTitle("Apagar os e-mails guardados?")
                     .setMessage("A Gota esquece os e-mails que chegaram pelas notificações. Nada muda no seu app de e-mail.")
                     .setPositiveButton("Apagar", (d, w) -> apagarHistorico()).setNegativeButton("Cancelar", null).show()));
         } else {
-            appBox.addView(texto("📬 Nenhum e-mail guardado ainda. Os que chegarem a partir de agora aparecem para a Gota.", 14, false, TEXTO_2));
+            appBox.addView(texto("Nenhum e-mail guardado ainda. Os que chegarem a partir de agora aparecem para a Gota.", 14, false, TEXTO_2));
         }
         appBox.addView(texto("\nAssim a Gota vê só o que aparece na notificação (quem mandou, o assunto e o começo do texto) e só do que chegar "
                 + "depois de ligado: e-mails antigos e o texto completo continuam só no seu app. Para responder, ela prepara o texto e o botão "
@@ -482,7 +480,7 @@ public class EmailActivity extends Activity {
         mostrarAviso("Instalando as Mãos da Gota… confirme na tela do Android.", false);
         rede.submit(() -> {
             try { Complemento.instalarEmbutido(this); }
-            catch (Exception e) { mostrarAviso("⚠️ Não consegui instalar: " + e.getMessage(), true); }
+            catch (Exception e) { mostrarAviso("Não consegui instalar: " + e.getMessage(), true); }
         });
     }
 
@@ -514,7 +512,7 @@ public class EmailActivity extends Activity {
         rede.submit(() -> {
             try {
                 JSONObject r = chamar("/email/testar", new JSONObject().put("id", id), 120000);
-                if (r.has("erro")) mostrarAviso("⚠️ " + r.optString("erro"), true);
+                if (r.has("erro")) mostrarAviso(r.optString("erro"), true);
                 else mostrarAviso("✓ " + r.optString("ok"), false);
             } catch (Exception e) { mostrarAviso(e.getMessage(), true); }
         });
