@@ -1480,6 +1480,52 @@ async function editorFluxo() {
 
 // ---------- E-mail ----------
 
+/** Conectar uma conta de e-mail neste computador (senha de app; o cérebro testa a leitura e o envio antes de salvar). */
+async function formEmail(box) {
+  let provs = [];
+  try { provs = (await C.apiOk('/email', {})).provedores || []; } catch (e) { C.aviso(e.message); return; }
+  const prov = h('select', { class: 'sel-cfg' }, ...provs.map(p => h('option', { value: p.id }, p.nome)));
+  const email = h('input', { type: 'email', placeholder: 'nome@gmail.com', autocomplete: 'off' });
+  const senha = h('input', { type: 'password', placeholder: 'Senha de app', autocomplete: 'new-password' });
+  const modo = h('select', { class: 'sel-cfg' }, h('option', { value: 'ler' }, 'Só ler'), h('option', { value: 'agir' }, 'Ler e preparar envios'));
+  const outro = { imap_host: h('input', { placeholder: 'imap.exemplo.com' }), imap_porta: h('input', { value: '993', inputmode: 'numeric' }),
+    smtp_host: h('input', { placeholder: 'smtp.exemplo.com' }), smtp_porta: h('input', { value: '465', inputmode: 'numeric' }) };
+  const caixaOutro = h('div', { class: 'email-form-outro', style: 'display:grid;grid-template-columns:1fr 90px;gap:8px' }, h('label', {}, 'Servidor IMAP', outro.imap_host), h('label', {}, 'Porta IMAP', outro.imap_porta),
+    h('label', {}, 'Servidor SMTP', outro.smtp_host), h('label', {}, 'Porta SMTP', outro.smtp_porta));
+  const passos = h('div', { class: 'pequeno' });
+  const msg = h('p', { class: 'pequeno' });
+  const mostrar = () => {
+    const p = provs.find(x => x.id === prov.value) || {};
+    caixaOutro.hidden = p.id !== 'outro';
+    passos.replaceChildren(h('ol', {}, ...(p.passos || []).map(t => h('li', {}, t))),
+      h('div', { class: 'linha' }, ...(p.links || []).map(([t, u]) => h('button', { class: 'link', type: 'button', onclick: () => C.abrir({ url: u }) }, t))));
+  };
+  prov.addEventListener('change', mostrar);
+  email.addEventListener('change', () => {   // adivinha o provedor pelo domínio
+    const dom = (email.value.split('@')[1] || '').toLowerCase();
+    const p = provs.find(x => (x.dominios || []).includes(dom));
+    if (p && p.id !== prov.value) { prov.value = p.id; mostrar(); }
+  });
+  const bt = h('button', { class: 'principal', type: 'submit' }, 'Conectar');
+  const form = h('form', { class: 'email-form cartao2', style: 'display:flex;flex-direction:column;gap:10px;max-width:460px;width:100%;margin:0 auto;padding:16px;text-align:left' }, h('h3', {}, 'Conectar e-mail'),
+    h('label', {}, 'Provedor', prov), passos, h('label', {}, 'E-mail', email), h('label', {}, 'Senha de app', senha), caixaOutro,
+    h('label', {}, 'O que a Gota pode fazer', modo), msg,
+    h('div', { class: 'linha', style: 'justify-content:flex-end' }, h('button', { class: 'secundario', type: 'button', onclick: () => C.recarregar() }, 'Cancelar'), bt));
+  for (const l of form.querySelectorAll('label')) l.style.cssText = 'display:flex;flex-direction:column;gap:4px';
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    bt.disabled = true; msg.className = 'fraco pequeno'; msg.textContent = 'Conectando e testando a leitura e o envio…';
+    const d = { provedor: prov.value, email: email.value, senha: senha.value, modo: modo.value };
+    if (prov.value === 'outro') for (const [k, i] of Object.entries(outro)) d[k] = i.value;
+    try { const r = await C.apiOk('/email/adicionar', d); C.aviso('E-mail conectado: ' + ((r.conta || {}).email || email.value)); C.recarregar(); }
+    catch (e) { msg.className = 'erro-txt pequeno'; msg.textContent = e.message; }
+    finally { bt.disabled = false; senha.value = ''; }
+  });
+  mostrar();
+  box.replaceChildren(form);
+  email.focus();
+}
+
 async function telaEmail() {
   const E = T.email;
   const busca = h('input', { type: 'search', placeholder: 'Buscar e-mails…', value: E.busca, class: 'busca-tela' });
@@ -1488,7 +1534,15 @@ async function telaEmail() {
   let r;
   try { r = await op('email_caixa', { conta: E.conta, pasta: E.pasta, etiqueta: E.etiqueta, busca: E.busca }); }
   catch (e) { return [h('p', { class: 'erro-txt' }, e.message)]; }
-  if (!r.contas.length && !r.itens.length) return vazio('Nenhuma conta de e-mail neste servidor.', 'Conecte com senha de app (Gmail, Outlook, iCloud…) no app da Gota do celular, em Recursos extras › E-mail, ou peça para a gota: "conecte meu e-mail".');
+  if (!r.contas.length && !r.itens.length) {
+    if (T.serv === 'local' && C.api) {   // a janela deste computador conecta aqui mesmo (a senha fica só neste computador)
+      const v = vazio('Nenhuma conta de e-mail neste computador.', 'Conecte o Gmail, o Outlook, o iCloud ou outro com uma senha de app. A Gota lê a caixa de entrada e prepara respostas; só envia quando você mandar.');
+      v.append(h('button', { class: 'principal', onclick: () => formEmail(v) }, 'Conectar e-mail'));
+      return v;
+    }
+    const sv = C.servidores().find(x => x.id === T.serv);
+    return vazio(`Nenhuma conta de e-mail ${sv ? 'no ' + sv.nome : 'neste servidor'}.`, 'O e-mail se conecta no aparelho onde ele fica (a senha não sai de lá): no computador, abra a Gota › E-mail › Conectar e-mail; no celular, Recursos extras › E-mail. Ou peça para a gota de lá: "conecte meu e-mail".');
+  }
   E.conta = r.conta;
   const lado = h('div', { class: 'email-lado' });
   for (const c of r.contas) {

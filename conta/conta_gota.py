@@ -163,6 +163,14 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, f, *a):
         pass
 
+    def parse_request(self):
+        """Aceita o prefixo /conta (o mesmo do proxy de getgota.com.br): assim a Gota na web funciona também
+        servida direto por este programa, sem proxy (ela chama /conta/v1/…)."""
+        ok = super().parse_request()
+        if ok and (self.path == '/conta' or self.path.startswith(('/conta/', '/conta?'))):
+            self.path = self.path[len('/conta'):] or '/'
+        return ok
+
     def _ip(self):
         return (self.headers.get('X-Real-IP') or self.client_address[0])[:64]
 

@@ -172,7 +172,8 @@ async function entrar(ev) {
   const modo = est.modoEntrar || 'entrar';
   const email = $('#email').value.trim(), senha = $('#senha').value, frase = $('#frase').value;
   $('#aviso-entrar').hidden = true;
-  if (!email || !senha) { mostrarAvisoEntrar(modo === 'recuperar' ? 'Preencha o e-mail e a senha nova.' : 'Preencha o e-mail e a senha.'); return; }
+  if (!email || !senha || !frase) { mostrarAvisoEntrar(!email ? 'Digite o e-mail da sua Conta Gota.' : !senha ? (modo === 'recuperar' ? 'Digite a senha nova.' : 'Digite a senha da Conta Gota.') : 'Digite a sua frase de segurança (a mesma do app).'); (!email ? $('#email') : !senha ? $('#senha') : $('#frase')).focus(); return; }
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { mostrarAvisoEntrar('Confira o e-mail: ele precisa ser completo, como nome@gmail.com.'); $('#email').focus(); return; }
   if (frase.length < 8) { mostrarAvisoEntrar('A frase de segurança tem pelo menos 8 caracteres.'); return; }
   if (modo !== 'entrar' && senha.length < 8) { mostrarAvisoEntrar('A senha precisa de pelo menos 8 caracteres.'); return; }
   if (modo === 'criar' && frase !== $('#frase2').value) { mostrarAvisoEntrar('As duas frases de segurança não são iguais.'); return; }
@@ -299,9 +300,9 @@ function desenharLista() {
     const ic = PLATAFORMA[(a.servidor || {}).plataforma] || (a.app === 'computador' ? 'computador' : 'celular');
     const card = el('div', { class: 'aparelho' },
       el('div', { class: 'nome' }, el('span', { class: 'ponto' + (a.online ? ' on' : '') }), icone(ic, 14), ' ' + a.nome),
-      el('div', { class: 'visto' }, (a.online ? 'ligado agora' : haQuanto(a.visto)) + (ehV2(a) ? '' : ' · versão antiga (só pedidos)')));
+      el('div', { class: 'visto' }, (a.online ? 'ligado agora' : haQuanto(a.visto)) + (ehV2(a) || !a.temBlob ? '' : ' · versão antiga (só pedidos)')));
     if (a.trancado) card.append(el('div', { class: 'fraco pequeno' }, 'Este aparelho usa outra frase de segurança.'));
-    else if (!a.gotas.length) card.append(el('div', { class: 'fraco pequeno' }, a.temBlob ? 'Sem gotas.' : 'A rede de gotas não está ligada nele.'));
+    else if (!a.gotas.length) card.append(el('div', { class: 'fraco pequeno' }, a.temBlob ? 'Sem gotas.' : 'Entrou na conta, mas ainda não ligou a rede de gotas (um login sem gotas, ou a Gota de lá está fechada).'));
     for (const g of a.gotas) {
       const inf = infoGota(a, g);
       const nl = inf.nao_lidas || 0;
