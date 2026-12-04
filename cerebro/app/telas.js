@@ -352,6 +352,7 @@ const GRUPOS_NO = ['Entradas', 'Etapas', 'Fluxo', 'Saídas'];
 const COR_NO = { gatilho: '#f5b544', texto: '#f5b544', gota: '#a78bfa', web: '#22d3ee', imagem: '#f472b6', esperar: '#94a3b8',
   condicao: '#fb923c', aprovacao: '#4ade80', avisar: '#60a5fa', arquivo: '#60a5fa' };
 const LARG_NO = 280, PORTA_Y = 23, MAX_NOS = 40;
+const URL_OK = /^https?:\/\/[^/\s]+\.[^/\s]+/;   // mesma regra do cérebro para o nó "Ler página"
 const EST_EXEC = { rodando: ['⏳', 'Rodando', 'azul'], esperando: ['✋', 'Esperando aprovação', 'ambar'], ok: ['✓', 'Concluído', 'verde'],
   erro: ['⚠', 'Erro', 'vermelho'], negado: ['🚫', 'Não aprovado', 'vermelho'], parado: ['⏹', 'Parado', 'cinza'], 'sem-novidade': ['💤', 'Sem novidade', 'cinza'] };
 const EST_PASSO = { ok: ['✓', 'ok', 'verde'], erro: ['⚠', 'erro', 'vermelho'], pulado: ['⏭', 'pulado', 'cinza'], esperando: ['✋', 'esperando', 'ambar'],
@@ -502,7 +503,12 @@ async function telaFluxos() {
             rodando ? botao('⏹ Parar', async () => { await op('fluxo_parar', { id: f.id }); C.aviso('Parando…'); setTimeout(C.recarregar, 800); }, 'perigo')
               : botao('▶ Rodar', async () => { await op('fluxo_rodar', { id: f.id }); C.aviso('Fluxo iniciado.'); setTimeout(C.recarregar, 800); }, 'principal'),
             botao('Editar', abrir),
-            botao(f.ativo ? 'Desligar' : 'Ligar', async () => { await op('fluxo_salvar', { fluxo: Object.assign({}, f, { ativo: !f.ativo }) }); C.recarregar(); }, 'link'),
+            botao(f.ativo ? 'Desligar' : 'Ligar', async () => {
+              const x = await op('fluxo_salvar', { fluxo: Object.assign({}, f, { ativo: !f.ativo }) });
+              const falta = (x.falta || []).map(y => y.texto);
+              if (falta.length) C.aviso(`Não deu para ligar: falta ${falta.length < 2 ? falta[0] : falta.slice(0, -1).join(', ') + ' e ' + falta[falta.length - 1]}. Abra o fluxo e complete.`);
+              C.recarregar();
+            }, 'link'),
             botao('Apagar', async () => { if (!confirm(`Apagar o fluxo "${f.nome}"?`)) return; await op('fluxo_apagar', { id: f.id }); C.recarregar(); }, 'link perigo-txt')))));
     }
     nos.push(grade);
@@ -542,7 +548,7 @@ function execDetalhe(x, f, aberto) {
 function abrirEditor(f) {
   const c = JSON.parse(JSON.stringify(f));
   Object.assign(c, JSON.parse(JSON.stringify(grafo(c))));
-  T.editor = { f: c, sel: null, vista: null, hist: false, exec: null, execs: [], rodando: false, sujo: false };
+  T.editor = { f: c, sel: null, vista: null, hist: false, exec: null, execs: [], rodando: false, sujo: false, novo: !c.id };
   C.recarregar();
 }
 
@@ -552,7 +558,7 @@ function gradeModelos(modelos, aoEscolher) {
     const branco = m.modelo === 'branco';
     return h('button', { class: 'fx-modelo' + (branco ? ' branco' : ''), onclick: () => {
       if (aoEscolher) aoEscolher();
-      abrirEditor({ nome: branco ? 'Novo fluxo' : m.nome, icone: ICONE_MODELO[m.modelo] || m.icone, gatilho: m.gatilho, nos: m.nos, arestas: m.arestas, ativo: true, modelo: m.modelo, gota: g0 });
+      abrirEditor({ nome: branco ? 'Novo fluxo' : m.nome, icone: ICONE_MODELO[m.modelo] || m.icone, gatilho: m.gatilho, nos: m.nos, arestas: m.arestas, ativo: m.ativo !== false, modelo: m.modelo, gota: g0 });
     } }, branco ? h('div', { class: 'fx-mini fx-mini-branco' }, h('span', {}, '＋')) : miniGrafo(m),
     h('h4', {}, iconeFluxo(ICONE_MODELO[m.modelo] || m.icone, 15), ' ' + m.nome), h('p', { class: 'fraco pequeno' }, m.descricao));
   }));
@@ -619,30 +625,72 @@ async function editorFluxo() {
   desenharBtExec();
   const btIcone = h('button', { class: 'fx-icone', title: 'Ícone do fluxo', 'aria-label': 'Escolher o ícone do fluxo',
     onclick: ev => { ev.stopPropagation(); escolherIcone(btIcone, f.icone, v => { f.icone = v; btIcone.replaceChildren(iconeFluxo(v, 18)); E.sujo = true; }); } }, iconeFluxo(f.icone, 18));
+  const chkLigado = h('input', { type: 'checkbox', checked: f.ativo !== false, onchange: ev => { f.ativo = ev.target.checked; mudou(); } });
   acoes(btIcone,
     h('input', { class: 'fx-nome', value: f.nome || '', maxlength: 60, placeholder: 'Nome do fluxo', oninput: ev => { f.nome = ev.target.value; mudou(); } }),
-    h('label', { class: 'fx-ligado', title: 'Ligado: roda sozinho conforme o gatilho' }, h('input', { type: 'checkbox', checked: f.ativo !== false, onchange: ev => { f.ativo = ev.target.checked; mudou(); } }), h('i'), h('span', {}, 'Ligado')),
-    botaoIc('historico', 'Histórico', () => { E.hist = !E.hist; hist.hidden = !E.hist; desenharExec(); }),
+    h('label', { class: 'fx-ligado', title: 'Ligado: roda sozinho conforme o gatilho' }, chkLigado, h('i'), h('span', {}, 'Ligado')),
+    botaoIc('historico', 'Histórico', () => { E.hist = !E.hist; hist.hidden = !E.hist; desenharExec(); if (E.hist) naoCobrir(); }),
     btExec,
-    botao('Salvar', async () => { await salvar(); T.editor = null; C.aviso('Fluxo salvo.'); C.recarregar(); }, 'principal fx-salvar'),
-    botao('Cancelar', () => { if (E.sujo && !confirm('Sair sem salvar as mudanças?')) return; T.editor = null; C.recarregar(); }, 'link fx-cancelar'));
+    botao('Salvar', async () => {
+      const r = await salvar();
+      if (r.falta.some(x => x.no)) return;   // fica no editor com o campo marcado
+      T.editor = null; if (!r.falta.length) C.aviso('Fluxo salvo.'); C.recarregar();
+    }, 'principal fx-salvar'),
+    botao('Cancelar', cancelar, 'link fx-cancelar'));
 
-  async function salvar() {
+  const juntar = l => l.length < 2 ? (l[0] || '') : l.slice(0, -1).join(', ') + ' e ' + l[l.length - 1];
+  /** Campos que faltam e a tela sabe conferir sozinha (endereço da página). */
+  const faltaLocal = () => f.nos.filter(n => n.tipo === 'web' && !URL_OK.test(String(n.url || '').trim()))
+    .map(n => ({ no: n.id, campo: 'url', texto: 'o endereço da página no nó "Ler página"' }));
+  function marcarFalta(l) {
+    for (const x of l) {
+      const c = x.no && cartoes.get(x.no), e = c && c.querySelector(`[data-campo="${x.campo}"]`);
+      if (e) { e.classList.add('fx-falta'); e.setAttribute('aria-invalid', 'true'); }
+    }
+    const pri = l.find(x => x.no && no(x.no));
+    if (pri) { visivel(no(pri.no)); const c = cartoes.get(pri.no), e = c && c.querySelector(`[data-campo="${pri.campo}"]`); if (e) e.focus({ preventScroll: true }); }
+  }
+
+  async function salvar(rodando) {
     if (!String(f.nome || '').trim()) throw new Error('Dê um nome ao fluxo.');
     const r = await op('fluxo_salvar', { fluxo: f });
     Object.assign(f, r.fluxo);
+    chkLigado.checked = f.ativo !== false;
     E.sujo = false;
     clearTimeout(tReg); tReg = 0; E.foto = foto();
     montarTudo();
-    return r.fluxo;
+    const falta = r.falta || [], locais = faltaLocal();
+    const todas = falta.concat(locais.filter(x => !falta.some(y => y.no === x.no && y.campo === x.campo)));
+    if (todas.length && !rodando) {
+      marcarFalta(todas);
+      C.aviso(falta.length ? `Fluxo salvo, mas desligado até completar: falta ${juntar(falta.map(x => x.texto))}.`
+        : `Fluxo salvo. Para ele funcionar, falta ${juntar(locais.map(x => x.texto))}.`);
+    }
+    return { fluxo: r.fluxo, falta: todas };
+  }
+
+  function sair() { T.editor = null; C.recarregar(); }
+  async function cancelar() {
+    if (E.sujo && !confirm('Sair sem salvar as mudanças?')) return;
+    if (!(E.novo && f.id)) return sair();
+    // fluxo novo que foi salvo só porque você clicou em Executar: manter ou apagar
+    const fechar = dialogo('Manter este fluxo?', [h('p', {}, `O fluxo "${f.nome}" foi salvo quando você clicou em Executar fluxo` + (f.ativo !== false ? ' e está ligado.' : '.') + ' Quer manter ou apagar?')], [
+      botao('Apagar o fluxo', async () => {
+        if (E.rodando) await op('fluxo_parar', { id: f.id }).catch(() => {});
+        await op('fluxo_apagar', { id: f.id }); fechar(); C.aviso('Fluxo apagado.'); sair();
+      }, 'perigo'),
+      botao('Manter', () => { fechar(); sair(); }, 'principal')]);
   }
 
   async function executar() {
-    await salvar();
+    const locais = faltaLocal();
+    if (locais.length) { marcarFalta(locais); throw new Error(`Antes de executar, preencha ${juntar(locais.map(x => x.texto))}.`); }
+    await salvar(true);
     await op('fluxo_rodar', { id: f.id });
     E.esperaNovo = Date.now() / 1000 - 3; E.rodando = true; E.hist = true; hist.hidden = false;
     desenharBtExec();
     C.aviso('Fluxo iniciado.');
+    naoCobrir();
     await lerExecs(); desenharExec();
   }
 
@@ -707,21 +755,34 @@ async function editorFluxo() {
     E.vista = { z, x: cx - r.left - wx * z, y: cy - r.top - wy * z };
     aplicarVista();
   }
-  function ajustar(todo) {
-    const W = palco.clientWidth - (E.hist ? 330 : 0), H = palco.clientHeight - 64;
-    if (W <= 0 || H <= 0) return;
+  /** Largura do canvas que fica à mostra (o painel Histórico, aberto ao lado, cobre a direita). */
+  const largLivre = () => palco.clientWidth - (E.hist && !hist.hidden && !raiz.classList.contains('estreito') ? (hist.offsetWidth || 310) + 20 : 0);
+  const caixaNos = () => {
     let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
     for (const n of f.nos) {
       const c = cartoes.get(n.id), hh = (c && c.offsetHeight) || 140;
       x1 = Math.min(x1, n.x); y1 = Math.min(y1, n.y); x2 = Math.max(x2, n.x + LARG_NO); y2 = Math.max(y2, n.y + hh);
     }
-    // cabe tudo se der; senão fica legível (mínimo 60%) e começa pelo gatilho, à esquerda
+    return { x1, y1, x2, y2 };
+  };
+  const Z_LEGIVEL = 0.75;   // abaixo disso o texto dos nós fica pequeno demais para ler
+  function ajustar() {
+    const W = largLivre(), H = palco.clientHeight - 64;
+    if (W <= 0 || H <= 0) return;
+    const { x1, y1, x2, y2 } = caixaNos();
+    // cabe tudo se der; senão fica legível (mínimo 75%) e começa pelo gatilho, à esquerda
     const caber = Math.min(1, (W - 80) / (x2 - x1), (H - 60) / (y2 - y1));
-    const z = todo ? Math.max(0.25, caber) : Math.max(0.6, caber);
+    const z = Math.max(Z_LEGIVEL, caber);
     const x = (x2 - x1) * z <= W - 80 ? (W - (x2 - x1) * z) / 2 - x1 * z : 40 - x1 * z;
     const y = (y2 - y1) * z <= H - 60 ? (H - (y2 - y1) * z) / 2 - y1 * z + 8 : 30 - y1 * z;
     E.vista = { z, x, y };
     aplicarVista();
+  }
+  /** O Histórico abriu: se ele cobre algum nó, reajusta a vista para a parte que sobra. */
+  function naoCobrir() {
+    if (!E.vista || raiz.classList.contains('estreito')) return;
+    const { x2 } = caixaNos();
+    if (x2 * E.vista.z + E.vista.x > largLivre() - 10) ajustar();
   }
   const mundo = ev => { const r = palco.getBoundingClientRect(); return { x: (ev.clientX - r.left - E.vista.x) / E.vista.z, y: (ev.clientY - r.top - E.vista.y) / E.vista.z }; };
 
@@ -874,9 +935,10 @@ async function editorFluxo() {
 
   // ----- cartões dos nós -----
   function campos(n) {
+    const editou = (k, ev) => { n[k] = ev.target.value; ev.target.classList.remove('fx-falta'); ev.target.removeAttribute('aria-invalid'); mudou(); };
     const txt = (k, ph, rows) => rows
-      ? h('textarea', { rows, placeholder: ph, spellcheck: 'false', oninput: ev => { n[k] = ev.target.value; mudou(); } }, n[k] || '')
-      : h('input', { value: n[k] || '', placeholder: ph, oninput: ev => { n[k] = ev.target.value; mudou(); } });
+      ? h('textarea', { rows, placeholder: ph, spellcheck: 'false', 'data-campo': k, oninput: ev => editou(k, ev) }, n[k] || '')
+      : h('input', { value: n[k] || '', placeholder: ph, 'data-campo': k, oninput: ev => editou(k, ev) });
     const rot = (r, e) => h('label', { class: 'fx-campo' }, h('span', {}, r), e);
     const nota = t => h('p', { class: 'fx-nota' }, t);
     const selG = (atual, fn) => { const s = selGotas(atual, gs.length ? gs : [{ id: atual || 'gota', nome: atual || 'gota' }]); s.addEventListener('change', () => { fn(s.value); mudou(); }); return s; };

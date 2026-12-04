@@ -1134,9 +1134,21 @@ def provedores():
     return out
 
 
+class AvisoGota(RuntimeError):
+    """Erro pensado para a pessoa (ex.: falta conectar a conta de IA): as telas mostram o texto como está."""
+
+
+SEM_CONTA_IA = 'A gota ainda não tem uma conta de IA conectada. Conecte uma em Configurações › Contas de IA.'
+
+
 def erro_amigavel(t):
-    """Traduz erros técnicos para frases que qualquer pessoa entende (o detalhe fica no servidor.log)."""
-    b = (t or '').lower()
+    """Traduz erros técnicos para frases que qualquer pessoa entende (o detalhe fica no servidor.log).
+    Recebe o texto ou a própria exceção; um AvisoGota passa como está (com maiúscula e ponto final)."""
+    if isinstance(t, AvisoGota):
+        m = str(t).strip() or 'Algo deu errado.'
+        m = m[:1].upper() + m[1:]
+        return m if m[-1:] in '.!?' else m + '.'
+    b = str(t or '').lower()
     regras = [
         (('not logged in', 'please run /login', 'invalid api key', 'oauth token', 'authentication', '401', 'unauthorized', 'login'),
          'Sua conta parece desconectada. Toque na engrenagem e conecte de novo.'),
@@ -3272,7 +3284,7 @@ def _id_curto():
 def rodar_sessao(g0, sessao, pedido, nova=False):
     """Roda um pedido numa sessão separada da gota (tópico, fluxo), sem misturar com o chat dela. Devolve o texto."""
     if not gota_pronta(g0):
-        raise RuntimeError('a gota ainda não tem uma conta de IA conectada')
+        raise AvisoGota(SEM_CONTA_IA)
     g = dict(efetivo(g0), _sessao=f'{g0["id"]}~{sessao}')
     if nova:
         gravar_json(f'{EST}/{_sk(g)}.json', {})
@@ -3402,7 +3414,10 @@ def _rodar_topico(tid, texto):
         except Parado:
             _topico_mudar(tid, estado='pronto', msg={'de': 'sistema', 'texto': 'Parado.'})
         except Exception as ex:
-            _topico_mudar(tid, estado='erro', msg={'de': 'ela', 'texto': 'Não consegui: ' + erro_amigavel(str(ex)), 'erro': True})
+            if not isinstance(ex, AvisoGota):
+                log(f'tópico {tid}: {ex}')
+            texto = erro_amigavel(ex) if isinstance(ex, AvisoGota) else 'Não consegui terminar. ' + erro_amigavel(ex)
+            _topico_mudar(tid, estado='erro', msg={'de': 'ela', 'texto': texto, 'erro': True})
 
 
 def _extra_topicos(a, m):
@@ -3811,8 +3826,34 @@ def _modelo(modelo, nome, icone, descricao, gatilho, nos, arestas=None):
     else:
         arestas = [{'de': a, 'para': b} for a, b in arestas]
     nos, arestas = _limpar_grafo(nos, arestas)
+    # modelo com campo a preencher (ex.: endereço da página) começa desligado: não roda sozinho pela metade
     return {'modelo': modelo, 'nome': nome, 'icone': icone, 'descricao': descricao, 'gatilho': gatilho,
-            'nos': nos, 'arestas': arestas, 'etapas': _etapas_do_grafo(nos, arestas)}
+            'nos': nos, 'arestas': arestas, 'etapas': _etapas_do_grafo(nos, arestas), 'ativo': not _campos_faltando(nos)}
+
+
+_RE_URL_OK = re.compile(r'https?://[^/\s]+\.[^/\s]+')
+
+
+def _campos_faltando(nos):
+    """O que falta preencher nos nós para o fluxo poder rodar sozinho (frases curtas para a tela)."""
+    falta = []
+    for n in nos:
+        if n.get('tipo') == 'web' and not _RE_URL_OK.match(str(n.get('url') or '')):
+            falta.append({'no': n.get('id'), 'campo': 'url', 'texto': 'o endereço da página no nó "Ler página"'})
+    return falta
+
+
+def _fluxo_falta(f):
+    """Campos vazios e, se algum nó usa uma gota, a conta de IA conectada."""
+    falta = _campos_faltando(f.get('nos') or [])
+    gids = {n.get('gota') or f.get('gota') or 'gota' for n in f.get('nos') or [] if n.get('tipo') == 'gota'}
+    try:
+        sem = [g for g in gids if not gota_pronta(gota(g))]
+    except Exception:
+        sem = []
+    if sem:
+        falta.append({'no': '', 'campo': 'conta', 'texto': 'uma conta de IA conectada (Configurações › Contas de IA)'})
+    return falta
 
 
 MODELOS_FLUXO = [
@@ -3937,13 +3978,17 @@ def _extra_fluxo_salvar(a, m):
         l = _fluxos()
         atual = next((x for x in l if x['id'] == f.get('id')), None)
         novo = _limpar_fluxo(f, atual)
+        falta = _fluxo_falta(novo) if novo['ativo'] else []
+        if falta:   # incompleto não fica ligado: rodaria sozinho só para dar erro
+            novo['ativo'] = False
         if atual:
             l[l.index(atual)] = novo
         else:
             l.append(novo)
         gravar_json(FLUXOS, l[-100:])
     log(f'fluxo salvo: {novo["id"]} {novo["nome"]}')
-    return {'fluxo': novo}
+    # falta: só quando a pessoa pediu Ligado e o fluxo ficou desligado por estar incompleto (a tela avisa e marca o campo)
+    return {'fluxo': novo, 'falta': falta}
 
 
 def _extra_fluxo_apagar(a, m):
@@ -4034,7 +4079,7 @@ def _aprovacao_fluxo(f, texto, detalhe, ao_criar=None):
 
 def _pagina_texto(url):
     if not re.match(r'https?://[^/\s]+\.[^/\s]+', url or ''):
-        raise RuntimeError('endereço inválido na etapa "Ler página"')
+        raise AvisoGota('O endereço no nó "Ler página" está vazio ou incompleto. Escreva o endereço inteiro, começando com https://.')
     rq = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0 (Gota)', 'Accept-Language': 'pt-BR,pt;q=0.9'})
     with urllib.request.urlopen(rq, timeout=40) as r:
         html = r.read(3_000_000).decode(r.headers.get_content_charset() or 'utf-8', errors='ignore')
@@ -4237,9 +4282,9 @@ def rodar_fluxo(f, motivo='horario'):
     except Exception as exc:
         log(f'fluxo {f["id"]}: {exc}')
         if passo and passo['estado'] in ('rodando', 'esperando'):
-            passo.update(estado='erro', saida=erro_amigavel(str(exc)), fim=time.time())
+            passo.update(estado='erro', saida=erro_amigavel(exc), fim=time.time())
         ex['estado'] = 'erro'
-        publicar_mensagem(gid, f'O fluxo "{f["nome"]}" falhou: {erro_amigavel(str(exc))}', 'Fluxo')
+        publicar_mensagem(gid, f'O fluxo "{f["nome"]}" falhou. {erro_amigavel(exc)}', 'Fluxo')
     finally:
         ex['fim'] = time.time()
         _fluxos_rodando.pop(f['id'], None)
@@ -4251,8 +4296,8 @@ def verificar_fluxos():
     agora = time.time()
     lt = time.localtime(agora)
     for f in _fluxos():
-        if not f.get('ativo') or f['id'] in _fluxos_rodando:
-            continue
+        if not f.get('ativo') or f['id'] in _fluxos_rodando or _campos_faltando(f.get('nos') or f.get('etapas') or []):
+            continue   # incompleto (salvo ligado por uma versão antiga): não roda sozinho só para dar erro
         g = f.get('gatilho') or {}
         ult = float(f.get('ultimo') or 0)
         if g.get('tipo') == 'intervalo':

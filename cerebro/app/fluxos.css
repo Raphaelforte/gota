@@ -279,3 +279,7 @@ details.fx-exec[open] summary::before { transform:rotate(90deg); }
   .fx-pop-ic-bt { height:46px; }
   .fx-pop-cor { width:30px; height:30px; }
 }
+
+/* campo que falta preencher para o fluxo rodar (ex.: endereço da página vazio) */
+#vista-conteudo .fx-editor .fx-no-corpo .fx-falta, #vista-conteudo .fx-editor .fx-no-corpo .fx-falta:focus {
+  border-color:#f87171; box-shadow:0 0 0 2px rgba(248,113,113,.22); }
