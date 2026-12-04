@@ -1409,7 +1409,7 @@ async function abrirEmail(m, r, box) {
 // ---------- CRM ----------
 
 const NOMES_ETAPA = { lead: 'Lead', conversa: 'Em conversa', proposta: 'Proposta', cliente: 'Cliente', perdido: 'Perdido' };
-const NOMES_EST = { pago: 'Pago', atrasado: 'Atrasado', pendente: 'Pendente', cancelado: 'Cancelado' };
+const NOMES_EST = { pago: 'Pago', atrasado: 'Atrasado', pendente: 'Pendente', cancelado: 'Cancelado', reembolsado: 'Reembolsado' };
 const COR_EST = { pago: 'verde', atrasado: 'vermelha', pendente: 'laranja' };
 const dataBr = d => (d || '').split('-').reverse().join('/');
 const dataT = t => t ? new Date(t * 1000).toLocaleDateString('pt-BR') : '';
@@ -1417,9 +1417,10 @@ const numBr = v => Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigit
 
 /** Colunas das tabelas do CRM: k (chave), n (título), v (valor para ordenar/exportar), td (célula), num, oculta (padrão). */
 function colunasCrm(r, aba) {
-  const nomeCli = id => (r.clientes.find(c => c.id === id) || {}).nome || '';
+  const ix = indiceCrm(r);
+  const nomeCli = id => (ix.cli.get(id) || {}).nome || '';
   if (aba === 'clientes') {
-    const pags = id => r.pagamentos.filter(p => p.cliente === id);
+    const pags = id => ix.pags.get(id) || [];
     const soma = (id, f) => pags(id).filter(f).reduce((s, p) => s + +p.valor, 0);
     return [
       { k: 'nome', n: 'Nome', v: c => c.nome || '', td: c => h('b', {}, c.nome || '—') },
@@ -1448,9 +1449,35 @@ function colunasCrm(r, aba) {
   ];
 }
 
+/** Clientes por id e pagamentos por cliente (com milhares de registros, procurar na lista a cada célula travava a tela). */
+function indiceCrm(r) {
+  if (r._ix) return r._ix;
+  const cli = new Map(r.clientes.map(c => [c.id, c])), pags = new Map();
+  for (const p of r.pagamentos) { if (!pags.has(p.cliente)) pags.set(p.cliente, []); pags.get(p.cliente).push(p); }
+  return (r._ix = { cli, pags });
+}
+
+/** Pede o CRM em páginas: com milhares de registros, tudo de uma vez não cabe numa mensagem da rede. */
+async function carregarCrm() {
+  for (let lim = 400; ; lim = Math.floor(lim / 2)) {
+    try {
+      let r = null;
+      for (let pag = 1; ; pag++) {
+        const x = await op('crm', { limite: lim, pagina: pag });
+        if (!r) r = x; else { r.clientes.push(...x.clientes); r.pagamentos.push(...x.pagamentos); }
+        if (x.paginas == null || pag >= x.paginas) return r;   // servidor sem páginas (versão antiga) já manda tudo
+      }
+    } catch (e) {
+      if (/página grande demais/i.test(e.message) && lim > 20) continue;   // registros com notas longas: menos por vez
+      if (/grande demais/i.test(e.message)) throw new Error('O CRM deste servidor está grande demais para abrir daqui. Atualize a Gota nesse servidor e tente de novo.');
+      throw e;
+    }
+  }
+}
+
 async function telaCrm() {
   acoes(seletorServidor(), botao('＋ Cliente', () => editarCliente({})), botao('＋ Pagamento', () => editarPagamento({})), botao('Importar CSV', importarCsv, 'link'));
-  const r = await op('crm');
+  const r = await carregarCrm();
   T.crm = r;
   const s = r.resumo, aba = T.crmAba;
   T.crmFiltro = T.crmFiltro || { clientes: { q: '', est: '' }, pagamentos: { q: '', est: '' } };
@@ -1600,7 +1627,7 @@ function editarPagamento(p) {
   const desc = h('input', { value: p.descricao || '', placeholder: 'Ex.: Mensalidade de dezembro' });
   const valor = h('input', { value: p.valor ? Number(p.valor).toFixed(2).replace('.', ',') : '', placeholder: '0,00', inputmode: 'decimal' });
   const venc = h('input', { type: 'date', value: p.vencimento || new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10) });
-  const estado = h('select', {}, ...[['pendente', 'Pendente'], ['pago', 'Pago'], ['cancelado', 'Cancelado']].map(([k, n]) => h('option', { value: k, selected: (p.estado || 'pendente') === k }, n)));
+  const estado = h('select', {}, ...[['pendente', 'Pendente'], ['pago', 'Pago'], ['cancelado', 'Cancelado'], ['reembolsado', 'Reembolsado']].map(([k, n]) => h('option', { value: k, selected: (p.estado || 'pendente') === k }, n)));
   const link = h('input', { value: p.link || '', placeholder: 'Link de pagamento (Mercado Pago, Hotmart…) opcional' });
   const fechar = dialogo(p.id ? 'Pagamento' : 'Novo pagamento', [campo('Cliente', cli), campo('Descrição', desc), campo('Valor (R$)', valor), campo('Vencimento', venc), campo('Situação', estado), campo('Link', link)], [
     botao('Salvar', async () => {
@@ -1630,15 +1657,27 @@ function partesCsv(texto, max) {
 function importarCsv() {
   const arq = h('input', { type: 'file', accept: '.csv,text/csv' });
   const origem = h('select', {}, ...[['mercadopago', 'Mercado Pago'], ['hotmart', 'Hotmart'], ['csv', 'Planilha (CSV)']].map(([k, n]) => h('option', { value: k }, n)));
+  const prog = h('p', { class: 'pequeno', hidden: true });
   const fechar = dialogo('Importar pagamentos', [h('p', { class: 'fraco pequeno' }, 'Exporte o relatório de vendas/pagamentos em CSV (Mercado Pago › Relatórios, Hotmart › Vendas) e escolha o arquivo. A Gota acha as colunas de nome, valor, data e situação.'),
-    campo('De onde vem', origem), campo('Arquivo CSV', arq)], [
+    campo('De onde vem', origem), campo('Arquivo CSV', arq), prog], [
     botao('Importar', async () => {
       const f = arq.files[0]; if (!f) throw new Error('Escolha o arquivo.');
-      // arquivo grande vai em partes (cada uma com o cabeçalho), para caber no limite de mensagem da rede
-      const partes = partesCsv(await f.text(), 150000);
-      let importados = 0, repetidos = 0;
-      for (const p of partes) { const r = await op('crm_importar', { csv: p, origem: origem.value }); importados += r.importados || 0; repetidos += r.repetidos || 0; }
-      fechar(); C.aviso(`${importados} pagamento(s) importado(s).` + (repetidos ? ` ${repetidos} já estavam no CRM e foram pulados.` : '')); T.crmAba = 'pagamentos'; C.recarregar();
+      // arquivo grande vai em partes pequenas (cada uma com o cabeçalho): cabe na mensagem da rede e dá para mostrar o progresso
+      const texto = await f.text();
+      const partes = partesCsv(texto, 40000);
+      const total = partes.reduce((s, p) => s + Math.max(0, p.split('\n').filter(l => l.trim()).length - 1), 0);
+      let importados = 0, repetidos = 0, feitas = 0;
+      prog.hidden = false;
+      for (const p of partes) {
+        prog.textContent = `Importando… ${feitas.toLocaleString('pt-BR')}/${total.toLocaleString('pt-BR')}`;
+        const r = await op('crm_importar', { csv: p, origem: origem.value });
+        importados += r.importados || 0; repetidos += r.repetidos || 0;
+        feitas += Math.max(0, p.split('\n').filter(l => l.trim()).length - 1);
+      }
+      fechar();
+      C.aviso((importados === 1 ? '1 pagamento importado.' : `${importados.toLocaleString('pt-BR')} pagamentos importados.`) +
+        (repetidos ? (repetidos === 1 ? ' 1 já estava no CRM e foi pulado.' : ` ${repetidos.toLocaleString('pt-BR')} já estavam no CRM e foram pulados.`) : ''));
+      T.crmAba = 'pagamentos'; C.recarregar();
     }, 'principal')]);
 }
 

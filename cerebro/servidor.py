@@ -4249,6 +4249,97 @@ def verificar_fluxos():
 # ----- CRM simples: clientes e pagamentos -----
 
 ETAPAS_CRM = ['lead', 'conversa', 'proposta', 'cliente', 'perdido']
+ESTADOS_CRM = ('pendente', 'pago', 'cancelado', 'reembolsado')   # cancelado e reembolsado ficam fora das cobranças
+CAMPOS_CLIENTE = (('nome', 80), ('email', 120), ('telefone', 40), ('empresa', 80), ('etapa', 20), ('notas', 3000), ('etiquetas', 200))
+CAMPOS_PAGAMENTO = (('cliente', 20), ('descricao', 120), ('valor', 20), ('vencimento', 10), ('estado', 12), ('pago_em', 10),
+                    ('origem', 20), ('link', 500), ('ref', 80))
+
+
+def _num_br(texto):
+    """Número escrito por gente ou por planilha: "1.500" → 1500, "1.500,50" → 1500.5, "1,234.56" → 1234.56, "R$ 2.000" → 2000,
+    "12.5" → 12.5, "-3,00" → -3.0. Com "." e "," juntos, o último é o decimal; "." seguido de exatamente 3 dígitos é milhar.
+    Levanta ValueError quando não dá para ler."""
+    if isinstance(texto, (int, float)) and not isinstance(texto, bool):
+        return float(texto)
+    t = re.sub(r'\s+', '', str(texto or '').replace(' ', ''))
+    neg = False
+    if t.startswith('(') and t.endswith(')'):   # (3,00) = negativo, como nas planilhas de contabilidade
+        neg, t = True, t[1:-1]
+    if t.startswith('-'):
+        neg, t = True, t[1:]
+    sem_moeda = re.sub(r'(?i)^(r\$|us\$|brl|usd|\$)', '', t)
+    if sem_moeda != t and sem_moeda.startswith('-') and not neg:   # R$ -3,00
+        sem_moeda, neg = sem_moeda[1:], True
+    t = sem_moeda
+    t = re.sub(r'(?i)(r\$|brl)$', '', t)
+    if not re.fullmatch(r'\d[\d.,]*', t) or t[-1] in '.,':
+        raise ValueError(f'número inválido: {texto!r}')
+    if '.' in t and ',' in t:
+        dec = '.' if t.rfind('.') > t.rfind(',') else ','
+        mil = ',' if dec == '.' else '.'
+        inteiro, _, frac = t.rpartition(dec)
+        if dec in inteiro or not re.fullmatch(r'\d{1,3}(\%s\d{3})*' % mil, inteiro):
+            raise ValueError(f'número inválido: {texto!r}')
+        t = inteiro.replace(mil, '') + '.' + frac
+    elif ',' in t:
+        partes = t.split(',')
+        if len(partes) > 2:   # 1,234,567 → milhar
+            if not all(len(p) == 3 for p in partes[1:]):
+                raise ValueError(f'número inválido: {texto!r}')
+            t = ''.join(partes)
+        else:
+            t = t.replace(',', '.')   # vírgula sozinha é o decimal (jeito brasileiro): 1,5 · 1,234
+    elif '.' in t:
+        partes = t.split('.')
+        if len(partes) > 2:   # 1.234.567 → milhar
+            if not all(len(p) == 3 for p in partes[1:]):
+                raise ValueError(f'número inválido: {texto!r}')
+            t = ''.join(partes)
+        elif len(partes[1]) == 3 and partes[0].lstrip('0'):   # 1.500 → milhar; 0.500 continua decimal
+            t = ''.join(partes)
+    v = float(t)
+    return -v if neg else v
+
+
+def _estado_crm(texto):
+    """Situação de um pagamento vinda de planilha (pt/en) → pendente, pago, cancelado ou reembolsado.
+    As palavras negativas vêm primeiro: "Não pago" e "unpaid" não podem virar Pago só porque contêm "pago"/"paid"."""
+    t = unicodedata.normalize('NFKD', str(texto or '').lower()).encode('ascii', 'ignore').decode()
+    t = re.sub(r'[^a-z]+', ' ', t).strip()
+    if not t:
+        return 'pendente'
+    if re.search(r'reembols|estorn|chargeback|charged back|refund|devolvid|contestad|disput', t):
+        return 'reembolsado'
+    if re.search(r'cancel|reprov|recus|rejeit|reject|declin|negad|denied|falh|fail|expirad|expired', t):
+        return 'cancelado'
+    if re.search(r'\b(nao|not|sem|no)\b|\bun[a-z]|\bin(complet|adimpl)|pend|aguard|aberto|open|wait|process|analis|review|atras|overdue|\bdue\b', t):
+        return 'pendente'
+    if re.search(r'\b(pag[oa]s?|paid|aprovad[oa]s?|approved|aprovacao|complet[oa]|complete|completed|conclu[a-z]*|'
+                 r'liquidad[oa]|recebid[oa]|settled|succeeded|success|sucesso|confirmad[oa]|accredited|creditad[oa]|quitad[oa])\b', t):
+        return 'pago'
+    return 'pendente'
+
+
+def _data_crm(texto):
+    """Data de planilha → AAAA-MM-DD ("7/11/2026", "07/11/2026 14:33", "2026-11-07T10:00", "07-11-26"). '' se vazia; None se não der."""
+    import datetime
+    t = str(texto or '').strip()
+    if not t:
+        return ''
+    m_ = re.match(r'(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)', t)
+    if m_:
+        a_, mes, d = (int(x) for x in m_.groups())
+    else:
+        m_ = re.match(r'(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})(?!\d)', t)
+        if not m_:
+            return None
+        d, mes, a_ = (int(x) for x in m_.groups())
+        if a_ < 100:
+            a_ += 2000
+    try:
+        return datetime.date(a_, mes, d).isoformat()
+    except ValueError:
+        return None
 
 
 def _crm():
@@ -4257,6 +4348,8 @@ def _crm():
 
 
 def _extra_crm(a, m):
+    """Clientes e pagamentos com o resumo. Com "limite" (e "pagina", 1 = a primeira) vem por partes, para caber numa mensagem
+    da rede; "q" filtra pelo texto. O resumo vale para o CRM inteiro; total_* conta o que passou no filtro."""
     c = _crm()
     hoje = time.strftime('%Y-%m-%d')
     for p in c['pagamentos']:
@@ -4265,13 +4358,31 @@ def _extra_crm(a, m):
         else:
             p['estado_visto'] = p.get('estado', 'pendente')
     mes = time.strftime('%Y-%m')
-    soma = lambda f: round(sum(float(p.get('valor') or 0) for p in c['pagamentos'] if f(p)), 2)
+    soma = lambda f: round(sum(_num(p.get('valor')) for p in c['pagamentos'] if f(p)), 2)
     c['resumo'] = {'recebido_mes': soma(lambda p: p.get('estado') == 'pago' and str(p.get('pago_em') or p.get('vencimento') or '').startswith(mes)),
                    'a_receber': soma(lambda p: p.get('estado') == 'pendente'),
                    'atrasado': soma(lambda p: p['estado_visto'] == 'atrasado'),
                    'clientes': sum(1 for x in c['clientes'] if x.get('etapa') == 'cliente'),
                    'leads': sum(1 for x in c['clientes'] if x.get('etapa') in ('lead', 'conversa', 'proposta'))}
     c['etapas'] = ETAPAS_CRM
+    q = str(a.get('q') or '').strip().lower()
+    if q:
+        nomes = {x.get('id'): str(x.get('nome') or '').lower() for x in c['clientes']}
+        c['clientes'] = [x for x in c['clientes'] if any(q in str(x.get(k) or '').lower() for k in ('nome', 'email', 'telefone', 'empresa', 'notas', 'etiquetas'))]
+        c['pagamentos'] = [x for x in c['pagamentos'] if q in nomes.get(x.get('cliente'), '') or
+                           any(q in str(x.get(k) or '').lower() for k in ('descricao', 'valor', 'origem', 'vencimento'))]
+    try:
+        lim = max(0, int(a.get('limite') or 0))
+        pag = max(1, int(a.get('pagina') or 1))
+    except (TypeError, ValueError):
+        raise RuntimeError('Página inválida.')
+    if lim:
+        tc, tp = len(c['clientes']), len(c['pagamentos'])
+        ini = (pag - 1) * lim
+        c['clientes'], c['pagamentos'] = c['clientes'][ini:ini + lim], c['pagamentos'][ini:ini + lim]
+        c.update(total_clientes=tc, total_pagamentos=tp, pagina=pag, paginas=max(1, -(-max(tc, tp) // lim)))
+        if len(json.dumps(c, ensure_ascii=False)) > 170000:   # não cabe numa mensagem da rede: a tela pede menos por vez
+            raise RuntimeError('Página grande demais. Peça menos itens por vez.')
     return c
 
 
@@ -4307,15 +4418,22 @@ def _extra_crm_exportar(a, m):
     return {'caminho': cam}
 
 
+def _crm_novo_item(atual, item, campos):
+    novo = dict(atual or {'id': _id_curto(), 'criado': time.time()})
+    for k, lim in campos:
+        if k in item:
+            novo[k] = str(item[k] if item[k] is not None else '').strip()[:lim]
+    return novo
+
+
 def _crm_salvar_item(lista, item, campos):
     with _trava_telas:
         c = _crm()
         l = c[lista]
-        atual = next((x for x in l if x.get('id') == item.get('id')), None)
-        novo = dict(atual or {'id': _id_curto(), 'criado': time.time()})
-        for k, lim in campos:
-            if k in item:
-                novo[k] = str(item[k] if item[k] is not None else '').strip()[:lim]
+        atual = next((x for x in l if x.get('id') == item.get('id')), None) if item.get('id') else None
+        if item.get('id') and not atual:   # apagado em outro aparelho: não recria pela metade (ex.: só com a etapa)
+            raise RuntimeError('Este item não existe mais. Abra o CRM de novo.')
+        novo = _crm_novo_item(atual, item, campos)
         if atual:
             l[l.index(atual)] = novo
         else:
@@ -4324,32 +4442,40 @@ def _crm_salvar_item(lista, item, campos):
     return novo
 
 
+def _crm_conferir_contato(x):
+    """E-mail e telefone digitados no formulário: avisa quando claramente não são (ex.: "jose@" ou "abc")."""
+    email = str(x.get('email') or '').strip()
+    if email and not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s.]{2,}', email):
+        raise RuntimeError(f'O e-mail "{email[:60]}" parece incompleto. Confira (ex.: nome@empresa.com.br).')
+    tel = str(x.get('telefone') or '').strip()
+    if tel and (not re.fullmatch(r'[\d\s()+.\-]+', tel) or len(re.sub(r'\D', '', tel)) < 8):
+        raise RuntimeError(f'O telefone "{tel[:40]}" não parece um número. Use só números, com DDD (ex.: 11 98765-4321).')
+
+
 def _extra_crm_cliente(a, m):
     x = a.get('cliente') if isinstance(a.get('cliente'), dict) else {}
-    if not str(x.get('nome') or '').strip() and not x.get('id'):
-        raise RuntimeError('dê um nome para o cliente')
+    if ('nome' in x or not x.get('id')) and not str(x.get('nome') or '').strip():
+        raise RuntimeError('Dê um nome para o cliente.')
     if x.get('etapa') and x['etapa'] not in ETAPAS_CRM:
         x['etapa'] = 'lead'
-    return {'cliente': _crm_salvar_item('clientes', x, (('nome', 80), ('email', 120), ('telefone', 40), ('empresa', 80),
-                                                         ('etapa', 20), ('notas', 3000), ('etiquetas', 200)))}
+    _crm_conferir_contato(x)
+    return {'cliente': _crm_salvar_item('clientes', x, CAMPOS_CLIENTE)}
 
 
 def _extra_crm_pagamento(a, m):
     x = a.get('pagamento') if isinstance(a.get('pagamento'), dict) else {}
     if 'valor' in x:
         try:
-            v = re.sub(r'[^\d,.-]', '', str(x['valor']))
-            x['valor'] = '%.2f' % float(v.replace('.', '').replace(',', '.') if ',' in v else v)
+            x['valor'] = '%.2f' % _num_br(x['valor'])
         except ValueError:
-            raise RuntimeError('valor inválido')
+            raise RuntimeError('Valor inválido. Use só números, como 1.500,00.')
     if not x.get('id') and not x.get('estado'):
+        x['estado'] = 'pendente'
+    if x.get('estado') not in (None, *ESTADOS_CRM):
         x['estado'] = 'pendente'
     if x.get('estado') == 'pago' and not x.get('pago_em'):
         x['pago_em'] = time.strftime('%Y-%m-%d')
-    if x.get('estado') not in (None, 'pendente', 'pago', 'cancelado'):
-        x['estado'] = 'pendente'
-    return {'pagamento': _crm_salvar_item('pagamentos', x, (('cliente', 20), ('descricao', 120), ('valor', 20), ('vencimento', 10),
-                                                             ('estado', 12), ('pago_em', 10), ('origem', 20), ('link', 500)))}
+    return {'pagamento': _crm_salvar_item('pagamentos', x, tuple(c for c in CAMPOS_PAGAMENTO if c[0] != 'ref'))}
 
 
 def _extra_crm_apagar(a, m):
@@ -4362,17 +4488,21 @@ def _extra_crm_apagar(a, m):
 
 
 def _extra_crm_importar(a, m):
-    """Importa pagamentos de um CSV exportado (Mercado Pago, Hotmart ou planilha): procura colunas de nome, valor, data e status."""
+    """Importa um CSV (Mercado Pago, Hotmart ou planilha). Com coluna de valor: pagamentos (procura nome, valor, data e
+    situação). Sem coluna de valor (ou origem "clientes"): só a lista de clientes. Lê tudo, confere e grava uma vez só."""
     import csv, io
-    texto = str(a.get('csv') or '')[:2_000_000]
+    texto = str(a.get('csv') or '').lstrip('﻿')
     if not texto.strip():
-        raise RuntimeError('cole ou escolha o arquivo CSV')
-    amostra = texto[:4000]
-    sep = ';' if amostra.count(';') > amostra.count(',') else ','
-    linhas = list(csv.DictReader(io.StringIO(texto), delimiter=sep))
+        raise RuntimeError('Cole ou escolha o arquivo CSV.')
+    if len(texto) > 2_000_000:
+        raise RuntimeError('Este pedaço do CSV é grande demais. Atualize a Gota e tente de novo.')
+    cab = texto.split('\n', 1)[0]
+    sep = max((';', ',', '\t'), key=cab.count)
+    leitor = csv.DictReader(io.StringIO(texto), delimiter=sep)
+    linhas = list(leitor)
     if not linhas:
-        raise RuntimeError('não achei linhas no CSV')
-    cols = {k.lower().strip(): k for k in linhas[0].keys() if k}
+        raise RuntimeError('Não achei linhas no CSV.')
+    cols = {k.lower().strip(): k for k in (leitor.fieldnames or []) if k}
 
     def achar(*ns):
         # vale a ordem dos nomes (o primeiro é o preferido); nome exato antes de "contém"
@@ -4383,67 +4513,96 @@ def _extra_crm_importar(a, m):
     c_nome, c_valor = achar('comprador', 'cliente', 'nome', 'pagador', 'buyer', 'name'), achar('valor', 'amount', 'preço', 'preco', 'price', 'total')
     c_data, c_estado = achar('data', 'date', 'criado', 'aprovação', 'aprovacao'), achar('status', 'estado', 'situação', 'situacao')
     c_desc, c_email = achar('produto', 'descrição', 'descricao', 'item', 'product', 'title'), achar('email', 'e-mail')
+    c_tel, c_emp = achar('telefone', 'celular', 'whatsapp', 'phone', 'fone'), achar('empresa', 'company', 'organização', 'organizacao')
+    c_notas, c_etapa = achar('notas', 'observações', 'observacoes', 'obs', 'notes'), achar('etapa', 'stage', 'funil')
     # coluna com o código único da venda (só nomes bem específicos: "Código do produto" ou "Data da transação" não servem)
     c_ref = next((cols[n] for n in ('transação', 'transacao', 'transaction', 'id', 'código', 'codigo', 'referência', 'referencia',
                                     'reference', 'operation_id', 'payment_id', 'order_id') if n in cols), None) or \
         next((cols[c] for n in ('id da transa', 'código da transa', 'codigo da transa', 'id da opera', 'número da opera',
                                 'numero da opera', 'código da opera', 'codigo da opera', 'transaction id', 'operation id',
                                 'payment id', 'order id', 'id do pagamento', 'id do pedido') for c in cols if n in c), None)
-    if not c_valor:
-        raise RuntimeError('não achei a coluna de valor no CSV')
     origem = str(a.get('origem') or 'csv')[:20]
-    n = repetidos = 0
-    atual = _crm()
-    clientes = {x.get('nome', '').lower(): x for x in atual['clientes']}
-    por_email = {x.get('email', '').lower(): x for x in atual['clientes'] if x.get('email')}
-    # sem duplicar ao importar o mesmo arquivo de novo: pela coluna de transação/código, senão por cliente+valor+data+descrição
-    refs = {x['ref'] for x in atual['pagamentos'] if x.get('ref')}
-    marca = lambda cid, valor, data, desc: '|'.join((cid, '%.2f' % float(valor or 0), data, desc.strip().lower()))
-    vistos = set()
-    for x in atual['pagamentos']:
-        try:
-            vistos.add(marca(x.get('cliente', ''), x.get('valor') or 0, x.get('vencimento', ''), x.get('descricao', '')))
-        except ValueError:
-            pass
-    for ln in linhas[:2000]:
-        bruto = str(ln.get(c_valor) or '').replace('R$', '').strip()
-        try:
-            valor = float(bruto.replace('.', '').replace(',', '.')) if ',' in bruto else float(bruto or 0)
-        except ValueError:
-            continue
-        nome = str(ln.get(c_nome) or '').strip()[:80] if c_nome else ''
-        email = str(ln.get(c_email) or '').strip()[:120] if c_email else ''
-        ref = str(ln.get(c_ref) or '').strip()[:60] if c_ref else ''
-        ref = f'{origem}:{ref}' if ref else ''
-        if ref and ref in refs:
-            repetidos += 1
-            continue
-        st = str(ln.get(c_estado) or '').lower() if c_estado else ''
-        pago = any(x in st for x in ('aprov', 'approved', 'pago', 'paid', 'complete', 'conclu'))
-        data = str(ln.get(c_data) or '').strip()[:10] if c_data else ''
-        if re.fullmatch(r'\d{2}/\d{2}/\d{4}', data):
-            data = f'{data[6:]}-{data[3:5]}-{data[:2]}'
-        desc = str(ln.get(c_desc) or origem)[:120] if c_desc else origem
-        cl = (clientes.get(nome.lower()) if nome else None) or (por_email.get(email.lower()) if email else None)
-        if not ref and marca(cl['id'] if cl else '', valor, data, desc) in vistos:
-            repetidos += 1
-            continue
-        if not cl and (nome or email):
-            cl = _crm_salvar_item('clientes', {'nome': nome or email, 'email': email, 'etapa': 'cliente'},
-                                  (('nome', 80), ('email', 120), ('etapa', 20)))
+    so_clientes = origem == 'clientes' or not c_valor
+    if so_clientes and not (c_nome or c_email):
+        raise RuntimeError('Não achei a coluna de valor nem a de nome no CSV. A primeira linha precisa ter os títulos (ex.: Nome; Valor; Data).')
+    if origem == 'clientes':
+        origem = 'csv'
+    hoje = time.strftime('%Y-%m-%d')
+    cel = lambda ln, c_, lim: str(ln.get(c_) or '').strip()[:lim] if c_ else ''
+    etapas_txt = {'lead': 'lead', 'em conversa': 'conversa', 'conversa': 'conversa', 'proposta': 'proposta', 'cliente': 'cliente', 'perdido': 'perdido'}
+    r = {'ok': True, 'importados': 0, 'clientes_novos': 0, 'repetidos': 0, 'invalidas': 0, 'datas_hoje': 0}
+    with _trava_telas:   # lê, confere e grava uma vez só (antes regravava o arquivo inteiro a cada linha)
+        atual = _crm()
+        clientes = {x.get('nome', '').lower(): x for x in atual['clientes'] if x.get('nome')}
+        por_email = {x.get('email', '').lower(): x for x in atual['clientes'] if x.get('email')}
+
+        def cliente_de(nome, email, extra=None):
+            cl = (por_email.get(email.lower()) if email else None) or (clientes.get(nome.lower()) if nome else None)
+            if cl or not (nome or email):
+                return cl, False
+            cl = _crm_novo_item(None, dict({'nome': nome or email, 'email': email, 'etapa': 'cliente'}, **(extra or {})), CAMPOS_CLIENTE)
+            atual['clientes'].append(cl)
             clientes[(nome or email).lower()] = cl
             if email:
                 por_email[email.lower()] = cl
-        cid = cl['id'] if cl else ''
-        _crm_salvar_item('pagamentos', {'cliente': cid, 'descricao': desc,
-                                        'valor': '%.2f' % valor, 'vencimento': data, 'estado': 'pago' if pago else 'pendente',
-                                        'pago_em': data if pago else '', 'origem': origem, 'ref': ref},
-                         (('cliente', 20), ('descricao', 120), ('valor', 20), ('vencimento', 10), ('estado', 12), ('pago_em', 10),
-                          ('origem', 20), ('ref', 80)))
-        if ref:
-            refs.add(ref)
-        n += 1
-    return {'ok': True, 'importados': n, 'repetidos': repetidos}
+            r['clientes_novos'] += 1
+            return cl, True
+
+        # sem duplicar ao importar o mesmo arquivo de novo: pela coluna de transação/código, senão por cliente+valor+data+descrição
+        refs = {x['ref'] for x in atual['pagamentos'] if x.get('ref')}
+        marca = lambda cid, valor, data, desc: '|'.join((cid, '%.2f' % valor, data, desc.strip().lower()))
+        vistos = {marca(x.get('cliente', ''), _num(x.get('valor')), x.get('vencimento', ''), x.get('descricao', '')) for x in atual['pagamentos']}
+        desc_padrao = {'mercadopago': 'Venda do Mercado Pago', 'hotmart': 'Venda da Hotmart'}.get(origem, 'Importado da planilha')
+        for ln in linhas:
+            # uma aspa sem fechar engole as linhas seguintes numa célula só: não dá para confiar nessa linha
+            colada = [v for v in ln.values() if isinstance(v, str) and '\n' in v and sep in v]
+            if colada or None in ln:
+                r['invalidas'] += 1 + sum(v.count('\n') for v in colada)
+                continue
+            nome, email = cel(ln, c_nome, 80), cel(ln, c_email, 120)
+            if so_clientes:
+                if not (nome or email):
+                    r['invalidas'] += 1
+                    continue
+                et = etapas_txt.get(cel(ln, c_etapa, 20).lower(), 'lead')
+                _, novo = cliente_de(nome, email, {'telefone': cel(ln, c_tel, 40), 'empresa': cel(ln, c_emp, 80),
+                                                   'notas': cel(ln, c_notas, 3000), 'etapa': et})
+                r['repetidos'] += 0 if novo else 1
+                continue
+            try:
+                valor = _num_br(ln.get(c_valor))
+            except ValueError:
+                r['invalidas'] += 1
+                continue
+            ref = cel(ln, c_ref, 60)
+            ref = f'{origem}:{ref}' if ref else ''
+            if ref and ref in refs:
+                r['repetidos'] += 1
+                continue
+            estado = _estado_crm(cel(ln, c_estado, 60)) if c_estado else 'pendente'
+            data = _data_crm(cel(ln, c_data, 40)) if c_data else ''
+            if not data:
+                data = hoje
+                r['datas_hoje'] += 1
+            desc = cel(ln, c_desc, 120) or desc_padrao
+            cl = (por_email.get(email.lower()) if email else None) or (clientes.get(nome.lower()) if nome else None)
+            cid = cl['id'] if cl else ''
+            if not ref and (marca(cid, valor, data, desc) in vistos or (not c_desc and marca(cid, valor, data, origem) in vistos)):
+                r['repetidos'] += 1   # (o segundo teste pega o que foi importado antes com a descrição antiga, igual à origem)
+                continue
+            cl, _ = cliente_de(nome, email)
+            p = _crm_novo_item(None, {'cliente': cl['id'] if cl else '', 'descricao': desc, 'valor': '%.2f' % valor, 'vencimento': data,
+                                      'estado': estado, 'pago_em': data if estado == 'pago' else '', 'origem': origem, 'ref': ref},
+                               CAMPOS_PAGAMENTO)
+            atual['pagamentos'].append(p)
+            vistos.add(marca(p['cliente'], valor, data, desc))
+            if ref:
+                refs.add(ref)
+            r['importados'] += 1
+        if r['importados'] or r['clientes_novos']:
+            gravar_json(CRM, atual, privado=True)
+    r['modo'] = 'clientes' if so_clientes else 'pagamentos'
+    return r
 
 
 # ----- e-mail completo: pastas, etiquetas e responder com IA (contas por senha de app; leitura e rascunho) -----
