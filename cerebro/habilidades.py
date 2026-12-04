@@ -215,6 +215,14 @@ def extrair_zip(dados, destino):
             os.chmod(alvo, 0o700)
 
 
+def normalizar_link(url):
+    """"github.com/dono/repo" (sem https://, como a própria tela sugere) vira "https://github.com/dono/repo"."""
+    url = str(url or '').strip().strip('<>').strip()
+    if url and '://' not in url and not url.startswith(('git@', '/', '~', '.')) and re.match(r'(www\.)?[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+(/|$)', url):
+        url = 'https://' + url
+    return url
+
+
 def baixar(url, limite=FONTE_MAX, timeout=60):
     u = urllib.parse.urlsplit(url)
     if u.scheme not in ('https', 'http') or not u.hostname:
@@ -484,7 +492,7 @@ class Habilidades:
                 shutil.copy2(p, alvo)
             return {'tipo': 'pasta', 'valor': src}
         if tipo in ('url', 'git'):
-            url = str(valor or '').strip()
+            url = normalizar_link(valor)
             sub = str(fonte.get('caminho') or '').strip('/')
             repo = _repo_do_link(url) if tipo == 'url' else None
             if tipo == 'git' or repo:
@@ -874,6 +882,21 @@ def _teste():
         assert _repo_do_link('https://github.com/d/r/tree/main/skills/pdf') == ('https://github.com/d/r.git', 'main', 'skills/pdf')
         assert _repo_do_link('https://github.com/d/r/blob/main/x/SKILL.md') == ('https://github.com/d/r.git', 'main', 'x')
         assert _repo_do_link('https://exemplo.com/d/r') is None and _repo_do_link('http://github.com/d/r') is None
+        # link sem https:// (é o exemplo da própria tela)
+        assert normalizar_link('github.com/anthropics/skills') == 'https://github.com/anthropics/skills'
+        assert normalizar_link('  www.github.com/d/r/tree/main/x ') == 'https://www.github.com/d/r/tree/main/x'
+        assert normalizar_link('https://github.com/d/r') == 'https://github.com/d/r' and normalizar_link('http://x.com/a.zip') == 'http://x.com/a.zip'
+        assert normalizar_link('/home/x/skill') == '/home/x/skill' and normalizar_link('git@github.com:d/r.git') == 'git@github.com:d/r.git'
+        assert _repo_do_link(normalizar_link('github.com/anthropics/skills')) == ('https://github.com/anthropics/skills.git', '', '')
+        vistos = []
+        clonar_orig = globals()['clonar']
+        globals()['clonar'] = lambda u, ref, dest: (vistos.append(u), os.makedirs(dest), open(os.path.join(dest, 'SKILL.md'), 'w').write(
+            '---\nname: gh\ndescription: d\n---\nx'), 'abc')[-1]
+        try:
+            p = H.previa({'tipo': 'url', 'valor': 'github.com/anthropics/skills'})
+            assert vistos == ['https://github.com/anthropics/skills.git'] and p['info']['id'] == 'gh', (vistos, p)
+        finally:
+            globals()['clonar'] = clonar_orig
         try:
             clonar('ext::sh -c touch% /tmp/pwned', '', os.path.join(tmp, 'x'))
             raise AssertionError('ext')

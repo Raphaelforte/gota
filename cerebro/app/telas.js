@@ -1907,12 +1907,15 @@ function avisosHab(p) {
     h('details', {}, h('summary', { class: 'pequeno' }, `${p.arquivos.length} arquivo(s)` + (p.scripts.length ? `, ${p.scripts.length} script(s)` : '')), h('pre', { class: 'pequeno hab-arqs' }, p.arquivos.join('\n')))];
 }
 
+/** "github.com/dono/repo" (sem https://, como a dica da tela) vira "https://github.com/dono/repo". */
+const linkComEsquema = v => { v = String(v || '').trim(); return v && !/^[a-z][a-z0-9+.-]*:\/\//i.test(v) && /^(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)+(\/|$)/i.test(v) ? 'https://' + v : v; };
+
 const lerB64 = f => new Promise((ok, erro) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1] || ''); fr.onerror = () => erro(new Error('não consegui ler o arquivo')); fr.readAsDataURL(f); });
 
 function instalarHab(gotas) {
   let aba = 'link';
   const corpo = h('div', { class: 'hab-inst' });
-  const link = h('input', { type: 'url', placeholder: 'https://github.com/dono/repositorio  ou link de um .zip / SKILL.md' });
+  const link = h('input', { type: 'text', inputmode: 'url', autocapitalize: 'off', spellcheck: 'false', placeholder: 'https://github.com/dono/repositorio  ou link de um .zip / SKILL.md' });
   const arq = h('input', { type: 'file', accept: '.zip,.md,application/zip,text/markdown' });
   const texto = h('textarea', { class: 'hab-texto', placeholder: '---\nname: minha-habilidade\ndescription: O que faz e quando usar\n---\n\nInstruções…' });
   const pasta = h('input', { type: 'text', placeholder: '/home/voce/minhas-habilidades/relatorio' });
@@ -1926,7 +1929,7 @@ function instalarHab(gotas) {
   const fechar = dialogo('Instalar habilidade', [abas, corpo, h('p', { class: 'fraco pequeno' }, 'Primeiro você vê o que tem dentro; nada é instalado antes de confirmar.')], [
     botao('Ver o que tem dentro', async () => {
       let fonte;
-      if (aba === 'link') { if (!link.value.trim()) throw new Error('Cole o link.'); fonte = { tipo: 'url', valor: link.value.trim() }; }
+      if (aba === 'link') { if (!link.value.trim()) throw new Error('Cole o link.'); link.value = linkComEsquema(link.value); fonte = { tipo: 'url', valor: link.value }; }
       else if (aba === 'arquivo') {
         const f = arq.files[0]; if (!f) throw new Error('Escolha o arquivo.');
         if (/\.md$/i.test(f.name)) fonte = { tipo: 'texto', valor: await f.text() };
