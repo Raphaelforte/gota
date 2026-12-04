@@ -441,7 +441,7 @@ public class PainelIntegracoes {
         LinearLayout info = new LinearLayout(act);
         info.setGravity(Gravity.CENTER_VERTICAL);
         if (!o.optString("origem").equals("custom")) info.addView(selo(o.optString("verificado")));
-        String linha = (origem.isEmpty() ? "" : origem + " · ") + o.optInt("ferramentas") + " ferramentas";
+        String linha = (origem.isEmpty() ? "" : origem + " · ") + Ui.qtd(o.optInt("ferramentas"), "ferramenta", "ferramentas");
         TextView tl = texto((o.optString("origem").equals("custom") ? "" : "  ") + linha, 12, false, TEXTO_2);
         info.addView(tl);
         k.addView(info);
@@ -765,7 +765,7 @@ public class PainelIntegracoes {
                 String e = r.optString("estado");
                 if (e.equals("conectada")) {
                     esperandoLogin = null;
-                    mostrarAviso("✓ Conectado! " + r.optInt("ferramentas") + " ferramentas disponíveis.", false);
+                    mostrarAviso("✓ Conectado! " + (r.optInt("ferramentas") == 1 ? "1 ferramenta disponível." : r.optInt("ferramentas") + " ferramentas disponíveis."), false);
                     act.runOnUiThread(this::carregar);
                     return;
                 }

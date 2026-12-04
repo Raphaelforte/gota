@@ -458,7 +458,7 @@ public class HabilidadesActivity extends Activity {
         f.addView(m);
         JSONArray av = p.optJSONArray("avisos");
         for (int i = 0; av != null && i < av.length(); i++) {
-            TextView t = Ui.texto(this, "⚠ " + av.optString(i), 13, false, Ui.LARANJA);
+            TextView t = Ui.texto(this, av.optString(i), 13, false, Ui.LARANJA);
             t.setPadding(0, dp(4), 0, 0);
             f.addView(t);
         }

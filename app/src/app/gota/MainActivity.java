@@ -1104,7 +1104,7 @@ public class MainActivity extends Activity {
         boolean aviso = c.optBoolean("aviso");
         if (ok && !val.isEmpty()) {
             int dias = c.optInt("dias", 999);
-            String falta = !aviso ? "" : dias < 0 ? " · vencido" : dias == 0 ? " · vence hoje" : " · faltam " + dias + " dia(s)";
+            String falta = !aviso ? "" : dias < 0 ? " · vencido" : dias == 0 ? " · vence hoje" : " · faltam " + Ui.qtd(dias, "dia", "dias");
             t.addView(texto(val + falta, 12, aviso, aviso ? 0xFFFCD34D : TEXTO_2));
         }
         boolean renovar = ok && precisaRenovar(c);
@@ -1773,7 +1773,7 @@ public class MainActivity extends Activity {
             try { atual = Cerebro.chamar(this, "/config", new JSONObject(), 15000, null).optString("estilo"); } catch (Exception ignored) {}
             final String a = atual;
             runOnUiThread(() -> {
-                EditText e = campo("Ex.: escrevo curto, sem ponto final, uso \"kkk\" e 😅, chamo amigos de \"mano\"", a, true);
+                EditText e = campo("Ex.: escrevo curto, sem ponto final, uso \"kkk\" e emojis, chamo amigos de \"mano\"", a, true);
                 LinearLayout f = new LinearLayout(this);
                 f.setPadding(dp(20), dp(8), dp(20), 0);
                 f.addView(e, new LinearLayout.LayoutParams(-1, -2));

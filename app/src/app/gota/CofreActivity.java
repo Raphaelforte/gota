@@ -882,7 +882,7 @@ public class CofreActivity extends Activity {
             else if (o.startsWith("Onde fica")) ondeFicaCofre();
             else if (o.startsWith("Compartilhar todos")) dialogo().setTitle("Compartilhar todos?")
                     .setMessage("Todos os itens passam a ficar em todos os seus aparelhos (cada um guarda a cópia trancada). Depois dá para mudar item por item.")
-                    .setPositiveButton("Compartilhar", (x, y) -> fazer(a("acao", "compartilhar_todos"), 90_000, r -> { mostrar(r.optInt("mudados") + " item(ns) compartilhado(s).", false); carregar(); }))
+                    .setPositiveButton("Compartilhar", (x, y) -> fazer(a("acao", "compartilhar_todos"), 90_000, r -> { mostrar(qtd(r.optInt("mudados"), "item compartilhado.", "itens compartilhados."), false); carregar(); }))
                     .setNegativeButton("Cancelar", null).show();
             else if (o.startsWith("Atualizar")) sincronizar();
         }).show();
@@ -1061,7 +1061,7 @@ public class CofreActivity extends Activity {
                 while ((n = in.read(b)) > 0) { o.write(b, 0, n); if (o.size() > 4_000_000) throw new Exception("Arquivo grande demais (máximo 4 MB)."); }
                 String txt = o.toString("UTF-8");
                 JSONObject r = op(a("acao", "importar", "csv", txt), 120_000);
-                mostrar(r.optString("formato") + ": " + r.optInt("importados") + " importado(s)" + (r.optInt("pulados") > 0 ? ", " + r.optInt("pulados") + " já estavam" : "")
+                mostrar(r.optString("formato") + ": " + qtd(r.optInt("importados"), "importado", "importados") + (r.optInt("pulados") > 0 ? ", " + (r.optInt("pulados") == 1 ? "1 já estava" : r.optInt("pulados") + " já estavam") : "")
                         + ". Apague o arquivo CSV: ele tem as senhas em texto puro.", false);
                 runOnUiThread(this::carregar);
             } catch (Exception e) {

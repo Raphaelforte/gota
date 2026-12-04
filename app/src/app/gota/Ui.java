@@ -39,6 +39,9 @@ final class Ui {
 
     static AlertDialog.Builder dialogo(Context c) { return new AlertDialog.Builder(c, DIALOGO); }
 
+    /** Plural de verdade (sem "(s)"): qtd(1, "dia", "dias") = "1 dia"; qtd(3, ...) = "3 dias". */
+    static String qtd(int n, String um, String varios) { return n == 1 ? "1 " + um : n + " " + varios; }
+
     static TextView texto(Context c, String s, float tam, boolean medio, int cor) {
         TextView t = new TextView(c);
         t.setText(s);

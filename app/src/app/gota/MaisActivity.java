@@ -690,7 +690,7 @@ public class MaisActivity extends Activity {
     }
 
     private static String gatilho(JSONObject g) {
-        if (g == null) return "▶ quando você mandar";
+        if (g == null) return "quando você mandar";
         switch (g.optString("tipo")) {
             case "horario": {
                 JSONArray d = g.optJSONArray("dias");
@@ -710,7 +710,7 @@ public class MaisActivity extends Activity {
                 int m = g.optInt("minutos", 60);
                 return "a cada " + (m % 60 == 0 ? (m / 60) + " h" : m + " min");
             }
-            default: return "▶ quando você mandar";
+            default: return "quando você mandar";
         }
     }
 
@@ -760,7 +760,7 @@ public class MaisActivity extends Activity {
             if (roda) k.addView(texto("rodando agora", 12, false, AZUL));
             else if (!ult.isEmpty()) k.addView(texto("Última vez: " + ult, 12, false, TEXTO_2));
             k.addView(linhaAcoes(
-                    roda ? null : acao("▶ Rodar", VERDE, () -> fazer("Rodando…", "✓ O fluxo começou. Acompanhe em Últimas execuções.", () ->
+                    roda ? null : acao("Rodar", VERDE, () -> fazer("Rodando…", "✓ O fluxo começou. Acompanhe em Últimas execuções.", () ->
                             op("fluxo_rodar", new JSONObject().put("id", id), 75_000), null)),
                     acao(ativo ? "Desligar" : "Ligar", ativo ? AMARELO : VERDE, () -> {
                         try {
@@ -1003,7 +1003,7 @@ public class MaisActivity extends Activity {
             blocoDias.addView(t);
             for (int i = 0; i < Math.min(gs.length(), 12); i++) {
                 JSONObject g = gs.optJSONObject(i);
-                Ui.por(t, linhaTabela(g.optString("nome"), Ui.TEXTO, g.optInt("msgs") + " msgs"));
+                Ui.por(t, linhaTabela(g.optString("nome"), Ui.TEXTO, Ui.qtd(g.optInt("msgs"), "mensagem", "mensagens")));
             }
         }
         if (msgs == 0) blocoDias.addView(texto("Ainda sem uso registrado nesse servidor (a contagem começou nesta versão).", 13, false, TEXTO_2));
@@ -1185,7 +1185,7 @@ public class MaisActivity extends Activity {
             if (atr > 0) ((TextView) na.getChildAt(0)).setTextColor(VERMELHO);
             nums.addView(na, new LinearLayout.LayoutParams(0, -2, 1));
             Ui.por(bl, nums);
-            Ui.por(bl, linhaTabela(res.optInt("clientes") + " clientes · " + res.optInt("leads") + " em negociação", Ui.TEXTO_2));
+            Ui.por(bl, linhaTabela(Ui.qtd(res.optInt("clientes"), "cliente", "clientes") + " · " + res.optInt("leads") + " em negociação", Ui.TEXTO_2));
         }
         JSONArray cl = r.optJSONArray("clientes");
         java.util.Map<String, String> nomes = new java.util.HashMap<>();
