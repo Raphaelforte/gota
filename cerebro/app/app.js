@@ -13,6 +13,7 @@ const est = { token: '', servidores: [], erroServ: '', conta: false, abas: [], a
   conv: {}, mais: {}, aprov: {}, cofrePed: {}, anexos: [], seq: -1, filtro: 'todos', busca: '', filtroServ: 'todos', pilulas: [], nome: '',
   provedores: [], aba: 'geral', versao: '', computador: '', modelos: {}, cfgConv: {} };
 const chave = (s, g) => s + '/' + g;
+const nGotas = n => n === 1 ? '1 gota' : n + ' gotas';
 const PLAT = { android: '📱', linux: '💻', vps: '☁️' };
 const ICONE_PLAT = { android: 'celular', linux: 'computador', vps: 'nuvem' };
 const Reconhecedor = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -96,7 +97,7 @@ function rotulo(a, remoto) {
     case 'mapa': return a.navegar ? '🧭 Ver rota' : '🗺️ Ver no mapa';
     case 'copiar': return '📋 Copiar';
     case 'arquivo': return a.caminho ? (remoto ? '⬇️ Baixar ' : '📄 Abrir ') + a.caminho.split('/').pop().slice(0, 40) : null;
-    case 'lembrete': return remoto ? '📱 Só no aparelho da gota' : a.tarefa ? '🔁 Criar rotina' : '⏰ Criar lembrete';
+    case 'lembrete': return remoto ? 'Só no aparelho da gota' : a.tarefa ? 'Criar rotina' : 'Criar lembrete';
     case 'sms': case 'ligar': case 'alarme': case 'timer': case 'app': case 'agenda': case 'compartilhar': return '📱 Só no celular';
     default: return null;
   }
@@ -138,7 +139,7 @@ async function executar(a, conv) {
       { const r = await apiOk('/servidores/arquivo', { servidor: conv.s, caminho: a.caminho }); return abrir({ caminho: r.caminho }); }
     case 'lembrete': {
       const r = await apiOk('/lembretes/criar', { texto: a.texto || '', tarefa: a.tarefa || '', quando: a.quando || '', repetir: a.repetir || 'nao', gota: conv.g });
-      return aviso('⏰ ' + (r.lembrete.descricao || 'Lembrete criado'));
+      return aviso(r.lembrete.descricao ? 'Lembrete criado: ' + r.lembrete.descricao : 'Lembrete criado.');
     }
   }
 }
@@ -184,7 +185,7 @@ async function atualizarRemotos() {
     try {
       const r = await api('/servidores/gotas', { servidor: s.id });
       if (r.gotas) {
-        for (const g of r.gotas) est.ultimas[chave(s.id, g.id)] = { nao_lidas: g.nao_lidas, ultima: g.ultima, ocupada: g.ocupada };
+        for (const g of r.gotas) est.ultimas[chave(s.id, g.id)] = { nao_lidas: g.nao_lidas, ultima: g.ultima, ocupada: g.ocupada, pronta: g.pronta };
         s.gotas = s.gotas.map(g => Object.assign({}, g, r.gotas.find(x => x.id === g.id) || {}));
       }
     } catch {}
@@ -205,9 +206,9 @@ function desenharLista() {
   const q = est.busca.trim().toLowerCase();
   if (q) l = l.filter(c => (c.nome + ' ' + (c.papel || '') + ' ' + c.servidor_nome + ' ' + ((c.ultima || {}).texto || '')).toLowerCase().includes(q));
   const sv = est.servidores.find(s => s.id === est.filtroServ);
-  $('#servidor-nome').textContent = sv ? (PLAT[(sv.servidor || {}).plataforma] || '') + ' ' + sv.nome : 'Todos os servidores';
+  $('#servidor-nome').textContent = sv ? sv.nome : 'Todos os servidores';
   if (est.erroServ) box.append(el('p', { class: 'erro-txt pequeno' }, est.erroServ));
-  if (!l.length) box.append(el('p', { class: 'fraco pequeno centro' }, est.filtro === 'nao-lidas' ? 'Nada novo por aqui. 🎉' : 'Nenhuma conversa.'));
+  if (!l.length) box.append(el('p', { class: 'fraco pequeno centro' }, est.filtro === 'nao-lidas' ? 'Nada novo por aqui.' : 'Nenhuma conversa.'));
   // grupos: a pasta da gota (se tiver) ou o servidor
   const grupos = new Map();
   for (const c of l) {
@@ -242,9 +243,9 @@ function itemConversa(c) {
       c.ocupada ? el('i', { class: 'ocupada' }) : null),
     el('span', { class: 'c-txt' },
       el('span', { class: 'c-linha' }, el('b', {}, c.nome), c.papel ? el('em', { class: 'papel' }, c.papel) : null,
-        !c.local ? el('em', { class: 'selo-serv', title: 'Espelho da gota do ' + c.servidor_nome + ' (a mesma conversa)' }, icone(ICONE_PLAT[c.plataforma] || 'rede', 11), c.servidor_nome) : null,
+        !c.local && c.pasta ? el('em', { class: 'selo-serv', title: 'Espelho da gota do ' + c.servidor_nome + ' (a mesma conversa)' }, icone(ICONE_PLAT[c.plataforma] || 'rede', 11), c.servidor_nome) : null,
         el('small', { class: 'c-hora' }, c.ultima && c.ultima.t ? hora(c.ultima.t) : '')),
-      el('small', { class: 'c-prev' }, est.estado[chave(c.s, c.g)] || ult || (c.local ? 'Este computador' : c.servidor_nome))));
+      el('small', { class: 'c-prev' }, est.estado[chave(c.s, c.g)] || ult || (c.local ? 'Este computador' : 'A mesma conversa, ao vivo'))));
 }
 
 // ---------- gotas de outros aparelhos (espelhos: a MESMA conversa, guardada no aparelho de origem) ----------
@@ -288,7 +289,7 @@ async function adicionarEspelho() {
         const v2 = (s.v || 1) >= 2;
         return el('button', { class: 'menu-linha linha-espelho' + (v2 ? '' : ' desligada'), disabled: !v2, onclick: () => passo2(s) },
           icone(ICONE_PLAT[(s.servidor || {}).plataforma] || 'rede', 18),
-          el('span', { class: 'c-txt' }, el('b', {}, s.nome), el('small', { class: 'c-prev' }, !v2 ? 'Versão antiga: atualize a Gota de lá' : (s.online ? 'ligado agora' : 'offline') + ' · ' + (s.gotas || []).length + ' gota(s)')));
+          el('span', { class: 'c-txt' }, el('b', {}, s.nome), el('small', { class: 'c-prev' }, !s.na_rede ? 'Sem gotas na rede: abra a Gota de lá' : !v2 ? 'Versão antiga: atualize a Gota de lá' : (s.online ? 'ligado agora' : 'offline') + ' · ' + nGotas((s.gotas || []).length))));
       }) : [el('p', { class: 'fraco centro' }, est.conta ? 'Nenhum outro aparelho na sua Conta Gota ainda.' : 'Entre na Conta Gota para ver os seus outros aparelhos.')]));
   };
   const passo2 = async s => {
@@ -373,7 +374,7 @@ function desenharAbas() {
     const c = convDe(a.s, a.g);
     const ativa = est.vista === 'gotas' && est.atual && a.s === est.atual.s && a.g === est.atual.g;
     box.append(el('div', { class: 'aba-conv' + (ativa ? ' ativa' : '') + (a.fixa ? ' fixa' : ''), onclick: () => abrirConversa(a.s, a.g), title: c.nome + ' · ' + c.servidor_nome },
-      bolinha(c.cor, 20, c.roupa, c.forma), el('span', {}, c.nome), c.nao_lidas ? el('b', { class: 'selo-peq' }, String(c.nao_lidas)) : null,
+      bolinha(c.cor, 20, c.roupa, c.forma), el('span', {}, c.local ? c.nome : c.nome + ' · ' + c.servidor_nome), c.nao_lidas ? el('b', { class: 'selo-peq' }, String(c.nao_lidas)) : null,
       el('button', { class: 'fixar' + (a.fixa ? ' on' : ''), title: a.fixa ? 'Desafixar' : 'Fixar', onclick: ev => { ev.stopPropagation(); a.fixa = !a.fixa; guardar('gota-abas', est.abas); desenharAbas(); } }, icone('fixar', 13)),
       a.fixa ? null : el('button', { class: 'x', title: 'Fechar', onclick: ev => fecharAba(i, ev) }, '✕')));
   });
@@ -404,9 +405,10 @@ function desenharCab() {
   b.title = ocupada ? 'Parar' : 'Enviar';
   b.disabled = ocupada && c.v < 2;
   prontoParaEnviar();
-  const onde = c.local ? '' : `${PLAT[c.plataforma] || '🌐'} ${c.servidor_nome} · ${c.online ? 'online' : 'offline (fica na fila)'} · `;
-  const prov = c.local ? ((est.provedores.find(p => p.id === (c.efetivo || c.provedor)) || {}).nome || '').replace(/ \(.*/, '') : (c.provedor || '');
-  $('#cab-estado').textContent = est.estado[k] || (onde + (c.v < 2 ? 'versão antiga: só pedidos' : c.pronta === false ? '⚠️ Sem conta de IA' : prov || 'pronta'));
+  const onde = c.local ? '' : `${c.servidor_nome} · ${c.online ? 'online' : 'offline (fica na fila)'} · `;
+  const prov = c.local ? ((est.provedores.find(p => p.id === (c.efetivo || c.provedor)) || {}).nome || '').replace(/ \(.*/, '')
+    : ({ claude: 'Claude', codex: 'ChatGPT', auto: '' }[c.provedor] ?? (c.provedor || ''));
+  $('#cab-estado').textContent = est.estado[k] || (onde + (c.v < 2 ? 'versão antiga: só pedidos' : c.pronta === false ? 'Sem conta de IA' : prov || 'pronta'));
 }
 
 function prontoParaEnviar() {
@@ -728,7 +730,7 @@ function tratarEvento(s, e) {
     case 'pronto': if (c) { delete est.estado[k]; if (e.origem === 'remoto' || e.origem === 'rotina' || e.origem === 'rede') est.ocupada[k] = false; } break;
     case 'lida': { const g = (est.servidores.find(x => x.id === s) || { gotas: [] }).gotas.find(x => x.id === e.gota); if (g) g.nao_lidas = 0; break; }
     case 'aviso': if (e.texto) aviso(e.texto); break;
-    case 'logins': if ((e.avisos || []).length) aviso('🔑 ' + e.avisos[0].texto); break;   // login perto de vencer (Renovar por 1 ano)
+    case 'logins': if ((e.avisos || []).length) aviso(e.avisos[0].texto); break;   // login perto de vencer (Renovar por 1 ano)
     case 'aprovar': est.aprov[s + ':' + e.id] = Object.assign({}, e, { servidor: s }); desenharAprovacoes(); if (document.hidden) notificar(null, 'Pedido de permissão: ' + e.texto); break;
     case 'aprovado': delete est.aprov[s + ':' + e.id]; desenharAprovacoes(); break;
     case 'cofre_pedido': if (e.pedido) { est.cofrePed[s + ':' + e.pedido.id] = { servidor: s, p: e.pedido }; desenharAprovacoes(); if (document.hidden) notificar(null, e.texto || 'Uma gota pediu uma senha'); } break;
@@ -765,7 +767,7 @@ function desenharAprovacoes() {
         if (!res.ok) aviso('Já tinha sido respondido em outro aparelho.');
       } catch (e) { aviso(e.message); }
     };
-    box.append(el('div', { class: 'aprovar' }, el('b', {}, a.fluxo ? `🔀 Fluxo pede aprovação${a.servidor !== 'local' && s ? ' (' + s.nome + ')' : ''}` : a.cofre ? el('span', {}, icone('cadeado', 14), ` Cofre${a.servidor !== 'local' && s ? ' (' + s.nome + ')' : ''}: pedido de uso`) : `🔐 ${a.servidor === 'local' ? 'O Claude do Terminal' : (s ? s.nome : 'Um servidor')} pede permissão`), el('div', {}, a.texto || ''),
+    box.append(el('div', { class: 'aprovar' }, el('b', {}, a.fluxo ? `Fluxo pede aprovação${a.servidor !== 'local' && s ? ' (' + s.nome + ')' : ''}` : a.cofre ? el('span', {}, icone('cadeado', 14), ` Cofre${a.servidor !== 'local' && s ? ' (' + s.nome + ')' : ''}: pedido de uso`) : `🔐 ${a.servidor === 'local' ? 'O Claude do Terminal' : (s ? s.nome : 'Um servidor')} pede permissão`), el('div', {}, a.texto || ''),
       a.detalhe ? el('div', { class: 'det' }, a.detalhe) : null,
       el('div', { class: 'linha' }, el('button', { class: 'principal', onclick: () => responder('permitir') }, 'Permitir'),
         el('button', { class: 'perigo', onclick: () => responder('negar') }, 'Negar'),
@@ -1298,13 +1300,13 @@ function linhaValidade(k) {
   if (!k.login_texto) return null;
   const cor = k.aviso ? 'erro-txt pequeno' : 'fraco pequeno';
   const falta = k.aviso && k.dias != null ? (k.dias < 0 ? ' · vencido' : k.dias === 0 ? ' · vence hoje' : ` · faltam ${k.dias} dia(s)`) : '';
-  return el('div', {}, el('div', { class: cor }, (k.login === 'ano' ? '🔑 ' : '') + k.login_texto + falta),
+  return el('div', {}, el('div', { class: cor }, k.login_texto + falta),
     k.provedor === 'claude' && k.login === 'normal' && !k.aviso ? el('div', { class: 'fraco pequeno' }, 'Dica: renove por 1 ano para não precisar entrar de novo tão cedo.') : null);
 }
 
 function avisoLogin(l) {
   const txt = l.map(k => `${k.provedor === 'claude' ? 'Claude' : 'ChatGPT'}${k.email ? ' (' + k.email + ')' : ''}: ${k.dias < 0 ? 'venceu' : 'vence'} em ${k.vence_txt}`).join(' · ');
-  return el('div', { class: 'cartao2', style: 'border:1px solid #f59e0b' }, el('b', {}, '🔑 Renovar login'),
+  return el('div', { class: 'cartao2', style: 'border:1px solid #f59e0b' }, el('b', {}, 'Renovar login'),
     el('div', { class: 'pequeno' }, txt),
     el('div', { class: 'fraco pequeno' }, 'Toque em “Renovar por 1 ano” na conta para as gotas não pararem.'));
 }
@@ -1470,11 +1472,11 @@ async function abaServidores() {
   nomeEu.addEventListener('change', async () => { await api('/servidor/config', { nome: nomeEu.value }); aviso('Nome salvo.'); carregarServidores(); });
   out.push(...grupo('Este computador', '',
     el('div', { class: 'opcao-linha' }, el('span', { class: 'ponto-status' + (eu.na_conta && eu.ligada ? ' on' : '') }),
-      el('div', { class: 'opcao-txt' }, el('b', {}, 'Estado'), el('small', {}, eu.na_conta ? `${eu.ligada ? 'Servidor ligado' : 'Rede desligada'} · cérebro ${eu.versao} · ${eu.olhando || 0} aparelho(s) olhando agora` : 'Fora da Conta Gota: entre em Conta Gota ou pareie com o celular (abaixo).'),
+      el('div', { class: 'opcao-txt' }, el('b', {}, 'Estado'), el('small', {}, eu.na_conta ? `${eu.ligada ? 'Servidor ligado' : 'Rede desligada'} · cérebro ${eu.versao} · ${(eu.olhando || 0) === 1 ? '1 aparelho olhando' : (eu.olhando || 0) + ' aparelhos olhando'} agora` : 'Fora da Conta Gota: entre em Conta Gota ou pareie com o celular (abaixo).'),
         eu.erro ? el('small', { class: 'erro-txt' }, eu.erro) : null),
       el('button', { class: 'secundario', onclick: () => reiniciarServidor('local') }, 'Reiniciar')),
     opcao('Nome na conta', 'Como este computador aparece nos seus outros aparelhos.', nomeEu),
-    opcao('Aceitar conversas dos meus outros aparelhos', '', alternador(eu.aceita !== false, v => api('/servidor/config', { aceita: v }).then(() => aviso('Salvo.'))))));
+    opcao('Aceitar conversas dos meus outros aparelhos', 'O celular e os outros servidores da sua Conta Gota podem conversar com as gotas daqui.', alternador(eu.aceita !== false, v => api('/servidor/config', { aceita: v }).then(() => aviso('Salvo.')).catch(e => aviso(e.message))))));
   if (!eu.na_conta) {
     const qrBox = el('div', { class: 'qr' });
     out.push(...grupo('Parear com o celular', 'No app da Gota no celular: Servidores › + Adicionar servidor › Ler QR. O código vale 2 minutos.',
@@ -1489,12 +1491,13 @@ async function abaServidores() {
     const plat = (s.servidor || {}).plataforma;
     const l = el('div', { class: 'opcao-linha' + (foco === s.id ? ' foco' : '') }, el('span', { class: 'ponto-status' + (s.online ? ' on' : '') }),
       el('span', { class: 'serv-ic' }, icone(ICONE_PLAT[plat] || 'rede', 18)),
-      el('div', { class: 'opcao-txt' }, el('b', {}, s.nome), el('small', {}, s.trancado ? 'Usa outra frase de segurança' : v2 ? `${s.online ? 'Online' : 'Offline'} · cérebro ${(s.servidor || {}).versao || '?'} · ${(s.gotas || []).length} gota(s)` + ((s.servidor || {}).aceita === false ? ' · não aceita conversas' : '')
-        : s.na_rede ? 'Versão antiga: só pedidos (atualize a Gota de lá)' : 'Sem a rede de gotas ligada')),
+      el('div', { class: 'opcao-txt' }, el('b', {}, s.nome), el('small', {}, s.trancado ? 'Usa outra frase de segurança' : v2 ? `${s.online ? 'Online' : 'Offline'} · cérebro ${(s.servidor || {}).versao || '?'} · ${nGotas((s.gotas || []).length)}` + ((s.servidor || {}).aceita === false ? ' · não aceita conversas' : '')
+        : s.na_rede ? 'Versão antiga: só pedidos (atualize a Gota de lá)' : 'Entrou na conta, mas ainda não ligou a rede de gotas (um login sem gotas, ou a Gota de lá está fechada)')),
       v2 && s.online ? el('button', { class: 'secundario', onclick: () => det.childElementCount ? det.replaceChildren() : configServidor(s, det) }, 'Configurar') : null,
-      el('button', { class: 'redondo', title: 'Mais', onclick: ev => menuEm(ev.currentTarget, [
+      el('button', { class: 'redondo', title: 'Mais', onclick: ev => { const b = ev.currentTarget; menuEm(b, [
         v2 && s.online ? itemMenu('reiniciar', 'Reiniciar', () => reiniciarServidor(s.id)) : null,
-        itemMenu('lixo', 'Tirar da conta', () => removerServidor(s), { perigo: true })]) }, icone('mais-h', 16)));
+        itemMenu('lixo', 'Tirar da conta', () => removerServidor(s), { perigo: true })]);
+        const m = $('#menu-flutuante'); m.style.left = Math.max(8, b.getBoundingClientRect().right - m.offsetWidth) + 'px'; } }, icone('mais-h', 16)));   // abre para dentro do modal
     linhas.push(l, det);
     if (foco === s.id) {
       if (v2 && s.online) configServidor(s, det);
@@ -1558,7 +1561,7 @@ async function configServidor(s, det) {
         el('button', { class: 'secundario', onclick: () => apiOk('/servidores/config', { servidor: s.id, nome: nome.value }).then(() => { aviso('Nome salvo.'); setTimeout(carregarServidores, 3000); }).catch(e => aviso(e.message)) }, 'Salvar'))),
       el('label', {}, aceita, 'Aceitar conversas dos outros aparelhos'),
       el('div', { class: 'pequeno', style: 'margin-top:10px' }, el('b', {}, 'Contas de IA lá')),
-      ...(cts.contas || []).map(k => el('div', { class: 'linha' }, el('span', { style: 'flex:1' }, (k.provedor === 'claude' ? 'Claude' : 'ChatGPT') + (k.principal ? '' : ' (extra)') + ': ' + (k.conectada ? '✅ ' + (k.email || 'conectada') : 'não conectada'),
+      ...(cts.contas || []).map(k => el('div', { class: 'linha' }, el('span', { style: 'flex:1' }, (k.provedor === 'claude' ? 'Claude' : 'ChatGPT') + (k.principal ? '' : ' (extra)') + ': ' + (k.conectada ? (k.email || 'conectada') : 'não conectada'),
           k.conectada ? linhaValidade(k) : null),
         k.conectada && precisaRenovar(k) ? el('button', { class: 'secundario', onclick: () => conectar('claude', s.id, k.id) }, 'Renovar por 1 ano') : null,
         !k.conectada ? el('button', { class: 'secundario', onclick: () => conectar(k.provedor, s.id) }, 'Conectar') : null)),
@@ -1708,7 +1711,7 @@ async function iniciar() {
     await Promise.all([carregarBasico(), carregarServidores()]);
   } catch (e) {
     if (e instanceof SemAcesso) return semAcesso();
-    document.body.replaceChildren(el('div', { class: 'centro-vazio', style: 'padding-top:20vh' }, el('h2', {}, '💧 A Gota está ligando…'), el('p', { class: 'fraco' }, e.message)));
+    document.body.replaceChildren(el('div', { class: 'centro-vazio', style: 'padding-top:20vh' }, el('h2', {}, 'A Gota está ligando…'), el('p', { class: 'fraco' }, e.message)));
     setTimeout(() => location.reload(), 4000);
     return;
   }

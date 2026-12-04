@@ -6864,10 +6864,17 @@ def servidores_convite(d):
     _exigir_rede()
     nome = str(d.get('nome') or 'Servidor').strip()[:60] or 'Servidor'
     cod = REDE.convite_criar(nome, {'email': ler_json(CONTA_PC, {}).get('email', '') or str(d.get('email') or '')})
-    base = os.environ.get('GOTA_SITE') or 'https://getgota.com.br'
+    # o instalador e a conta vêm do mesmo lugar que este cérebro usa (GOTA_SITE / GOTA_CONTA_URL), não sempre do getgota.com.br
+    import shlex
+    padrao = 'https://getgota.com.br/conta'
+    conta = CONTA_GOTA_URL.rstrip('/')
+    site = (os.environ.get('GOTA_SITE') or '').rstrip('/')
+    inst = f'{site}/servidor' if site else (f'{conta}/servidor' if conta != padrao else 'https://getgota.com.br/servidor')
+    env = '' if conta == padrao else f'GOTA_CONTA_URL={shlex.quote(conta)} '
+    env_inst = env + (f'GOTA_SERVIDOR_URL={shlex.quote(inst)} ' if inst != 'https://getgota.com.br/servidor' else '')
     return {'codigo': cod, 'expira': time.time() + 900,
-            'comando': f'curl -fsSL {base}/servidor | bash -s -- --convite {cod}',
-            'comando_local': f'gota servidor convite {cod}'}
+            'comando': f'curl -fsSL {shlex.quote(inst)} | {env_inst}bash -s -- --convite {cod}',
+            'comando_local': f'{env}gota servidor convite {cod}'}
 
 
 
