@@ -146,7 +146,10 @@ public class MainActivity extends Activity {
         t.setOrientation(LinearLayout.VERTICAL);
         t.setPadding(dp(10), 0, dp(6), 0);
         t.addView(Ui.texto(this, "Gotas", 20, true, Ui.TEXTO));
-        t.addView(Ui.umaLinha(Ui.texto(this, sub, 12.5f, false, Ui.TEXTO_2)));
+        TextView st = Ui.texto(this, sub, 12.5f, false, Ui.TEXTO_2);
+        st.setMaxLines(2);   // com os botões Mais e Servidores ao lado, numa linha só era cortado
+        st.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        t.addView(st);
         topo.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         lista.addView(topo);
         return topo;
@@ -198,7 +201,7 @@ public class MainActivity extends Activity {
         boolean sobrepor = Settings.canDrawOverlays(this);
         boolean mic = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
         boolean notif = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED;
-        LinearLayout topo = cabecalho("Assistentes em forma de gota, por cima de qualquer app.");
+        LinearLayout topo = cabecalho("Assistentes por cima de qualquer app.");
         android.content.SharedPreferences pf = Cerebro.prefs(this);
 
         if (!pf.getBoolean("bemvindo", false)) { boasVindas(); return; }
@@ -915,7 +918,8 @@ public class MainActivity extends Activity {
                         provs.removeAllViews();
                         List<View> vs = new ArrayList<>();
                         for (int i = 0; i < provedores.length(); i++)
-                            if (!provedores.optJSONObject(i).optString("id").equals("auto")) vs.add(linhaProvedor(provedores.optJSONObject(i)));
+                            // Claude e ChatGPT (Codex) já aparecem em Contas: aqui só as chaves de API
+                            if (!provedores.optJSONObject(i).optString("id").matches("auto|claude|codex")) vs.add(linhaProvedor(provedores.optJSONObject(i)));
                         por(provs, vs);
                     }
                     if (ctas != null) {
@@ -1443,11 +1447,9 @@ public class MainActivity extends Activity {
         });
 
         lista.addView(titulo("Roupinha"));
-        android.widget.HorizontalScrollView hr = new android.widget.HorizontalScrollView(this);
-        hr.setHorizontalScrollBarEnabled(false);
-        LinearLayout roupas = new LinearLayout(this);
-        hr.addView(roupas);
-        lista.addView(hr);
+        // em várias linhas (numa fileira só, "Gorro de Natal" e as seguintes ficavam cortadas na borda)
+        ViewGroup roupas = Ui.quebra(this, 6);
+        lista.addView(roupas, new LinearLayout.LayoutParams(-1, -2));
         List<TextView> chips = new ArrayList<>();
         for (int k = 0; k < Gota.ROUPAS.length; k++) {
             String id = Gota.ROUPAS[k];
@@ -1459,9 +1461,8 @@ public class MainActivity extends Activity {
                 for (TextView x : chips) x.setBackground(chipFundo(id.equals(x.getTag())));
             });
             t.setBackground(chipFundo(id.equals(g.roupa)));
-            LinearLayout.LayoutParams lr = new LinearLayout.LayoutParams(-2, -2);
-            lr.rightMargin = dp(6);
-            roupas.addView(t, lr);
+            t.setSingleLine(true);
+            roupas.addView(t, new ViewGroup.LayoutParams(-2, -2));
             chips.add(t);
         }
         lista.addView(texto("Automática: gorro em dezembro, chapéu no Ano-Novo, flor em junho.", 12, false, TEXTO_2));

@@ -233,6 +233,8 @@ final class Ui {
         HorizontalScrollView r = new HorizontalScrollView(c);
         r.setHorizontalScrollBarEnabled(false);
         r.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        r.setHorizontalFadingEdgeEnabled(true);   // esmaecido na borda: mostra que tem mais abas para o lado
+        r.setFadingEdgeLength(dp(c, 32));
         LinearLayout l = new LinearLayout(c);
         l.setBaselineAligned(false);
         View[] sel = {null};
@@ -260,6 +262,36 @@ final class Ui {
             if (v.getRight() > r.getWidth() + r.getScrollX() || v.getLeft() < r.getScrollX()) r.scrollTo(Math.max(0, v.getLeft() - dp(c, 24)), 0);
         });
         return r;
+    }
+
+    /** Fileira que quebra linha (como texto): os filhos vão lado a lado e descem quando não cabem. */
+    static ViewGroup quebra(Context c, int espacoDp) {
+        final int esp = dp(c, espacoDp);
+        return new ViewGroup(c) {
+            @Override protected void onMeasure(int wm, int hm) {
+                int larg = MeasureSpec.getSize(wm), x = 0, y = 0, alt = 0;
+                for (int i = 0; i < getChildCount(); i++) {
+                    View v = getChildAt(i);
+                    if (v.getVisibility() == GONE) continue;
+                    v.measure(MeasureSpec.makeMeasureSpec(larg, MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED));
+                    if (x > 0 && x + v.getMeasuredWidth() > larg) { x = 0; y += alt + esp; alt = 0; }
+                    x += v.getMeasuredWidth() + esp;
+                    alt = Math.max(alt, v.getMeasuredHeight());
+                }
+                setMeasuredDimension(larg, y + alt);
+            }
+            @Override protected void onLayout(boolean m, int l, int t, int r, int b) {
+                int larg = r - l, x = 0, y = 0, alt = 0;
+                for (int i = 0; i < getChildCount(); i++) {
+                    View v = getChildAt(i);
+                    if (v.getVisibility() == GONE) continue;
+                    if (x > 0 && x + v.getMeasuredWidth() > larg) { x = 0; y += alt + esp; alt = 0; }
+                    v.layout(x, y, x + v.getMeasuredWidth(), y + v.getMeasuredHeight());
+                    x += v.getMeasuredWidth() + esp;
+                    alt = Math.max(alt, v.getMeasuredHeight());
+                }
+            }
+        };
     }
 
     /** Abas + fio fino embaixo, como na janela do PC. */

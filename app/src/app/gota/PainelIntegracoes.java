@@ -295,16 +295,18 @@ public class PainelIntegracoes {
         LinearLayout linhaBusca = new LinearLayout(act);
         linhaBusca.setGravity(Gravity.CENTER_VERTICAL);
         busca = new EditText(act);
-        busca.setHint("Buscar app (ex.: notion, stripe, hubspot)");
+        busca.setHint("Buscar app (ex.: notion)");
         busca.setTextColor(Color.WHITE);
         busca.setHintTextColor(TEXTO_2);
         busca.setSingleLine(true);
-        busca.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        busca.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        busca.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         busca.setBackground(fundo(CARTAO, 24));
         busca.setPadding(dp(16), dp(10), dp(16), dp(10));
         busca.setOnEditorActionListener((v, id, ev) -> {
-            if (id == EditorInfo.IME_ACTION_SEARCH || (ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER && ev.getAction() == KeyEvent.ACTION_DOWN)) { buscar(); return true; }
-            return false;
+            // alguns teclados mandam "concluído" ou "ir" em vez de "buscar": qualquer ação do teclado (ou o Enter) busca
+            if (ev == null || (ev.getKeyCode() == KeyEvent.KEYCODE_ENTER && ev.getAction() == KeyEvent.ACTION_DOWN)) { buscar(); return true; }
+            return ev.getKeyCode() == KeyEvent.KEYCODE_ENTER;
         });
         linhaBusca.addView(busca, new LinearLayout.LayoutParams(0, dp(48), 1));
         Button bb = botao("Buscar", true, this::buscar);
@@ -360,8 +362,16 @@ public class PainelIntegracoes {
 
     private void buscar() {
         String q = busca.getText().toString().trim();
-        if (q.isEmpty()) { resultadosBox.removeAllViews(); return; }
         resultadosBox.removeAllViews();
+        if (q.isEmpty()) {
+            resultadosBox.addView(texto("Escreva o nome de um app para buscar (ex.: notion).", 14, false, TEXTO_2));
+            busca.requestFocus();
+            ((android.view.inputmethod.InputMethodManager) act.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).showSoftInput(busca, 0);
+            return;
+        }
+        // fecha o teclado para o resultado aparecer (ele cobria a lista)
+        ((android.view.inputmethod.InputMethodManager) act.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(busca.getWindowToken(), 0);
+        busca.clearFocus();
         resultadosBox.addView(texto("Buscando “" + q + "”…", 14, false, TEXTO_2));
         rede.submit(() -> {
             try {
