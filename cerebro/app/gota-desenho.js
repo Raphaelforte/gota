@@ -575,12 +575,28 @@ export class Gota {
         for (const s of [-1, 1]) { c.beginPath(); c.arc(ex + s * b * 0.6, topo - hgt * 0.3, R * 0.05, 0, 2 * Math.PI); c.fill(); }
         break;
       }
-      case 'laco': {
-        const x = ex + R * 0.42, y = topo - R * 0.05, k = R * 0.26;
-        c.fillStyle = '#F472B6'; c.beginPath();
-        c.moveTo(x, y); c.lineTo(x - k * 1.2, y - k * 0.8); c.lineTo(x - k * 1.2, y + k * 0.8); c.closePath();
-        c.moveTo(x, y); c.lineTo(x + k * 1.2, y - k * 0.8); c.lineTo(x + k * 1.2, y + k * 0.8); c.closePath(); c.fill();
-        c.fillStyle = '#DB2777'; c.beginPath(); c.arc(x, y, k * 0.38, 0, 2 * Math.PI); c.fill();
+      case 'laco': {   // laço de fita: grande, vermelho-cereja com contorno escuro (aparece até numa gota rosa)
+        const x = ex + R * 0.38, y = topo - R * 0.06, k = R * 0.34;
+        const alca = s => { const p = new Path2D();
+          p.moveTo(x, y); p.bezierCurveTo(x + s * k * 0.5, y - k * 1.15, x + s * k * 1.55, y - k * 0.95, x + s * k * 1.35, y);
+          p.bezierCurveTo(x + s * k * 1.55, y + k * 0.95, x + s * k * 0.5, y + k * 1.15, x, y); return p; };
+        const fita = s => { const p = new Path2D();
+          p.moveTo(x - k * 0.1 * s, y + k * 0.2); p.lineTo(x + s * k * 0.55, y + k * 1.25); p.lineTo(x + s * k * 0.3, y + k * 1.12);
+          p.lineTo(x + s * k * 0.18, y + k * 1.32); p.lineTo(x + s * k * 0.12, y + k * 0.3); p.closePath(); return p; };
+        const g = c.createLinearGradient(x, y - k, x, y + k); g.addColorStop(0, '#FB7185'); g.addColorStop(1, '#BE123C');
+        c.lineJoin = 'round';
+        for (const s of [-1, 1]) {   // halo claro por baixo (separa do corpo) + fita + alça
+          c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = R * 0.09; c.stroke(fita(s)); c.stroke(alca(s));
+        }
+        for (const s of [-1, 1]) {
+          c.fillStyle = '#9F1239'; c.fill(fita(s));
+          c.fillStyle = g; c.fill(alca(s));
+          c.strokeStyle = '#881337'; c.lineWidth = R * 0.035; c.stroke(alca(s));
+          c.strokeStyle = 'rgba(255,255,255,.5)'; c.lineWidth = R * 0.03; c.lineCap = 'round';   // brilho do cetim
+          c.beginPath(); c.moveTo(x + s * k * 0.45, y - k * 0.55); c.quadraticCurveTo(x + s * k * 0.95, y - k * 0.75, x + s * k * 1.15, y - k * 0.35); c.stroke();
+        }
+        c.fillStyle = '#9F1239'; c.beginPath(); c.ellipse(x, y, k * 0.3, k * 0.38, 0, 0, 2 * Math.PI); c.fill();
+        c.strokeStyle = '#881337'; c.lineWidth = R * 0.03; c.stroke();
         break;
       }
       case 'flor': {
@@ -649,24 +665,48 @@ export class Gota {
         c.fillStyle = 'rgba(255,255,255,.24)'; c.fillRect(ex - cw * 0.8, topo - hgt + R * 0.04, cw * 0.25, hgt - R * 0.28);
         break;
       }
-      case 'bone': {
-        const b = R * 0.5;
-        c.fillStyle = '#1D4ED8';
-        c.beginPath(); c.ellipse(ex + b * 0.875, topo + R * 0.01, b * 0.675, R * 0.09, 0, 0, 2 * Math.PI); c.fill();
-        const g = c.createLinearGradient(0, topo - R * 0.55, 0, topo); g.addColorStop(0, '#3B82F6'); g.addColorStop(1, '#2563EB');
-        c.fillStyle = g; c.beginPath(); c.ellipse(ex, topo - R * 0.05, b, R * 0.5, 0, Math.PI, 2 * Math.PI); c.closePath(); c.fill();
+      case 'bone': {   // encaixado na cabeça: mais largo, mais baixo, com a barra curva e uma sombrinha no corpo
+        const b = R * 0.64, base = topo + R * 0.12, alt = R * 0.6, cv = R * 0.1;
+        const copa = new Path2D();
+        copa.ellipse(ex, base, b, alt, 0, Math.PI, 2 * Math.PI);
+        copa.ellipse(ex, base, b, cv, 0, 0, Math.PI);   // a barra acompanha a curva da testa
+        c.fillStyle = 'rgba(0,0,0,.2)'; c.beginPath(); c.ellipse(ex, base + R * 0.04, b * 0.96, cv * 1.25, 0, 0, Math.PI); c.fill();   // sombra na cabeça
+        c.fillStyle = '#1D4ED8';   // aba
+        c.beginPath(); c.ellipse(ex + b * 0.95, base + cv * 0.55, b * 0.62, R * 0.1, 0.08, 0, 2 * Math.PI); c.fill();
+        const g = c.createLinearGradient(0, base - alt, 0, base); g.addColorStop(0, '#3B82F6'); g.addColorStop(1, '#2563EB');
+        c.fillStyle = g; c.fill(copa);
         c.strokeStyle = 'rgba(255,255,255,.43)'; c.lineWidth = R * 0.03;
-        c.beginPath(); c.moveTo(ex, topo - R * 0.54); c.lineTo(ex, topo - R * 0.06); c.stroke();
-        c.fillStyle = '#1E40AF'; c.beginPath(); c.arc(ex, topo - R * 0.55, R * 0.06, 0, 2 * Math.PI); c.fill();
+        c.beginPath(); c.moveTo(ex, base - alt + R * 0.02); c.lineTo(ex, base + cv * 0.9); c.stroke();
+        c.strokeStyle = '#1E40AF'; c.lineWidth = R * 0.045; c.beginPath(); c.ellipse(ex, base, b * 0.99, cv, 0, 0.05, Math.PI - 0.05); c.stroke();
+        c.fillStyle = '#1E40AF'; c.beginPath(); c.arc(ex, base - alt, R * 0.065, 0, 2 * Math.PI); c.fill();
         break;
       }
-      case 'orelhas': {
-        c.strokeStyle = '#1F2937'; c.lineWidth = R * 0.07; c.lineCap = 'round';
-        c.beginPath(); c.ellipse(ex, topo + R * 0.35, R * 0.62, R * 0.55, 0, 200 * Math.PI / 180, 340 * Math.PI / 180); c.stroke();
+      case 'orelhas': {   // orelhas de pelúcia na cor da gota: feltro com pelinhos e o miolo rosado (sem tiara)
+        const c1 = this.c1, c2 = this.c2;
         for (const s of [-1, 1]) {
-          const x = ex + s * R * 0.4, y = topo + R * 0.02;
-          c.fillStyle = '#1F2937'; c.beginPath(); c.moveTo(x - R * 0.25, y + R * 0.04); c.lineTo(x + s * R * 0.07, y - R * 0.55); c.lineTo(x + R * 0.25, y + R * 0.04); c.closePath(); c.fill();
-          c.fillStyle = '#F9A8D4'; c.beginPath(); c.moveTo(x - R * 0.1, y - R * 0.04); c.lineTo(x + s * R * 0.045, y - R * 0.32); c.lineTo(x + R * 0.1, y - R * 0.04); c.closePath(); c.fill();
+          const bx = ex + s * R * 0.46, by = topo + R * 0.06, tx = ex + s * R * 0.7, ty = topo - R * 0.72, w = R * 0.3;
+          const ext = new Path2D();
+          ext.moveTo(bx - w, by);
+          ext.quadraticCurveTo(bx - w * 0.75 + s * R * 0.08, ty + R * 0.12, tx, ty);
+          ext.quadraticCurveTo(bx + w * 0.75 + s * R * 0.08, ty + R * 0.16, bx + w, by);
+          ext.quadraticCurveTo(bx, by + R * 0.1, bx - w, by); ext.closePath();
+          const g = c.createLinearGradient(tx, ty, bx, by); g.addColorStop(0, rgba(c1, 1)); g.addColorStop(1, rgba(c2, 1));
+          c.fillStyle = g; c.fill(ext);
+          if (this.padrao && this.padraoCtx === c) { c.save(); c.clip(ext); c.fillStyle = this.padrao; c.fillRect(tx - R, ty - R * 0.2, R * 2, R * 1.2); c.restore(); }   // a mesma textura de feltro do corpo
+          c.strokeStyle = rgba(escurecer(c2), 0.55); c.lineWidth = R * 0.03; c.stroke(ext);
+          // pelinhos na beirada de cima
+          c.strokeStyle = rgba(c1, 0.9); c.lineWidth = R * 0.018; c.lineCap = 'round';
+          for (let i = 1; i < 8; i++) {
+            const f = i / 8, lx = (bx - w) + (tx - (bx - w)) * f, ly = by + (ty - by) * f, rx = (bx + w) + (tx - (bx + w)) * f;
+            for (const [px, dx] of [[lx, -1], [rx, 1]]) { c.beginPath(); c.moveTo(px, ly); c.lineTo(px + dx * R * 0.04, ly - R * 0.03); c.stroke(); }
+          }
+          const inn = new Path2D();
+          inn.moveTo(bx - w * 0.48, by - R * 0.02);
+          inn.quadraticCurveTo(bx - w * 0.3 + s * R * 0.06, ty + R * 0.3, tx - s * R * 0.03, ty + R * 0.16);
+          inn.quadraticCurveTo(bx + w * 0.3 + s * R * 0.06, ty + R * 0.32, bx + w * 0.48, by - R * 0.02);
+          inn.quadraticCurveTo(bx, by + R * 0.03, bx - w * 0.48, by - R * 0.02); inn.closePath();
+          const gi = c.createLinearGradient(tx, ty, bx, by); gi.addColorStop(0, '#FBCFE8'); gi.addColorStop(1, '#F472B6');
+          c.fillStyle = gi; c.fill(inn);
         }
         break;
       }

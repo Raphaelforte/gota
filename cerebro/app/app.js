@@ -2,7 +2,7 @@
 // (este computador = "Local", o celular, a VPS…), abas de conversas, seletor de modelo e esforço, mensagens ricas.
 // Conversa com o cérebro deste computador (127.0.0.1) com a chave dele; os outros servidores vão pela rede v2.
 // Sem innerHTML: todo texto entra como texto (a resposta da IA nunca vira HTML).
-import { Gota as Desenho, PARADO, PENSANDO, FELIZ, PRECISA, cores, hex, escurecer, icone, CORES as CORES_G } from './gota-desenho.js';
+import { Gota as Desenho, PARADO, PENSANDO, FELIZ, PRECISA, cores, hex, escurecer, icone, roupaEfetiva, CORES as CORES_G } from './gota-desenho.js';
 import { textoRico, configurarRico, el } from './rico.js';
 import { TELAS, ctxTelas, telaAtiva, cartaoPedido } from './telas.js';
 import { criarAcoesMsg } from './acoes-msg.js';
@@ -1305,28 +1305,33 @@ async function abaGotas() {
 }
 
 const NOMES_FORMA = { gota: 'Gota', nuvem: 'Nuvem', seixo: 'Seixo', fantasma: 'Fantasminha', 'agua-viva': 'Água-viva', polvo: 'Polvinho', circulo: 'Bolinha', estrela: 'Estrelinha' };
-const NOMES_ROUPA = { auto: 'Da época', nenhuma: 'Nenhuma', chapeu: 'Chapéu', oculos: 'Óculos escuros', oculos_grau: 'Óculos redondos', oculos_coracao: 'Óculos de coração', cartola: 'Cartola', bone: 'Boné', orelhas: 'Orelhas de gato', laco: 'Laço', gorro: 'Gorro', coroa: 'Coroa', fones: 'Fones', flor: 'Flor' };
+const NOMES_ROUPA = { auto: 'Da época', nenhuma: 'Nenhuma', chapeu: 'Chapéu de festa', oculos: 'Óculos escuros', oculos_grau: 'Óculos redondos', oculos_coracao: 'Óculos de coração', cartola: 'Cartola', bone: 'Boné', orelhas: 'Orelhas de gato', laco: 'Laço', gorro: 'Gorro', coroa: 'Coroa', fones: 'Fones', flor: 'Flor' };
+/** "Da época (agora: Gorro)": a roupa que muda com o mês mostra o que está valendo, para não parecer igual ao Gorro. */
+const nomeRoupa = k => k === 'auto' ? `Da época (agora: ${roupaEfetiva('auto') === 'nenhuma' ? 'nenhuma' : NOMES_ROUPA[roupaEfetiva('auto')] || 'nenhuma'})` : NOMES_ROUPA[k];
+/** Nome do provedor sem parênteses duplos: "Claude (seu plano) · não conectado". */
+const nomeProv = p => p.nome + (p.pronto ? '' : ' · não conectado');
 
 async function editarGota(g, servidor = 'local') {
   if (!est.provedores.length) est.provedores = (await api('/provedores', {})).provedores || [];
-  const novo = !g; g = g || { nome: '', cor: 'roxo', provedor: 'claude', modelo: '', persona: '', visivel: true, roupa: 'auto', forma: 'gota' };
+  // gota nova: "Automático" (a conta que estiver conectada), como a 1ª gota; sem roupa (a "Da época" fica para quem escolher)
+  const novo = !g; g = g || { nome: '', cor: 'roxo', provedor: 'auto', modelo: '', persona: '', visivel: true, roupa: 'nenhuma', forma: 'gota' };
   const nome = el('input', { value: g.nome, maxlength: 30, placeholder: 'Ex.: Master' });
   const papel = el('input', { value: g.papel || '', maxlength: 30, placeholder: 'Ex.: Líder, Pesquisa, Financeiro' });
   const pasta = el('input', { value: g.pasta || '', maxlength: 30, placeholder: 'Ex.: Trabalho (agrupa na lista)' });
-  let cor = g.cor, forma = g.forma || 'gota', roupa = g.roupa || 'auto';
+  let cor = g.cor, forma = g.forma || 'gota', roupa = g.roupa || 'auto', mudou = false;
   const previa = el('canvas', { class: 'previa-gota' });
   const des = new Desenho(previa, { cor, roupa, forma });
   const cores_ = el('div', { class: 'cores' }), formas = el('div', { class: 'formas' });
   const desenharCores = () => { cores_.replaceChildren(...Object.keys(CORES).map(c => el('button', { class: 'cor' + (c === cor ? ' sel' : ''), title: c,
-    style: `background:linear-gradient(135deg, ${CORES[c][0]}, ${CORES[c][1]})`, onclick: () => { cor = c; des.setCor(c); desenharCores(); desenharFormas(); } }))); };
+    style: `background:linear-gradient(135deg, ${CORES[c][0]}, ${CORES[c][1]})`, onclick: () => { cor = c; mudou = true; des.setCor(c); desenharCores(); desenharFormas(); } }))); };
   const desenharFormas = () => {   // cada forma aparece como uma pelúcia pequena, na cor escolhida
     for (const cv of formas.querySelectorAll('canvas')) cv._gota && cv._gota.parar();
     formas.replaceChildren(...Object.entries(NOMES_FORMA).map(([f, n]) => el('button', { class: 'forma-bt' + (f === forma ? ' sel' : ''), title: n, 'aria-label': n,
-      onclick: () => { forma = f; des.setForma && des.setForma(f); des.splat(); desenharFormas(); } }, bolinha(cor, 36, 'nenhuma', f))));
+      onclick: () => { forma = f; mudou = true; des.setForma && des.setForma(f); des.splat(); desenharFormas(); } }, bolinha(cor, 36, 'nenhuma', f))));
   };
   desenharCores(); desenharFormas();
-  const selRoupa = el('select', { onchange: () => { roupa = selRoupa.value; des.setRoupa(roupa); } }, ...Object.entries(NOMES_ROUPA).map(([k, n]) => el('option', { value: k, selected: k === roupa }, n)));
-  const prov = el('select', {}, ...est.provedores.map(p => el('option', { value: p.id, selected: p.id === g.provedor }, p.nome + (p.pronto ? '' : ' (não conectado)'))));
+  const selRoupa = el('select', { onchange: () => { roupa = selRoupa.value; mudou = true; des.setRoupa(roupa); } }, ...Object.keys(NOMES_ROUPA).map(k => el('option', { value: k, selected: k === roupa }, nomeRoupa(k))));
+  const prov = el('select', {}, ...est.provedores.map(p => el('option', { value: p.id, selected: p.id === g.provedor }, nomeProv(p))));
   const lista = el('datalist', { id: 'lista-modelos' });
   const modelo = el('input', { value: g.modelo || '', list: 'lista-modelos', placeholder: 'Padrão (deixe vazio)' });
   const carregarModelos = async () => {
@@ -1336,15 +1341,38 @@ async function editarGota(g, servidor = 'local') {
   prov.addEventListener('change', carregarModelos); carregarModelos();
   const persona = el('textarea', { rows: 4, maxlength: 2000, placeholder: 'Ex.: cuida dos meus e-mails e da minha agenda; é direta e organizada' }, g.persona || '');
   const visivel = el('input', { type: 'checkbox' }); visivel.checked = g.visivel !== false;
-  const msg = el('p', { class: 'erro-txt pequeno' });
+  const msg = el('p', { class: 'erro-txt pequeno', role: 'alert' });
+  for (const i of [nome, papel, pasta, prov, modelo, persona, visivel]) i.addEventListener(i.tagName === 'SELECT' || i.type === 'checkbox' ? 'change' : 'input', () => { mudou = true; });
+  nome.addEventListener('input', () => { if (nome.value.trim()) { msg.textContent = ''; nome.removeAttribute('aria-invalid'); } });   // o erro "Dê um nome" some ao preencher
+  const voltarLista = () => mostrarAba(servidor === 'local' ? 'gotas' : 'servidores');
+  const btSalvar = el('button', { class: 'principal' }, 'Salvar');
   const salvar = async () => {
-    const gota = { id: g.id, nome: nome.value, cor, provedor: prov.value, modelo: modelo.value, persona: persona.value, visivel: visivel.checked, roupa, conta: g.conta, forma, papel: papel.value, pasta: pasta.value };
+    const nm = nome.value.trim();
+    if (!nm) { msg.textContent = 'Dê um nome para a gota.'; nome.setAttribute('aria-invalid', 'true'); nome.focus(); return; }
+    // nome repetido: avisa (duas gotas com o mesmo nome se confundem na lista e nas abas)
+    const doServ = (est.servidores.find(s => s.id === servidor) || {}).gotas || [];
+    const igual = doServ.find(x => x.id !== g.id && semAcento(x.nome).trim() === semAcento(nm));
+    if (igual && !await confirmar('Já existe uma gota com esse nome', `Já existe uma gota chamada “${igual.nome}”${servidor === 'local' ? ' neste computador' : ''}. Salvar assim mesmo? Dá para diferenciar pelo papel ou pela cor.`, 'Salvar assim mesmo')) { nome.focus(); return; }
+    const gota = { id: g.id, nome: nm, cor, provedor: prov.value, modelo: modelo.value, persona: persona.value, visivel: visivel.checked, roupa, conta: g.conta, forma, papel: papel.value, pasta: pasta.value };
+    btSalvar.disabled = true;
     try {
-      if (servidor === 'local') { const r = await api('/gotas/salvar', { gota }); if (r.erro) throw new Error(r.erro); }
-      else await apiOk('/servidores/op', { servidor, op: 'gota_salvar', args: { gota } });
-      await carregarServidores(); mostrarAba(servidor === 'local' ? 'gotas' : 'servidores');
-    } catch (e) { msg.textContent = e.message; }
+      let salva = null;
+      if (servidor === 'local') { const r = await api('/gotas/salvar', { gota }); if (r.erro) throw new Error(r.erro); salva = r.gota; }
+      else salva = (await apiOk('/servidores/op', { servidor, op: 'gota_salvar', args: { gota } })).gota;
+      mudou = false;
+      await carregarServidores(); carregarPersonas();
+      if (novo && salva && salva.id && convDe(servidor, salva.id)) {   // gota nova: abre a conversa com ela
+        $('#config').hidden = true;
+        aviso(`Gota ${salva.nome} criada.`);
+        abrirConversa(servidor, salva.id);
+        return;
+      }
+      aviso(novo ? `Gota ${nm} criada.` : 'Gota salva.');
+      voltarLista();
+    } catch (e) { msg.textContent = /[.!?)]$/.test(e.message) ? e.message : e.message + '.'; }
+    finally { btSalvar.disabled = false; }
   };
+  btSalvar.addEventListener('click', salvar);
   // sugestões prontas (só na gota nova): preenchem nome, papel, cor, forma e personalidade
   const SUGESTOES = [
     ['E-mail', 'Assistente', 'rosa', 'nuvem', 'Cuida dos meus e-mails: resume o que chegou, rascunha respostas e não deixa nenhum retorno passar.'],
@@ -1355,23 +1383,28 @@ async function editarGota(g, servidor = 'local') {
     ['Estudos', 'Tutora', 'laranja', 'polvo', 'Explica temas difíceis com exemplos e cria planos de estudo.'],
   ];
   const sugestoes = novo ? el('div', { class: 'sugestoes' }, ...SUGESTOES.map(([n, pp, c, f, txt]) => el('button', { class: 'sugestao', onclick: () => {
-    nome.value = n; papel.value = pp; persona.value = txt; cor = c; forma = f; des.setCor(c); des.setForma(f); des.splat(); desenharCores(); desenharFormas();
+    nome.value = n; papel.value = pp; persona.value = txt; cor = c; forma = f; mudou = true; msg.textContent = ''; des.setCor(c); des.setForma(f); des.splat(); desenharCores(); desenharFormas();
   } }, bolinha(c, 34, 'nenhuma', f), el('span', {}, el('b', {}, n + ' · ' + pp), el('small', {}, txt))))) : null;
+  const voltar = async () => {   // Voltar com mudanças: pergunta antes de descartar
+    if (mudou && !await confirmar('Descartar as mudanças?', novo ? 'A gota nova ainda não foi salva.' : `As mudanças em ${g.nome} ainda não foram salvas.`, 'Descartar', true)) return;
+    voltarLista();
+  };
   $('#conteudo-config').replaceChildren(el('h3', {}, novo ? 'Nova gota' : 'Editar ' + g.nome),
+    novo ? el('details', { class: 'sugestoes-caixa' }, el('summary', {}, 'Começar de uma sugestão pronta'), sugestoes) : null,
     el('div', { class: 'editor-gota' }, previa, el('div', { style: 'flex:1;min-width:0' },
       el('label', {}, 'Nome', nome), el('label', {}, 'Papel (aparece ao lado do nome)', papel), el('label', {}, 'Pasta', pasta))),
     el('label', {}, 'Cor'), cores_, el('label', {}, 'Forma'), formas, el('label', {}, 'Roupa', selRoupa),
     el('label', {}, 'Conta de IA', prov), el('label', {}, 'Modelo', modelo, lista), el('label', {}, 'Personalidade e foco', persona),
-    el('label', {}, visivel, 'Aparece na lista e para os outros aparelhos'), msg,
-    el('div', { class: 'linha' },
-      el('button', { class: 'principal', onclick: salvar }, 'Salvar'),
-      el('button', { class: 'link', onclick: () => mostrarAba(servidor === 'local' ? 'gotas' : 'servidores') }, 'Voltar'),
+    el('label', {}, visivel, 'Aparece na lista e para os outros aparelhos'),
+    el('div', { class: 'linha editor-pe' }, msg,
+      btSalvar,
+      el('button', { class: 'link', onclick: voltar }, 'Voltar'),
       !novo && servidor === 'local' ? el('button', { class: 'perigo', style: 'margin-left:auto', onclick: async () => {
-        if (!confirm(`Apagar a gota ${g.nome}? A conversa dela também some.`)) return;
+        if (!await confirmar(`Apagar a gota ${g.nome}?`, 'A conversa dela também some.', 'Apagar', true)) return;
         try { await api('/gotas/apagar', { id: g.id }); localStorage.removeItem('gota-hist-' + g.id); await carregarServidores(); mostrarAba('gotas'); }
         catch (e) { msg.textContent = e.message; }
-      } }, 'Apagar') : null),
-    novo ? el('h3', {}, 'Sugestões') : null, sugestoes);
+      } }, 'Apagar') : null));
+  nome.focus();
 }
 
 /** Servidores: este computador (nome, aceitar conversas), parear, convite para VPS e os outros servidores da conta. */

@@ -768,3 +768,20 @@ div.linha-espelho:hover { background:rgba(255,255,255,.04); }
   #vista-gotas:has(> #parte:not([hidden])) { max-width:1300px; padding-right:calc(min(380px, 40%) + 20px); }
   #vista-gotas #parte { width:min(380px, 40%); }
 }
+
+/* editor de gota: Salvar sempre à vista (rodapé fixo ao rolar) e sugestões recolhidas no topo */
+.editor-pe { position:sticky; bottom:0; z-index:2; background:var(--f1); padding:10px 0; margin-top:14px; border-top:1px solid var(--linha); }
+.editor-pe .erro-txt { flex-basis:100%; margin:0; }
+.editor-pe .erro-txt:empty { display:none; }
+input[aria-invalid="true"] { border-color:rgba(252,165,165,.6); }
+.sugestoes-caixa { margin:4px 0 10px; }
+.sugestoes-caixa summary { cursor:pointer; color:#a5b4fc; font-size:13px; padding:4px 0; }
+/* configurações no celular: as seções viram uma faixa que rola de lado; uma rolagem só (a do conteúdo) */
+@media (max-width: 760px) {
+  #cfg-nav { max-height:none; padding:8px 10px 6px; overflow:visible; }
+  #abas { flex-direction:row; overflow-x:auto; gap:4px; scrollbar-width:none; }
+  #abas::-webkit-scrollbar { display:none; }
+  #abas .aba { width:auto; flex-shrink:0; white-space:nowrap; padding:6px 10px; }
+  .cfg-nav-grupo { display:none; }
+  .editor-gota { flex-wrap:wrap; }
+}
