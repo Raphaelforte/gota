@@ -39,7 +39,7 @@ public class MaisActivity extends Activity {
     private static final int FUNDO = 0xFF171719, CARTAO = 0xFF212124, CARTAO_2 = 0xFF29292D, TEXTO_2 = 0xFF8E8E95, VERDE = 0xFF86EFAC,
             VERMELHO = 0xFFFCA5A5, AMARELO = 0xFFFDE68A, LARANJA = 0xFFFDBA74, AZUL = 0xFFC4B5FD, ROXO = 0xFF818CF8;   // AZUL: violeta claro ("trabalhando"), sem azul na interface
     private static final String ANTIGO = "O cérebro desse servidor é de uma versão antiga e ainda não tem esta tela. Atualize a Gota lá e tente de novo.";
-    private static final String[][] ABAS = {{"topicos", "Tópicos"}, {"fluxos", "Fluxos"}, {"uso", "Uso"}, {"biblioteca", "Biblioteca"}, {"crm", "CRM"}, {"habilidades", "Habilidades"}};
+    static final String[][] ABAS = {{"topicos", "Tópicos"}, {"fluxos", "Fluxos"}, {"uso", "Uso"}, {"biblioteca", "Biblioteca"}, {"crm", "CRM"}, {"habilidades", "Habilidades"}};
     private static final Pattern MARCAS = Pattern.compile("\\[\\[(gota|op[çc][õo]es):.*?\\]\\]", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
     private static final Pattern OPCOES = Pattern.compile("\\[\\[op[çc][õo]es:(.*?)\\]\\]", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
 
@@ -87,6 +87,20 @@ public class MaisActivity extends Activity {
         desenharSeletor();
         desenharAbas();
         carregarServidores();
+        carregarAba();
+    }
+
+    /** Vindo das abas da tela de Habilidades: mostra a aba escolhida. */
+    @Override
+    protected void onNewIntent(android.content.Intent i) {
+        super.onNewIntent(i);
+        String a = i.getStringExtra("aba");
+        if (a == null || !Linux.pronto(this)) return;
+        if (i.getStringExtra("servidor") != null && !i.getStringExtra("servidor").equals(serv)) { serv = i.getStringExtra("servidor"); desenharSeletor(); }
+        aba = a;
+        topicoAberto = null;
+        mostrarAviso("", false);
+        desenharAbas();
         carregarAba();
     }
 
@@ -411,8 +425,9 @@ public class MaisActivity extends Activity {
             case "uso": carregarUso(); break;
             case "biblioteca": buscar("biblioteca", bibArgs(), 75_000, this::desenharBiblioteca); break;
             case "crm": buscar("crm", null, 75_000, this::desenharCrm); break;
-            case "habilidades":   // tela própria; a aba volta para a anterior
+            case "habilidades":   // tela própria, com as mesmas abas no alto (parece só mais uma aba); por baixo fica Tópicos
                 startActivity(new android.content.Intent(this, HabilidadesActivity.class).putExtra("servidor", serv));
+                overridePendingTransition(0, 0);
                 aba = "topicos"; desenharAbas(); buscar("topicos", null, 75_000, this::desenharTopicos); break;
             default: buscar("topicos", null, 75_000, this::desenharTopicos);
         }
@@ -538,16 +553,19 @@ public class MaisActivity extends Activity {
         List<String[]> gs = gotasDoServidor();
         Spinner sp = escolhaDeGota(gs);
         EditText txt = campo("O que a gota deve fazer?", true);
-        dialogo().setTitle("Novo tópico")
+        AlertDialog dl = dialogo().setTitle("Novo tópico")
                 .setView(caixaDialogo(texto("Gota", 13, false, TEXTO_2), sp, txt))
-                .setPositiveButton("Delegar", (d, w) -> {
-                    String t = txt.getText().toString().trim();
-                    if (t.isEmpty()) { Toast.makeText(this, "Escreva o que a gota deve fazer.", Toast.LENGTH_SHORT).show(); return; }
-                    String gid = gs.get(Math.max(0, sp.getSelectedItemPosition()))[0];
-                    fazer("Delegando…", "✓ Tópico criado. A gota já começou.", () ->
-                            op("topico_criar", new JSONObject().put("gota", gid).put("texto", t), 75_000), null);
-                })
+                .setPositiveButton("Delegar", null)
                 .setNegativeButton("Cancelar", null).show();
+        // o diálogo só fecha quando dá para delegar: com o texto vazio ele fica aberto (e a gota escolhida continua lá)
+        dl.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String t = txt.getText().toString().trim();
+            if (t.isEmpty()) { txt.setError("Escreva o que a gota deve fazer."); txt.requestFocus(); return; }
+            String gid = gs.get(Math.max(0, sp.getSelectedItemPosition()))[0];
+            dl.dismiss();
+            fazer("Delegando…", "✓ Tópico criado. A gota já começou.", () ->
+                    op("topico_criar", new JSONObject().put("gota", gid).put("texto", t), 75_000), null);
+        });
     }
 
     private void abrirTopico(String id, boolean mostrarCarregando) {
@@ -645,7 +663,8 @@ public class MaisActivity extends Activity {
 
     /** A aba Fluxos abre o editor em canvas (o mesmo do computador) numa WebView; a lista fica embaixo como resumo. */
     private void abrirFluxos() {
-        startActivity(new android.content.Intent(this, FluxosActivity.class));
+        // começa no servidor escolhido aqui em cima (assim quase nunca precisa do seletor de servidor da página)
+        startActivity(new android.content.Intent(this, FluxosActivity.class).putExtra("servidor", serv));
         buscar("fluxos", null, 75_000, this::desenharFluxos);
     }
 

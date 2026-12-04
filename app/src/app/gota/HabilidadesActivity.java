@@ -55,10 +55,18 @@ public class HabilidadesActivity extends Activity {
         raiz.setOrientation(LinearLayout.VERTICAL);
         raiz.setPadding(dp(16), dp(10), dp(16), dp(40));
         setContentView(Ui.tela(this, raiz, 680));
-        LinearLayout topo = Ui.topo(this, "Habilidades", true);
+        // mesmo cabeçalho e mesmas abas da tela Mais: Habilidades parece (e funciona como) mais uma aba
+        LinearLayout topo = Ui.topo(this, "Mais", true);
         topo.addView(Ui.botaoIcone(this, Icone.RAIO, "Criar de uma conversa", this::criarDaConversa));
         topo.addView(Ui.botaoIcone(this, Icone.MAIS, "Instalar habilidade", this::instalar));
         raiz.addView(topo);
+        raiz.addView(Ui.abasComFio(this, MaisActivity.ABAS, "habilidades", id -> {
+            if (id.equals("habilidades")) return;
+            startActivity(new Intent(this, MaisActivity.class).putExtra("aba", id).putExtra("servidor", serv)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP));
+            finish();
+            overridePendingTransition(0, 0);
+        }), Ui.margem(-1, dp(6)));
         seletor = new LinearLayout(this);
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
@@ -193,8 +201,10 @@ public class HabilidadesActivity extends Activity {
     private String nomesGotas(JSONArray ids) {
         List<String> l = new ArrayList<>();
         for (int i = 0; ids != null && i < ids.length(); i++) { String n = nomeGota(ids.optString(i)); if (n != null) l.add(n); }
-        return l.isEmpty() ? "desligada" : "ligada: " + String.join(", ", l);
+        return l.isEmpty() ? "Desligada · toque para ligar numa gota" : "Ligada em " + String.join(", ", l);
     }
+
+    private static String plural(int n, String um, String varios) { return n + " " + (n == 1 ? um : varios); }
 
     private static String origem(JSONObject o) {
         switch (o.optString("tipo")) {
@@ -209,6 +219,8 @@ public class HabilidadesActivity extends Activity {
     }
 
     private View letra(String s, String id) {
+        // sempre a inicial do nome (os emojis do catálogo misturavam desenhos com letras)
+        s = Ui.semEmoji(s).trim();
         String l = s.isEmpty() ? "?" : new String(Character.toChars(s.codePointAt(0))).toUpperCase();
         TextView t = Ui.texto(this, l, 15, true, 0xFFFFFFFF);
         t.setGravity(Gravity.CENTER);
@@ -233,26 +245,33 @@ public class HabilidadesActivity extends Activity {
             if (desc.length() > 110) desc = desc.substring(0, 107) + "…";
             String meta = origem(x.optJSONObject("origem") == null ? new JSONObject() : x.optJSONObject("origem"))
                     + (x.optString("versao").isEmpty() ? "" : " · v" + x.optString("versao"))
-                    + " · revisão " + x.optInt("revisao", 1) + (ns > 0 ? " · " + ns + " script" + (ns > 1 ? "s" : "") : "")
+                    + " · revisão " + x.optInt("revisao", 1) + (ns > 0 ? " · " + (ns == 1 ? "1 script" : ns + " scripts") : "")
                     + "\n" + nomesGotas(x.optJSONArray("gotas"));
-            Ui.por(lista, Ui.linha(this, letra(icone.isEmpty() ? x.optString("titulo") : icone, x.optString("id")), x.optString("titulo"),
-                    desc + "\n" + meta, null, () -> detalhe(x)));
+            Ui.por(lista, Ui.linha(this, letra(x.optString("titulo"), x.optString("id")), x.optString("titulo"),
+                    desc + "\n" + meta, Ui.icone(this, Icone.SETA, Ui.TEXTO_3, 16), () -> detalhe(x)));
         }
         if (fora.isEmpty()) {
-            TextView t = Ui.texto(this, "Nenhuma habilidade instalada ainda. Toque em ＋ e cole um link, por exemplo "
-                    + "github.com/anthropics/skills (PDF, planilhas, apresentações…), ou toque no raio para criar uma a partir de uma conversa.", 14, false, Ui.TEXTO_2);
-            t.setPadding(dp(14), dp(16), dp(14), dp(16));
-            lista.addView(t);
+            LinearLayout v = new LinearLayout(this);
+            v.setOrientation(LinearLayout.VERTICAL);
+            v.setPadding(dp(14), dp(16), dp(14), dp(16));
+            v.addView(Ui.texto(this, "Nenhuma habilidade instalada ainda. Uma habilidade ensina as gotas a fazer uma tarefa nova, "
+                    + "como ler PDFs, montar planilhas ou apresentações.", 14, false, Ui.TEXTO_2));
+            v.addView(Ui.botaoLinha(this, "Instalar uma habilidade", true, this::instalar), Ui.margem(-1, dp(12)));
+            v.addView(Ui.botaoLinha(this, "Criar a partir de uma conversa", false, this::criarDaConversa), Ui.margem(-1, dp(8)));
+            lista.addView(v);
         }
         corpo.addView(Ui.grupo(this, "Jeitos de responder"), Ui.margem(-1, dp(18)));
-        TextView sub = Ui.texto(this, "Vêm com a Gota e valem em toda resposta da gota onde estiverem ligados.", 12.5f, false, Ui.TEXTO_2);
+        TextView sub = Ui.texto(this, "Vêm com a Gota e valem em toda resposta da gota onde estiverem ligados. Toque num deles para escolher as gotas.", 12.5f, false, Ui.TEXTO_2);
         corpo.addView(sub, Ui.margem(-1, dp(2)));
         LinearLayout cat = Ui.bloco(this);
         corpo.addView(cat, Ui.margem(-1, dp(6)));
         for (int i = 0; i < catalogo.length(); i++) {
             JSONObject c = catalogo.optJSONObject(i);
-            Ui.por(cat, Ui.linha(this, letra(c.optString("icone", c.optString("nome")), c.optString("id")), c.optString("nome"),
-                    c.optString("descricao") + "\n" + nomesGotas(c.optJSONArray("em")), null, () -> ligarCatalogo(c)));
+            JSONArray em = c.optJSONArray("em");
+            boolean ligado = false;
+            for (int k = 0; em != null && k < em.length(); k++) if (nomeGota(em.optString(k)) != null) ligado = true;
+            Ui.por(cat, Ui.linha(this, letra(c.optString("nome"), c.optString("id")), c.optString("nome"),
+                    c.optString("descricao") + "\n" + nomesGotas(em), Ui.estado(this, ligado ? "ligado" : "ligar", ligado), () -> ligarCatalogo(c)));
         }
     }
 
@@ -296,12 +315,12 @@ public class HabilidadesActivity extends Activity {
         String meta = origem(o) + (o.optString("valor").startsWith("http") ? " · " + o.optString("valor") : "")
                 + (x.optString("commit").isEmpty() ? "" : " · commit " + x.optString("commit").substring(0, Math.min(7, x.optString("commit").length())))
                 + "\nRevisão " + x.optInt("revisao", 1) + (x.optString("versao").isEmpty() ? "" : " · versão " + x.optString("versao"))
-                + " · " + (x.optJSONArray("arquivos") == null ? 0 : x.optJSONArray("arquivos").length()) + " arquivo(s)";
+                + " · " + plural(x.optJSONArray("arquivos") == null ? 0 : x.optJSONArray("arquivos").length(), "arquivo", "arquivos");
         TextView m = Ui.texto(this, meta, 12.5f, false, Ui.TEXTO_2);
         m.setPadding(0, dp(8), 0, dp(4));
         f.addView(m);
         int ns = x.optJSONArray("scripts") == null ? 0 : x.optJSONArray("scripts").length();
-        if (ns > 0) f.addView(Ui.texto(this, "Traz " + ns + " script(s): as gotas com terminal podem rodá-los.", 12.5f, false, Ui.LARANJA));
+        if (ns > 0) f.addView(Ui.texto(this, "Traz " + plural(ns, "script", "scripts") + ": as gotas com terminal podem rodá-los.", 12.5f, false, Ui.LARANJA));
         f.addView(Ui.grupo(this, "Ligada nas gotas"), Ui.margem(-1, dp(10)));
         f.addView(caixasGotas(x.optJSONArray("gotas"), (gid, sim) -> new Thread(() -> {
             try { op(a("acao", "ligar", "id", id, "gota", gid, "sim", sim), 30_000); }
@@ -432,7 +451,7 @@ public class HabilidadesActivity extends Activity {
         String meta = (inf.optString("versao").isEmpty() ? "sem versão" : "versão " + inf.optString("versao"))
                 + (inf.optString("licenca").isEmpty() ? "" : " · licença: " + inf.optString("licenca"))
                 + (o.optString("commit").isEmpty() ? "" : " · commit " + o.optString("commit").substring(0, Math.min(7, o.optString("commit").length())))
-                + " · " + (p.optJSONArray("arquivos") == null ? 0 : p.optJSONArray("arquivos").length()) + " arquivo(s)"
+                + " · " + plural(p.optJSONArray("arquivos") == null ? 0 : p.optJSONArray("arquivos").length(), "arquivo", "arquivos")
                 + (ja == null ? "" : "\nJá instalada (revisão " + ja.optInt("revisao") + (ja.optString("hash").equals(p.optString("hash")) ? ", igual)" : "): esta substitui, e a anterior fica guardada"));
         TextView m = Ui.texto(this, meta, 12.5f, false, Ui.TEXTO_2);
         m.setPadding(0, dp(8), 0, dp(4));
