@@ -63,6 +63,9 @@ function dialogo(titulo, corpo, botoes = []) {
   return fechar;
 }
 
+/** Busca enquanto digita: espera 300 ms sem tecla antes de chamar fn. */
+function aoDigitar(fn, ms = 300) { let t = 0; return () => { clearTimeout(t); t = setTimeout(fn, ms); }; }
+
 function campo(rotulo, entrada) { return h('label', {}, rotulo, entrada); }
 function selGotas(atual, todas = gotasDoServ()) {
   return h('select', {}, ...todas.map(g => h('option', { value: g.id, selected: g.id === atual }, g.nome + (g.papel ? ' · ' + g.papel : ''))));
@@ -261,8 +264,9 @@ const rotuloExt = a => (a.ext || '?').slice(0, 4).toUpperCase();
 
 async function telaBiblioteca() {
   const busca = h('input', { type: 'search', placeholder: 'Buscar arquivo…', value: T.bibBusca, class: 'busca-tela' });
-  busca.addEventListener('change', () => { T.bibBusca = busca.value; C.recarregar(); });
+  busca.addEventListener('input', aoDigitar(() => { if (busca.value === T.bibBusca) return; T.bibBusca = busca.value; T.bibFoco = true; C.recarregar(); }));
   acoes(seletorServidor(), busca);
+  if (T.bibFoco) { T.bibFoco = false; busca.focus(); busca.setSelectionRange(busca.value.length, busca.value.length); }   // a tela redesenha enquanto a pessoa digita
   let r = await op('biblioteca', { tipo: T.bib, busca: T.bibBusca, escopo: T.bibEsc });
   if (T.bibEsc && !r.total && !T.bib && !T.bibBusca) { T.bibEsc = ''; r = await op('biblioteca', { tipo: T.bib, busca: T.bibBusca }); }   // a gota/o fluxo sumiu
   const nav = r.nav || { total: r.total, recentes: 0, sem_gota: 0, por_gota: {}, por_fluxo: [] };   // servidor antigo: só "Todos"
@@ -1844,15 +1848,18 @@ async function telaLoja() {
             l.length > 6 ? h('button', { class: 'link ver-tudo', onclick: ir('apps', c) }, 'Ver tudo', C.icone('seta', 13)) : null),
           h('div', { class: 'lista-apps' }, ...l.slice(0, 6).map(linhaApp)))));
       };
-      busca.addEventListener('change', async () => {
+      let vez = 0;
+      busca.addEventListener('input', aoDigitar(async () => {
+        const minha = ++vez;   // respostas atrasadas de uma busca anterior não sobrescrevem a atual
         if (!busca.value.trim()) return secoes();
         corpo.replaceChildren(h('p', { class: 'fraco' }, 'Buscando…'));
         try {
           const itens = (await op('loja_buscar', { q: busca.value })).itens || [];
+          if (minha !== vez) return;
           corpo.replaceChildren(h('div', { class: 'cat-cab' }, h('h3', {}, 'Resultados', h('span', { class: 'fraco' }, String(itens.length)))),
             itens.length ? h('div', { class: 'lista-apps' }, ...itens.map(linhaApp)) : vazio('Nada no catálogo com esse nome.', 'Tente outra palavra ou adicione uma integração personalizada.'));
-        } catch (e) { corpo.replaceChildren(h('p', { class: 'erro-txt' }, e.message)); }
-      });
+        } catch (e) { if (minha === vez) corpo.replaceChildren(h('p', { class: 'erro-txt' }, e.message)); }
+      }));
       secoes();
       nos.push(h('div', { class: 'loja-barra' }, busca, h('button', { class: 'principal', onclick: ir('custom') }, '＋ Adicionar personalizado')), corpo);
     }
