@@ -36,8 +36,15 @@ function hora(seg) {
 }
 
 let avisoT;
+/** aviso como frase: 1ª letra maiúscula e ponto final (só mexe se começar/terminar com letra ou número) */
+function frase(t) {
+  t = String(t ?? '').trim();
+  if (/^\p{Ll}/u.test(t)) t = t[0].toLocaleUpperCase('pt-BR') + t.slice(1);
+  if (/[\p{L}\p{N}]$/u.test(t)) t += '.';
+  return t;
+}
 function aviso(t) {
-  const a = $('#aviso'); a.textContent = t; a.hidden = false;
+  const a = $('#aviso'); a.textContent = frase(t); a.hidden = false;
   clearTimeout(avisoT); avisoT = setTimeout(() => { a.hidden = true; }, 4500);
 }
 

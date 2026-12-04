@@ -46,7 +46,13 @@ function hora(seg) { return new Date(seg * 1000).toLocaleString('pt-BR', { day: 
 const esperar = ms => new Promise(r => setTimeout(r, ms));
 function carregando(texto) { $('#carregando').hidden = !texto; $('#carregando-texto').textContent = texto || ''; }
 let avisoT;
-function aviso(t) { const a = $('#avisinho'); a.textContent = t; a.hidden = false; clearTimeout(avisoT); avisoT = setTimeout(() => { a.hidden = true; }, 4000); }
+function frase(t) {   // 1ª letra maiúscula e ponto final (só se começar/terminar com letra ou número)
+  t = String(t ?? '').trim();
+  if (/^\p{Ll}/u.test(t)) t = t[0].toLocaleUpperCase('pt-BR') + t.slice(1);
+  if (/[\p{L}\p{N}]$/u.test(t)) t += '.';
+  return t;
+}
+function aviso(t) { const a = $('#avisinho'); a.textContent = frase(t); a.hidden = false; clearTimeout(avisoT); avisoT = setTimeout(() => { a.hidden = true; }, 4000); }
 configurarRico({ aviso });
 
 const PLATAFORMA = { android: 'celular', linux: 'computador', windows: 'computador', mac: 'computador', vps: 'nuvem' };   // ícones de traço
