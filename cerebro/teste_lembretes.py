@@ -90,5 +90,11 @@ time.sleep(0.3)
 igual(next(f for f in S._fluxos() if f['id'] == r['fluxo']['id'])['ativo'], False, 'fluxo comum "uma vez" desliga')
 igual(S._limpar_fluxo({'gatilho': {'tipo': 'data', 'quando': 'xx'}})['gatilho'], {'tipo': 'manual'}, 'data inválida vira manual')
 
+# ----- ops por servidor (Tarefas › Lembretes no celular) -----
+r = S._SERVIR_EXTRA['lembrete_criar']({'texto': 'Op', 'quando': iso(amanha9), 'repetir': 'nao'}, {})
+igual(r['lembrete']['repetir'], 'nao', 'op lembrete_criar')
+igual(r['lembrete']['id'] in {x['id'] for x in S._SERVIR_EXTRA['lembretes']({}, {})['lembretes']}, True, 'op lembretes')
+igual(S._SERVIR_EXTRA['lembrete_apagar']({'id': r['lembrete']['id']}, {})['ok'], True, 'op lembrete_apagar')
+
 print('ok' if not falhas else f'{falhas} falha(s)')
 sys.exit(1 if falhas else 0)
