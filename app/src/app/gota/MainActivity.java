@@ -666,7 +666,7 @@ public class MainActivity extends Activity {
         Icone ic = Ui.icone(this, icone, Ui.TEXTO_2, 16);
         ((LinearLayout.LayoutParams) ic.getLayoutParams()).rightMargin = dp(8);
         l.addView(ic);
-        l.addView(Ui.umaLinha(Ui.texto(this, nome + (offline ? " · offline" : ""), 12.5f, true, Ui.TEXTO_2)), new LinearLayout.LayoutParams(0, -2, 1));
+        l.addView(Ui.umaLinha(Ui.texto(this, nome + (offline ? " · offline" : ""), 13, true, Ui.TEXTO_2)), new LinearLayout.LayoutParams(0, -2, 1));
         return l;
     }
 
@@ -716,7 +716,7 @@ public class MainActivity extends Activity {
         col.setOrientation(LinearLayout.VERTICAL);
         LinearLayout l1 = new LinearLayout(this);
         l1.setGravity(Gravity.CENTER_VERTICAL);
-        TextView nome = Ui.umaLinha(Ui.texto(this, g.nome, 14.5f, true, Ui.TEXTO));
+        TextView nome = Ui.umaLinha(Ui.texto(this, g.nome, 15, true, Ui.TEXTO));
         l1.addView(nome, new LinearLayout.LayoutParams(-2, -2, 0));
         if (!it.papel.isEmpty()) {
             TextView pp = Ui.etiqueta(this, it.papel);
@@ -724,7 +724,7 @@ public class MainActivity extends Activity {
             lp.leftMargin = dp(6);
             l1.addView(pp, lp);
         }
-        if (it.servidor != null) {   // espelho: selo com o aparelho onde a gota mora
+        if (it.servidor != null && largo()) {   // espelho: selo com o aparelho onde a gota mora (no celular o cabeçalho do grupo já diz, e o selo cortava o nome)
             LinearLayout selo = new LinearLayout(this);
             selo.setGravity(Gravity.CENTER_VERTICAL);
             selo.setPadding(dp(5), 0, dp(6), 0);
@@ -797,20 +797,22 @@ public class MainActivity extends Activity {
         LinearLayout l = new LinearLayout(this);
         l.setGravity(Gravity.CENTER_VERTICAL);
         l.setMinimumHeight(dp(56));
-        l.setPadding(dp(10), dp(8), dp(8), dp(8));
+        l.setPadding(dp(6), dp(8), dp(8), dp(8));
         l.setBackground(Ui.toque(this, 0, 8));
         FrameLayout av = new FrameLayout(this);
         GradientDrawable d = Ui.circulo(Color.TRANSPARENT);
         d.setStroke(dp(1), Ui.BORDA);
         av.setBackground(d);
         av.addView(Ui.icone(this, Icone.MAIS, Ui.TEXTO_2, 18), new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
-        LinearLayout.LayoutParams la = new LinearLayout.LayoutParams(dp(38), dp(38));
-        la.rightMargin = dp(14);
+        LinearLayout.LayoutParams la = new LinearLayout.LayoutParams(dp(40), dp(40));   // mesmo eixo e coluna de texto dos avatares
+        la.rightMargin = dp(16);
         l.addView(av, la);
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
-        col.addView(Ui.texto(this, "Adicionar gota de outro aparelho", 14, true, Ui.TEXTO_2));
-        col.addView(Ui.umaLinha(Ui.texto(this, "A mesma conversa, ao vivo, em todos os aparelhos", 12.5f, false, Ui.TEXTO_3)));
+        col.addView(Ui.texto(this, "Adicionar gota de outro aparelho", 15, true, Ui.TEXTO_2));
+        TextView sub = Ui.texto(this, "A mesma conversa, ao vivo, em todos os aparelhos", 13, false, Ui.TEXTO_3);
+        sub.setPadding(0, dp(2), 0, 0);
+        col.addView(sub);
         l.addView(col, new LinearLayout.LayoutParams(0, -2, 1));
         l.setOnClickListener(x -> adicionarEspelho());
         return l;
@@ -1588,6 +1590,8 @@ public class MainActivity extends Activity {
         LinearLayout cores = new LinearLayout(this);
         List<View> bolinhas = new ArrayList<>();
         for (String cor : Gota.CORES) {
+            // as 8 cores dividem a largura (antes 8 × 48dp passavam da tela do celular e a última era cortada); alvo de 48dp
+            FrameLayout cel = new FrameLayout(this);
             View b = new View(this);
             int[] c = Gota.cores(cor);
             GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TL_BR, c);
@@ -1604,17 +1608,19 @@ public class MainActivity extends Activity {
                     o.setBackground(od);
                 }
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(38), dp(38));
-            lp.rightMargin = dp(10);
-            cores.addView(b, lp);
+            b.setContentDescription("Cor " + cor);
+            cel.addView(b, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
+            cel.setOnClickListener(v -> b.performClick());
+            cores.addView(cel, new LinearLayout.LayoutParams(0, dp(48), 1));
             bolinhas.add(b);
         }
         lista.addView(cores);
 
         lista.addView(titulo("Provedor"));
         Spinner prov = new Spinner(this, Spinner.MODE_DROPDOWN);
-        prov.setBackground(Ui.contorno(this, CARTAO, 8));
-        prov.setPadding(dp(6), dp(6), dp(6), dp(6));
+        prov.setBackground(Ui.fundoLista(this));
+        prov.setPopupBackgroundDrawable(Ui.contorno(this, Ui.ELEVADO, 10));
+        prov.setPadding(dp(2), 0, dp(40), 0);
         List<String> ids = new ArrayList<>(), nomes = new ArrayList<>();
         for (int i = 0; i < provedores.length(); i++) {
             JSONObject p = provedores.optJSONObject(i);
@@ -1622,24 +1628,19 @@ public class MainActivity extends Activity {
             nomes.add(p.optString("nome") + (p.optBoolean("pronto") || p.optString("id").equals("auto") ? ""
                     : p.optBoolean("precisa_chave") ? "  (precisa de chave)" : "  (conecte a conta)"));
         }
-        ArrayAdapter<String> pa = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, nomes) {
-            @Override public View getView(int i, View cv, ViewGroup p) {
-                TextView t = (TextView) super.getView(i, cv, p); t.setTextColor(Color.WHITE); t.setTextSize(15); return t;
-            }
-        };
-        pa.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        prov.setAdapter(pa);
+        prov.setAdapter(Ui.adaptadorLista(this, nomes));
         prov.setSelection(Math.max(0, ids.indexOf(g.provedor)));
-        lista.addView(prov, new LinearLayout.LayoutParams(-1, dp(52)));
+        lista.addView(prov, new LinearLayout.LayoutParams(-1, dp(48)));
         TextView aviso = texto("", 13, false, TEXTO_2);
         lista.addView(aviso);
 
         TextView tituloConta = titulo("Conta");
         lista.addView(tituloConta);
         Spinner conta = new Spinner(this, Spinner.MODE_DROPDOWN);
-        conta.setBackground(Ui.contorno(this, CARTAO, 8));
-        conta.setPadding(dp(6), dp(6), dp(6), dp(6));
-        lista.addView(conta, new LinearLayout.LayoutParams(-1, dp(52)));
+        conta.setBackground(Ui.fundoLista(this));
+        conta.setPopupBackgroundDrawable(Ui.contorno(this, Ui.ELEVADO, 10));
+        conta.setPadding(dp(2), 0, dp(40), 0);
+        lista.addView(conta, new LinearLayout.LayoutParams(-1, dp(48)));
         List<String> idsConta = new ArrayList<>();
         Runnable montarContas = () -> {
             idsConta.clear();
@@ -1672,7 +1673,9 @@ public class MainActivity extends Activity {
         modelo.setTextSize(15);
         modelo.setSingleLine(true);
         modelo.setThreshold(0);
-        modelo.setBackground(Ui.contorno(this, CARTAO, 8));
+        modelo.setBackground(Ui.contorno(this, Ui.PAINEL, 10));
+        modelo.setDropDownBackgroundDrawable(Ui.contorno(this, Ui.ELEVADO, 10));
+        modelo.setMinHeight(dp(48));
         modelo.setPadding(dp(14), dp(12), dp(14), dp(12));
         modelo.setOnClickListener(v -> modelo.showDropDown());
         lista.addView(modelo);
@@ -1711,13 +1714,15 @@ public class MainActivity extends Activity {
 
         lista.addView(titulo("Roupinha"));
         // em várias linhas (numa fileira só, "Óculos de coração" e as seguintes ficavam cortadas na borda)
-        ViewGroup roupas = Ui.quebra(this, 6);
+        ViewGroup roupas = Ui.quebra(this, 8);
         lista.addView(roupas, new LinearLayout.LayoutParams(-1, -2));
         List<TextView> chips = new ArrayList<>();
         for (int k = 0; k < Gota.ROUPAS.length; k++) {
             String id = Gota.ROUPAS[k];
             TextView t = texto(Gota.nomeRoupa(k), 14, false, Color.WHITE);
-            t.setPadding(dp(14), dp(8), dp(14), dp(8));
+            t.setPadding(dp(14), 0, dp(14), 0);
+            t.setGravity(Gravity.CENTER_VERTICAL);
+            t.setMinHeight(dp(40));
             t.setTag(id);
             t.setOnClickListener(v -> {
                 g.roupa = id;
@@ -1769,13 +1774,7 @@ public class MainActivity extends Activity {
     }
 
     private ArrayAdapter<String> adaptadorBranco(List<String> itens) {
-        ArrayAdapter<String> a = new ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, itens) {
-            @Override public View getView(int i, View cv, ViewGroup p) {
-                TextView t = (TextView) super.getView(i, cv, p); t.setTextColor(Color.WHITE); t.setTextSize(15); return t;
-            }
-        };
-        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        return a;
+        return Ui.adaptadorLista(this, itens);
     }
 
     private void salvar(Gota g, boolean voltar) {
