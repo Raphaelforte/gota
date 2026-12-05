@@ -33,7 +33,9 @@ public class Icone extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-        float w = Math.min(getWidth(), getHeight()), cx = getWidth() / 2f, cy = getHeight() / 2f, s = w * 0.2f;
+        // respeita o padding: botões com alvo de toque grande mantêm o desenho do tamanho da área de dentro
+        int lw = getWidth() - getPaddingLeft() - getPaddingRight(), lh = getHeight() - getPaddingTop() - getPaddingBottom();
+        float w = Math.min(lw, lh), cx = getPaddingLeft() + lw / 2f, cy = getPaddingTop() + lh / 2f, s = w * 0.2f;
         p.setColor(cor);
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeJoin(Paint.Join.ROUND);

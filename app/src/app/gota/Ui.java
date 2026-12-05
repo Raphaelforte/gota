@@ -59,8 +59,8 @@ final class Ui {
 
     /** Cabeçalho de grupo: pequeno, cinza, semibold (como "Você", "Avisos" nas Configurações do PC). */
     static TextView grupo(Context c, String s) {
-        TextView t = texto(c, s, 12.5f, true, TEXTO_2);
-        t.setPadding(dp(c, 4), dp(c, 18), dp(c, 4), dp(c, 6));
+        TextView t = texto(c, s, 13, true, TEXTO_2);
+        t.setPadding(0, dp(c, 20), 0, dp(c, 8));
         return t;
     }
 
@@ -90,19 +90,20 @@ final class Ui {
         return new RippleDrawable(ColorStateList.valueOf(0x1FFFFFFF), base, fundo(c, Color.WHITE, raio));
     }
 
-    /** Botão: principal = claro com texto quase preto; secundário = contorno fino. Altura 40dp, raio 8dp. */
+    /** Botão: principal = claro com texto quase preto; secundário = contorno fino. Altura 48dp (alvo de toque), raio 10dp. */
     static TextView botao(Context c, String s, boolean principal, Runnable acao) {
-        TextView b = texto(c, s, 14, true, principal ? ESCURO : TEXTO);
+        TextView b = texto(c, s, 15, true, principal ? ESCURO : TEXTO);
+        b.setEllipsize(TextUtils.TruncateAt.END);
         b.setGravity(Gravity.CENTER);
         b.setSingleLine(true);
-        GradientDrawable g = principal ? fundo(c, CLARO, 8) : contorno(c, 0x00000000, 8);
+        GradientDrawable g = principal ? fundo(c, CLARO, 10) : contorno(c, 0x00000000, 10);
         if (!principal) g.setStroke(Math.max(1, dp(c, 1)), 0x29FFFFFF);
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(principal ? 0x22000000 : 0x1FFFFFFF), g, null));
-        b.setPadding(dp(c, 14), 0, dp(c, 14), 0);
-        b.setMinHeight(dp(c, 40));
+        b.setPadding(dp(c, 16), 0, dp(c, 16), 0);
+        b.setMinHeight(dp(c, 48));
         b.setOnClickListener(v -> { if (acao != null) acao.run(); });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(c, 40));
-        lp.topMargin = dp(c, 10);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(c, 48));
+        lp.topMargin = dp(c, 12);
         b.setLayoutParams(lp);
         return b;
     }
@@ -110,10 +111,11 @@ final class Ui {
     /** Botão pequeno para a direita de uma linha (ex.: "Ligar", "Abrir"). */
     static TextView botaoLinha(Context c, String s, boolean principal, Runnable acao) {
         TextView b = botao(c, s, principal, acao);
-        b.setTextSize(13);
-        b.setPadding(dp(c, 12), 0, dp(c, 12), 0);
-        b.setLayoutParams(new LinearLayout.LayoutParams(-2, dp(c, 32)));
-        b.setMinHeight(dp(c, 32));
+        b.setTextSize(14);
+        b.setPadding(dp(c, 14), 0, dp(c, 14), 0);
+        b.setLayoutParams(new LinearLayout.LayoutParams(-2, dp(c, 40)));
+        b.setMinHeight(dp(c, 40));
+        b.setMinWidth(dp(c, 48));
         return b;
     }
 
@@ -137,7 +139,7 @@ final class Ui {
     static void por(LinearLayout bloco, View linha) {
         if (bloco.getChildCount() > 0) {
             View f = fio(c(bloco));
-            ((LinearLayout.LayoutParams) f.getLayoutParams()).leftMargin = dp(c(bloco), 14);
+            ((LinearLayout.LayoutParams) f.getLayoutParams()).leftMargin = dp(c(bloco), 16);
             bloco.addView(f);
         }
         bloco.addView(linha);
@@ -153,8 +155,8 @@ final class Ui {
         LinearLayout l = new LinearLayout(c);
         l.setGravity(Gravity.CENTER_VERTICAL);
         l.setBaselineAligned(false);
-        l.setMinimumHeight(dp(c, 56));
-        l.setPadding(dp(c, 14), dp(c, 10), dp(c, 12), dp(c, 10));
+        l.setMinimumHeight(dp(c, 60));
+        l.setPadding(dp(c, 16), dp(c, 12), dp(c, 14), dp(c, 12));
         if (esquerda != null) {
             LinearLayout.LayoutParams le = esquerda.getLayoutParams() instanceof LinearLayout.LayoutParams
                     ? (LinearLayout.LayoutParams) esquerda.getLayoutParams() : new LinearLayout.LayoutParams(dp(c, 20), dp(c, 20));
@@ -163,10 +165,10 @@ final class Ui {
         }
         LinearLayout t = new LinearLayout(c);
         t.setOrientation(LinearLayout.VERTICAL);
-        TextView tt = texto(c, titulo, 14.5f, false, TEXTO);
+        TextView tt = texto(c, titulo, 15, false, TEXTO);
         t.addView(tt);
         if (descricao != null && !descricao.isEmpty()) {
-            TextView d = texto(c, descricao, 12.5f, false, TEXTO_2);
+            TextView d = texto(c, descricao, 13, false, TEXTO_2);
             d.setPadding(0, dp(c, 2), 0, 0);
             t.addView(d);
         }
@@ -202,15 +204,14 @@ final class Ui {
         return i;
     }
 
-    /** Botão só de ícone (32dp, fundo que acende ao tocar). */
+    /** Botão só de ícone: o desenho do tamanho de antes (área de 36dp) num alvo de toque de 48dp (fundo redondo que acende ao tocar). */
     static Icone botaoIcone(Context c, int tipo, String descricao, Runnable acao) {
         Icone i = new Icone(c, tipo, TEXTO);
         i.setContentDescription(descricao);
         i.setPadding(dp(c, 6), dp(c, 6), dp(c, 6), dp(c, 6));
-        i.setBackground(toque(c, 0, 8));
+        i.setBackground(toque(c, 0, 24));
         i.setOnClickListener(v -> acao.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(c, 36), dp(c, 36));
-        lp.leftMargin = dp(c, 2);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(c, 48), dp(c, 48));
         i.setLayoutParams(lp);
         return i;
     }
@@ -227,7 +228,7 @@ final class Ui {
         TextView t = texto(c, s, 11, false, TEXTO_2);
         t.setSingleLine(true);
         t.setBackground(fundo(c, ELEVADO, 4));
-        t.setPadding(dp(c, 6), dp(c, 1), dp(c, 6), dp(c, 1));
+        t.setPadding(dp(c, 6), dp(c, 2), dp(c, 6), dp(c, 2));
         return t;
     }
 
@@ -246,16 +247,16 @@ final class Ui {
             LinearLayout col = new LinearLayout(c);
             col.setOrientation(LinearLayout.VERTICAL);
             col.setGravity(Gravity.CENTER_HORIZONTAL);
-            TextView t = texto(c, a[1], 14, on, on ? TEXTO : TEXTO_2);
+            TextView t = texto(c, a[1], 15, on, on ? TEXTO : TEXTO_2);
             t.setSingleLine(true);
-            t.setPadding(dp(c, 2), dp(c, 8), dp(c, 2), dp(c, 8));
+            t.setPadding(dp(c, 4), dp(c, 12), dp(c, 4), dp(c, 12));
             col.addView(t);
             View sub = new View(c);
             sub.setBackground(fundo(c, on ? TEXTO : 0x00000000, 1));
             col.addView(sub, new LinearLayout.LayoutParams(-1, dp(c, 2)));
             col.setOnClickListener(v -> escolher.accept(a[0]));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.rightMargin = dp(c, 18);
+            lp.rightMargin = dp(c, 16);
             l.addView(col, lp);
             if (on) sel[0] = col;
         }
@@ -313,8 +314,11 @@ final class Ui {
         l.setPadding(dp(c, 2), dp(c, 2), dp(c, 2), dp(c, 2));
         java.util.List<TextView> ts = new java.util.ArrayList<>();
         for (String[] a : itens) {
-            TextView t = texto(c, a[1], 13, true, TEXTO_2);
+            TextView t = texto(c, a[1], 14, true, TEXTO_2);
             t.setGravity(Gravity.CENTER);
+            t.setSingleLine(true);
+            t.setEllipsize(TextUtils.TruncateAt.END);
+            t.setMinHeight(dp(c, 36));
             t.setPadding(dp(c, 12), dp(c, 6), dp(c, 12), dp(c, 6));
             t.setTag(a[0]);
             ts.add(t);
@@ -334,36 +338,93 @@ final class Ui {
         return l;
     }
 
+    /** Seta "▾" desenhada (para a lista suspensa sem o fundo padrão do Android). */
+    private static final class Seta extends android.graphics.drawable.Drawable {
+        private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final float d;
+        Seta(Context c) { d = c.getResources().getDisplayMetrics().density; p.setColor(TEXTO_2); p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeWidth(1.8f * d); p.setStrokeCap(android.graphics.Paint.Cap.ROUND); p.setStrokeJoin(android.graphics.Paint.Join.ROUND); }
+        @Override public void draw(android.graphics.Canvas k) {
+            android.graphics.Rect b = getBounds();
+            float cx = b.right - 22 * d, cy = b.exactCenterY();
+            android.graphics.Path pt = new android.graphics.Path();
+            pt.moveTo(cx - 5 * d, cy - 2.5f * d); pt.lineTo(cx, cy + 2.5f * d); pt.lineTo(cx + 5 * d, cy - 2.5f * d);
+            k.drawPath(pt, p);
+        }
+        @Override public void setAlpha(int a) {}
+        @Override public void setColorFilter(android.graphics.ColorFilter f) {}
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    /** Fundo de lista suspensa: o mesmo contorno dos campos, com a seta à direita. */
+    static android.graphics.drawable.Drawable fundoLista(Context c) {
+        return new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[]{contorno(c, PAINEL, 10), new Seta(c)});
+    }
+
+    /**
+     * Lista suspensa no padrão dos campos (48dp, contorno, texto 15sp, seta à direita, menu grafite).
+     * Use sp.setAdapter(Ui.adaptadorLista(...)) para trocar os itens depois.
+     */
+    static android.widget.Spinner listaSuspensa(Context c, java.util.List<String> itens) {
+        android.widget.Spinner sp = new android.widget.Spinner(c, android.widget.Spinner.MODE_DROPDOWN);
+        sp.setBackground(fundoLista(c));
+        sp.setPopupBackgroundDrawable(contorno(c, ELEVADO, 10));
+        sp.setPadding(dp(c, 2), 0, dp(c, 40), 0);
+        sp.setMinimumHeight(dp(c, 48));
+        sp.setAdapter(adaptadorLista(c, itens));
+        return sp;
+    }
+
+    static android.widget.ArrayAdapter<String> adaptadorLista(Context c, java.util.List<String> itens) {
+        android.widget.ArrayAdapter<String> a = new android.widget.ArrayAdapter<String>(c, android.R.layout.simple_spinner_item, itens) {
+            @Override public View getView(int i, View cv, ViewGroup p) {
+                TextView t = (TextView) super.getView(i, cv, p);
+                t.setTextColor(TEXTO); t.setTextSize(15); t.setSingleLine(true); t.setEllipsize(TextUtils.TruncateAt.END);
+                t.setPadding(dp(c, 12), dp(c, 12), 0, dp(c, 12));
+                return t;
+            }
+            @Override public View getDropDownView(int i, View cv, ViewGroup p) {
+                TextView t = (TextView) super.getDropDownView(i, cv, p);
+                t.setTextColor(TEXTO); t.setTextSize(15); t.setMinHeight(dp(c, 48));
+                t.setPadding(dp(c, 16), 0, dp(c, 16), 0);
+                return t;
+            }
+        };
+        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        return a;
+    }
+
     static EditText campo(Context c, String dica, String valor) {
         EditText e = new EditText(c);
         e.setHint(dica);
         if (valor != null) e.setText(valor);
         e.setTextColor(TEXTO);
         e.setHintTextColor(TEXTO_3);
-        e.setTextSize(14.5f);
-        e.setBackground(contorno(c, PAINEL, 8));
-        e.setPadding(dp(c, 12), dp(c, 10), dp(c, 12), dp(c, 10));
+        e.setTextSize(15);
+        e.setBackground(contorno(c, PAINEL, 10));
+        e.setMinHeight(dp(c, 48));
+        e.setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 12));
         e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         return e;
     }
 
-    /** Campo de busca com lupa (altura 40dp). */
+    /** Campo de busca com lupa (altura 48dp). */
     static LinearLayout busca(Context c, String dica, EditText[] saida) {
         LinearLayout l = new LinearLayout(c);
         l.setGravity(Gravity.CENTER_VERTICAL);
-        l.setBackground(contorno(c, PAINEL, 8));
-        l.setPadding(dp(c, 10), 0, dp(c, 6), 0);
+        l.setBackground(contorno(c, PAINEL, 24));
+        l.setPadding(dp(c, 14), 0, dp(c, 8), 0);
         l.addView(icone(c, Icone.BUSCA, TEXTO_3, 18));
         EditText e = new EditText(c);
         e.setHint(dica);
         e.setTextColor(TEXTO);
         e.setHintTextColor(TEXTO_3);
-        e.setTextSize(14);
+        e.setTextSize(15);
         e.setSingleLine(true);
         e.setBackground(null);
-        e.setPadding(dp(c, 8), 0, 0, 0);
+        e.setPadding(dp(c, 10), 0, 0, 0);
         e.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
-        l.addView(e, new LinearLayout.LayoutParams(0, dp(c, 40), 1));
+        l.addView(e, new LinearLayout.LayoutParams(0, dp(c, 48), 1));
         if (saida != null) saida[0] = e;
         return l;
     }
@@ -393,10 +454,10 @@ final class Ui {
         l.setMinimumHeight(dp(a, 48));
         if (voltar) {
             Icone v = botaoIcone(a, Icone.VOLTAR, "Voltar", a::onBackPressed);
-            ((LinearLayout.LayoutParams) v.getLayoutParams()).leftMargin = -dp(a, 8);
+            ((LinearLayout.LayoutParams) v.getLayoutParams()).leftMargin = -dp(a, 12);
             l.addView(v);
         }
-        TextView t = texto(a, titulo, 20, true, TEXTO);
+        TextView t = texto(a, titulo, 22, true, TEXTO);
         t.setPadding(voltar ? dp(a, 4) : 0, 0, 0, 0);
         umaLinha(t);
         l.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
@@ -454,7 +515,7 @@ final class Ui {
         l.addView(fio(c));
         LinearLayout fila = new LinearLayout(c);
         fila.setGravity(Gravity.CENTER_VERTICAL);
-        fila.setPadding(dp(c, 6), dp(c, 6), dp(c, 6), dp(c, 6));
+        fila.setPadding(dp(c, 4), dp(c, 4), dp(c, 4), dp(c, 4));
         for (int i = 0; i < itens.length; i++) {
             String id = itens[i][0];
             boolean on = id.equals(ativo);
@@ -464,12 +525,13 @@ final class Ui {
             col.setPadding(0, dp(c, 4), 0, dp(c, 4));
             col.setBackground(toque(c, 0, 12));
             FrameLayout pil = new FrameLayout(c);
-            if (on) pil.setBackground(fundo(c, ELEVADO, 15));
+            if (on) pil.setBackground(fundo(c, ELEVADO, 16));
             Icone ic = new Icone(c, icones[i], on ? TEXTO : TEXTO_2);
             pil.addView(ic, new FrameLayout.LayoutParams(dp(c, 22), dp(c, 22), Gravity.CENTER));
-            col.addView(pil, new LinearLayout.LayoutParams(dp(c, 56), dp(c, 30)));
-            TextView t = texto(c, itens[i][1], 11.5f, on, on ? TEXTO : TEXTO_2);
+            col.addView(pil, new LinearLayout.LayoutParams(dp(c, 60), dp(c, 32)));
+            TextView t = texto(c, itens[i][1], 12, on, on ? TEXTO : TEXTO_2);
             t.setSingleLine(true);
+            t.setGravity(Gravity.CENTER);   // o rótulo ocupa a largura da coluna: sem isto ficava encostado à esquerda
             t.setPadding(0, dp(c, 3), 0, 0);
             col.addView(t);
             col.setContentDescription(itens[i][1] + (on ? " (aberta)" : ""));
@@ -501,11 +563,11 @@ final class Ui {
             q.setMinimumHeight(dp(c, 96));
             q.setBackground(new RippleDrawable(ColorStateList.valueOf(0x1FFFFFFF), contorno(c, PAINEL, 12), null));
             q.addView(icone(c, icones[i], TEXTO, 24));
-            TextView t = umaLinha(texto(c, itens[i][0], 14, true, TEXTO));
+            TextView t = umaLinha(texto(c, itens[i][0], 15, true, TEXTO));
             t.setPadding(0, dp(c, 10), 0, 0);
             q.addView(t);
             if (itens[i][1] != null && !itens[i][1].isEmpty()) {
-                TextView d = texto(c, itens[i][1], 11.5f, false, TEXTO_2);
+                TextView d = texto(c, itens[i][1], 12, false, TEXTO_2);
                 d.setMaxLines(2);
                 d.setEllipsize(TextUtils.TruncateAt.END);
                 d.setPadding(0, dp(c, 2), 0, 0);
@@ -529,7 +591,7 @@ final class Ui {
     /** Controle segmentado de largura inteira (Tópicos | Fluxos | Lembretes), padrão da janela do PC. */
     static LinearLayout segmentosLargos(Context c, String[][] itens, String ativo, java.util.function.Consumer<String> escolher) {
         LinearLayout l = segmentos(c, itens, ativo, escolher);
-        for (int i = 0; i < l.getChildCount(); i++) l.getChildAt(i).setLayoutParams(new LinearLayout.LayoutParams(0, dp(c, 34), 1));
+        for (int i = 0; i < l.getChildCount(); i++) l.getChildAt(i).setLayoutParams(new LinearLayout.LayoutParams(0, dp(c, 40), 1));
         return l;
     }
 
@@ -590,8 +652,8 @@ final class Ui {
         GradientDrawable g = fundo(a, 0x00000000, 8);
         g.setStroke(Math.max(1, dp(a, 1)), 0x29FFFFFF);
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x1FFFFFFF), g, null));
-        b.setPadding(dp(a, 9), 0, dp(a, 6), 0);
-        b.setMinimumHeight(dp(a, 34));
+        b.setPadding(dp(a, 12), 0, dp(a, 8), 0);
+        b.setMinimumHeight(dp(a, 40));
         Runnable[] desenhar = new Runnable[1];
         desenhar[0] = () -> {
             b.removeAllViews();
@@ -642,7 +704,7 @@ final class Ui {
             boolean on = id.equals(atual);
             LinearLayout l = new LinearLayout(a);
             l.setGravity(Gravity.CENTER_VERTICAL);
-            l.setMinimumHeight(dp(a, 44));
+            l.setMinimumHeight(dp(a, 48));
             l.setPadding(dp(a, 14), 0, dp(a, 12), 0);
             l.setBackground(toque(a, 0, 0));
             Icone ic = icone(a, iconePlataforma(s), on ? TEXTO : TEXTO_2, 18);
@@ -658,7 +720,7 @@ final class Ui {
         m.addView(f);
         LinearLayout g = new LinearLayout(a);
         g.setGravity(Gravity.CENTER_VERTICAL);
-        g.setMinimumHeight(dp(a, 44));
+        g.setMinimumHeight(dp(a, 48));
         g.setPadding(dp(a, 14), 0, dp(a, 12), 0);
         g.setBackground(toque(a, 0, 0));
         Icone gi = icone(a, Icone.CONFIG, TEXTO_2, 18);
@@ -682,17 +744,20 @@ final class Ui {
     static LinearLayout cabecalho(Activity a, String titulo, Runnable voltar, View... direita) {
         LinearLayout l = new LinearLayout(a);
         l.setGravity(Gravity.CENTER_VERTICAL);
-        l.setMinimumHeight(dp(a, 52));
-        l.setPadding(dp(a, voltar != null ? 6 : 16), dp(a, 4), dp(a, 12), dp(a, 4));
+        l.setMinimumHeight(dp(a, 56));
+        // margem de 16dp até o desenho: o ‹ e os botões de ícone têm 12dp de folga dentro do alvo de 48dp
+        View ult = null;
+        for (View v : direita) if (v != null) ult = v;
+        l.setPadding(dp(a, voltar != null ? 4 : 16), dp(a, 4), dp(a, ult instanceof Icone ? 4 : 16), dp(a, 4));
         if (voltar != null) l.addView(botaoIcone(a, Icone.VOLTAR, "Voltar", voltar));
-        TextView t = umaLinha(texto(a, titulo, 20, true, TEXTO));
-        t.setPadding(voltar != null ? dp(a, 4) : 0, 0, dp(a, 8), 0);
+        TextView t = umaLinha(texto(a, titulo, 22, true, TEXTO));
+        t.setPadding(0, 0, dp(a, 8), 0);
         l.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
         for (View v : direita) if (v != null) {
             soltar(v);
             LinearLayout.LayoutParams lp = v.getLayoutParams() instanceof LinearLayout.LayoutParams
                     ? (LinearLayout.LayoutParams) v.getLayoutParams() : new LinearLayout.LayoutParams(-2, -2);
-            lp.leftMargin = dp(a, 6);
+            lp.leftMargin = v instanceof Icone ? 0 : dp(a, 8);
             l.addView(v, lp);
         }
         return l;
