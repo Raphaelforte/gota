@@ -119,16 +119,18 @@ public class ContaActivity extends Activity {
         bt.setBackground(g);
         bt.setStateListAnimator(null);
         bt.setOnClickListener(v -> acao.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(44));
-        lp.topMargin = dp(10);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(48));
+        lp.topMargin = dp(12);
         bt.setLayoutParams(lp);
         return bt;
     }
 
     private TextView acao(String s, int cor, Runnable r) {
-        TextView t = texto(s, 13, true, cor);
-        t.setBackground(fundo(0xFF29292D, 14));
-        t.setPadding(dp(12), dp(6), dp(12), dp(6));
+        TextView t = texto(s, 14, true, cor);
+        t.setBackground(fundo(0xFF29292D, 20));
+        t.setPadding(dp(14), 0, dp(14), 0);
+        t.setGravity(android.view.Gravity.CENTER);
+        t.setMinHeight(dp(40));   // alvo de toque (com 13sp e 6dp de folga ficava com ~30dp)
         t.setOnClickListener(v -> r.run());
         return t;
     }

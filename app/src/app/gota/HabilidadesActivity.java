@@ -60,9 +60,9 @@ public class HabilidadesActivity extends Activity {
         LinearLayout topo = Ui.cabecalho(this, "Habilidades", this::onBackPressed, Ui.seletorServidor(this, id -> { serv = id; carregar(); }));
         raiz.addView(topo, Ui.sangrar(this));
         LinearLayout acoes = new LinearLayout(this);
-        acoes.addView(Ui.botao(this, "＋ Instalar", true, this::instalar), new LinearLayout.LayoutParams(0, dp(40), 1));
+        acoes.addView(Ui.botao(this, "＋ Instalar", true, this::instalar), new LinearLayout.LayoutParams(0, dp(48), 1));
         TextView criar = Ui.botao(this, "Criar de uma conversa", false, this::criarDaConversa);
-        LinearLayout.LayoutParams lc = new LinearLayout.LayoutParams(0, dp(40), 1);
+        LinearLayout.LayoutParams lc = new LinearLayout.LayoutParams(0, dp(48), 1);
         lc.leftMargin = dp(8);
         acoes.addView(criar, lc);
         raiz.addView(acoes, Ui.margem(-1, dp(6)));

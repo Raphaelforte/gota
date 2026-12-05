@@ -131,7 +131,9 @@ final class PainelMais {
         GradientDrawable g = Ui.fundo(act, ativo ? Ui.ELEVADO : 0x00000000, 8);
         g.setStroke(Math.max(1, dp(1)), ativo ? 0x33FFFFFF : Ui.BORDA);
         t.setBackground(g);
-        t.setPadding(dp(11), dp(6), dp(11), dp(6));
+        t.setPadding(dp(12), 0, dp(12), 0);
+        t.setGravity(Gravity.CENTER);
+        t.setMinHeight(dp(36));
         t.setOnClickListener(v -> r.run());
         return t;
     }
@@ -146,11 +148,14 @@ final class PainelMais {
 
     /** Ação pequena com contorno (Rodar, Desligar, Apagar…): a cor só no texto. */
     private TextView acao(String s, int cor, Runnable r) {
-        TextView t = Ui.texto(act, s, 13, true, cor == ROXO ? Ui.TEXTO : cor);
-        GradientDrawable g = Ui.fundo(act, 0x00000000, 8);
+        TextView t = Ui.texto(act, s, 14, true, cor == ROXO ? Ui.TEXTO : cor);
+        GradientDrawable g = Ui.fundo(act, 0x00000000, 10);
         g.setStroke(Math.max(1, dp(1)), 0x29FFFFFF);
         t.setBackground(g);
-        t.setPadding(dp(11), dp(5), dp(11), dp(5));
+        t.setSingleLine(true);
+        t.setGravity(Gravity.CENTER);
+        t.setMinHeight(dp(40));   // alvo de toque: com 13sp e 5dp de folga ficava com ~28dp
+        t.setPadding(dp(14), 0, dp(14), 0);
         t.setOnClickListener(v -> { if (r != null) r.run(); });
         return t;
     }
@@ -172,7 +177,7 @@ final class PainelMais {
         LinearLayout l = new LinearLayout(act);
         l.setOrientation(LinearLayout.VERTICAL);
         l.setBackground(Ui.contorno(act, CARTAO, 10));
-        l.setPadding(dp(14), dp(10), dp(14), dp(12));
+        l.setPadding(dp(16), dp(12), dp(16), dp(14));
         l.setLayoutParams(margemTopo(-1, dp(8)));
         return l;
     }
@@ -181,9 +186,9 @@ final class PainelMais {
     private LinearLayout linhaBloco() {
         LinearLayout l = new LinearLayout(act);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setMinimumHeight(dp(52));
+        l.setMinimumHeight(dp(56));
         l.setGravity(Gravity.CENTER_VERTICAL);
-        l.setPadding(dp(14), dp(9), dp(14), dp(9));
+        l.setPadding(dp(16), dp(10), dp(16), dp(10));
         return l;
     }
 
@@ -198,8 +203,8 @@ final class PainelMais {
     private LinearLayout linhaTabela(String rotulo, int corRotulo, String... valores) {
         LinearLayout l = new LinearLayout(act);
         l.setGravity(Gravity.CENTER_VERTICAL);
-        l.setMinimumHeight(dp(44));
-        l.setPadding(dp(14), dp(6), dp(14), dp(6));
+        l.setMinimumHeight(dp(48));
+        l.setPadding(dp(16), dp(6), dp(16), dp(6));
         l.addView(Ui.umaLinha(Ui.texto(act, rotulo, 14, false, corRotulo)), new LinearLayout.LayoutParams(0, -2, 1));
         for (int i = 0; i < valores.length; i++) {
             TextView v = Ui.texto(act, valores[i], 13, i == valores.length - 1, i == valores.length - 1 ? Ui.TEXTO : Ui.TEXTO_2);
@@ -229,8 +234,13 @@ final class PainelMais {
     private LinearLayout caixaDialogo(View... vs) {
         LinearLayout l = new LinearLayout(act);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setPadding(dp(20), dp(8), dp(20), 0);
-        for (View v : vs) if (v != null) l.addView(v);
+        l.setPadding(dp(24), dp(4), dp(24), 0);   // alinhado ao título do diálogo (24dp)
+        for (View v : vs) if (v == null) continue; else {
+            android.view.ViewGroup.LayoutParams lp = v.getLayoutParams();
+            LinearLayout.LayoutParams ll = lp instanceof LinearLayout.LayoutParams ? (LinearLayout.LayoutParams) lp : new LinearLayout.LayoutParams(-1, -2);
+            if (l.getChildCount() > 0 && ll.topMargin == 0) ll.topMargin = dp(10);
+            l.addView(v, ll);
+        }
         return l;
     }
 
@@ -362,12 +372,8 @@ final class PainelMais {
     private Spinner escolhaDeGota(List<String[]> gs) {
         List<String> nomes = new ArrayList<>();
         for (String[] g : gs) nomes.add(g[1]);
-        Spinner sp = new Spinner(act);
-        ArrayAdapter<String> ad = new ArrayAdapter<>(act, android.R.layout.simple_spinner_item, nomes);
-        ad.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        sp.setAdapter(ad);
-        sp.setBackground(fundo(CARTAO_2, 14));
-        sp.setLayoutParams(margemTopo(-1, dp(8)));
+        Spinner sp = Ui.listaSuspensa(act, nomes);
+        sp.setLayoutParams(margemTopo(-1, dp(6)));
         return sp;
     }
 
@@ -657,8 +663,8 @@ final class PainelMais {
         LinearLayout bts = new LinearLayout(act);
         TextView btNovo = botao("＋ Novo de um modelo", true, () -> escolherModelo(modelos));
         TextView ed = botao("Abrir o editor", false, this::abrirEditor);
-        bts.addView(btNovo, new LinearLayout.LayoutParams(0, dp(40), 1));
-        LinearLayout.LayoutParams le = new LinearLayout.LayoutParams(0, dp(40), 1);
+        bts.addView(btNovo, new LinearLayout.LayoutParams(0, dp(48), 1));
+        LinearLayout.LayoutParams le = new LinearLayout.LayoutParams(0, dp(48), 1);
         le.leftMargin = dp(8);
         bts.addView(ed, le);
         corpo.addView(bts, margemTopo(-1, dp(10)));
