@@ -1191,14 +1191,35 @@ public class FloatService extends Service {
             return d;
         }
 
+        /** Botão redondo: o círculo tem "tam" dp, mas o alvo de toque tem pelo menos 44dp (a folga fica transparente). */
         View botaoIcone(int tipo, int tam, GradientDrawable bg, Runnable acao) {
             Icone i = new Icone(tela, tipo);
-            i.setBackground(bg);
+            int alvo = Math.max(tam, 44), folga = dp((alvo - tam) / 2f);
+            i.setBackground(new android.graphics.drawable.InsetDrawable(bg, folga));
+            i.setPadding(folga, folga, folga, folga);
             i.setOnClickListener(v -> acao.run());
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(tam), dp(tam));
-            lp.leftMargin = dp(6);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(alvo), dp(alvo));
+            lp.leftMargin = dp(alvo > tam ? 0 : 6);
             i.setLayoutParams(lp);
             return i;
+        }
+
+        /** Celular (tela estreita): menos botões soltos no topo e no campo, para o nome e o texto caberem. */
+        boolean estreito() {
+            android.util.DisplayMetrics m = tela.getResources().getDisplayMetrics();
+            return Math.min(m.widthPixels, m.heightPixels) / m.density < 600;
+        }
+
+        void trocarTeclado() {
+            fecharPainel(true);
+            boolean ligado = false;
+            for (android.view.inputmethod.InputMethodInfo i : getSystemService(android.view.inputmethod.InputMethodManager.class).getEnabledInputMethodList())
+                if (i.getPackageName().equals(getPackageName())) ligado = true;
+            // Teclado da Gota ligado: a lista para trocar de teclado. Desligado: o app explica o que é antes (não pula direto
+            // para os ajustes de teclado do Android, que pareciam não ter nada a ver)
+            if (ligado) startActivity(new Intent(FloatService.this, TrocarTeclado.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            else startActivity(new Intent(FloatService.this, MainActivity.class).putExtra("teclado", true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
         }
 
         void construirPainel() {
@@ -1249,19 +1270,15 @@ public class FloatService extends Service {
             nomes.addView(status);
             topo.addView(nomes, new LinearLayout.LayoutParams(0, -2, 1));
             int bgTopo = Color.argb(22, 255, 255, 255);
-            topo.addView(botaoIcone(Icone.TECLADO, 34, circulo(bgTopo), () -> {
-                fecharPainel(true);
-                boolean ligado = false;
-                for (android.view.inputmethod.InputMethodInfo i : getSystemService(android.view.inputmethod.InputMethodManager.class).getEnabledInputMethodList())
-                    if (i.getPackageName().equals(getPackageName())) ligado = true;
-                // Teclado da Gota ligado: a lista para trocar de teclado. Desligado: o app explica o que é antes (não pula direto
-                // para os ajustes de teclado do Android, que pareciam não ter nada a ver)
-                if (ligado) startActivity(new Intent(FloatService.this, TrocarTeclado.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                else startActivity(new Intent(FloatService.this, MainActivity.class).putExtra("teclado", true)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
-            }));
+            boolean estreito = estreito();
+            if (!estreito) {   // no celular o teclado vai para o menu da engrenagem
+                View tec = botaoIcone(Icone.TECLADO, 34, circulo(bgTopo), this::trocarTeclado);
+                tec.setContentDescription("Teclado da Gota");
+                topo.addView(tec);
+            }
             View cfg = botaoIcone(Icone.CONFIG, 34, circulo(bgTopo), this::menuConfiguracoes);
             cfg.setTag("config");
+            cfg.setContentDescription("Configurações");
             topo.addView(cfg);
             iconeSom = (Icone) botaoIcone(falar ? Icone.SOM : Icone.MUDO, 34, circulo(bgTopo), () -> {
                 falar = !falar;
@@ -1270,8 +1287,11 @@ public class FloatService extends Service {
                 Toast.makeText(FloatService.this, falar ? "Vou ler as respostas em voz alta" : "Respostas sem voz", Toast.LENGTH_SHORT).show();
                 if (!falar && tts != null) tts.stop();
             });
+            iconeSom.setContentDescription("Ler as respostas em voz alta");
             topo.addView(iconeSom);
-            topo.addView(botaoIcone(Icone.FECHAR, 34, circulo(bgTopo), () -> fecharPainel(true)));
+            View fechar = botaoIcone(Icone.FECHAR, 34, circulo(bgTopo), () -> fecharPainel(true));
+            fechar.setContentDescription("Fechar");
+            topo.addView(fechar);
             painel.addView(topo);
 
             View linha = new View(tela);
@@ -1310,7 +1330,7 @@ public class FloatService extends Service {
             GradientDrawable gb = fundo(CAMPO, 12);
             gb.setStroke(dp(1), Color.argb(26, 255, 255, 255));
             baixo.setBackground(gb);
-            baixo.setPadding(dp(6), dp(5), dp(6), dp(5));
+            baixo.setPadding(dp(4), dp(2), dp(4), dp(2));
             campo = new EditText(tela);
             campo.setHint("Pergunte qualquer coisa…");
             campo.setTextColor(Color.WHITE);
@@ -1327,8 +1347,25 @@ public class FloatService extends Service {
                 return false;
             });
             baixo.addView(campo, new LinearLayout.LayoutParams(0, -2, 1));
-            baixo.addView(botaoIcone(Icone.CLIPE, 38, circulo(Color.argb(22, 255, 255, 255)), this::escolherArquivo));
-            baixo.addView(botaoIcone(Icone.CAMERA, 38, circulo(Color.argb(22, 255, 255, 255)), this::tirarFoto));
+            if (estreito) {   // celular: arquivo e foto num "+" só (o campo de texto ganha espaço)
+                View mais = botaoIcone(Icone.MAIS, 38, circulo(Color.argb(22, 255, 255, 255)), null);
+                mais.setContentDescription("Anexar");
+                mais.setOnClickListener(v -> {
+                    android.widget.PopupMenu pm = new android.widget.PopupMenu(new android.view.ContextThemeWrapper(tela, R.style.Gota), v);
+                    pm.getMenu().add(0, 1, 0, "Arquivo ou foto da galeria");
+                    pm.getMenu().add(0, 2, 1, "Tirar foto");
+                    pm.setOnMenuItemClickListener(it -> { if (it.getItemId() == 2) tirarFoto(); else escolherArquivo(); return true; });
+                    pm.show();
+                });
+                baixo.addView(mais);
+            } else {
+                View clipe = botaoIcone(Icone.CLIPE, 38, circulo(Color.argb(22, 255, 255, 255)), this::escolherArquivo);
+                clipe.setContentDescription("Anexar arquivo");
+                baixo.addView(clipe);
+                View cam = botaoIcone(Icone.CAMERA, 38, circulo(Color.argb(22, 255, 255, 255)), this::tirarFoto);
+                cam.setContentDescription("Tirar foto");
+                baixo.addView(cam);
+            }
             botaoMic = (Icone) botaoIcone(Icone.MIC, 38, circulo(Color.argb(22, 255, 255, 255)), this::ouvir);
             botaoMic.setContentDescription("Falar");
             baixo.addView(botaoMic);
@@ -1336,6 +1373,7 @@ public class FloatService extends Service {
             GradientDrawable ge = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{cg[0], cg[1]});
             ge.setShape(GradientDrawable.OVAL);
             botaoEnviar = botaoIcone(Icone.ENVIAR, 38, ge, this::enviar);
+            botaoEnviar.setContentDescription("Enviar");
             botaoEnviar.setAlpha(0.45f);
             baixo.addView(botaoEnviar);
             campo.addTextChangedListener(new TextWatcher() {
@@ -2581,7 +2619,11 @@ public class FloatService extends Service {
                 android.widget.PopupMenu pm = new android.widget.PopupMenu(new android.view.ContextThemeWrapper(tela, R.style.Gota), ancora);
                 pm.getMenu().add(0, 1, 0, "Configurações da Gota");
                 pm.getMenu().add(0, 2, 1, "Configurações do dock");
-                pm.setOnMenuItemClickListener(it -> { if (it.getItemId() == 2) abrirDock(); else abrirConfiguracoes(); return true; });
+                if (estreito()) pm.getMenu().add(0, 3, 2, "Teclado da Gota");
+                pm.setOnMenuItemClickListener(it -> {
+                    if (it.getItemId() == 3) trocarTeclado(); else if (it.getItemId() == 2) abrirDock(); else abrirConfiguracoes();
+                    return true;
+                });
                 pm.show();
             } catch (Exception e) { abrirConfiguracoes(); }
         }
