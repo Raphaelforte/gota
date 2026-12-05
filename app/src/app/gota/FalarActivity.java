@@ -72,11 +72,26 @@ public class FalarActivity extends Activity {
         bts.setBaselineAligned(false);
         bts.setPadding(0, dp(10), 0, 0);
         // padrão do PC: principal claro (Falar), secundário com contorno (Abrir o chat), Fechar só texto; ícones de traço, sem emoji
-        bts.addView(botao("Falar", Icone.MIC, 0, this::ouvir));
-        botaoChat = botao("Abrir o chat", Icone.CHAT, 1, this::abrirChat);
-        bts.addView(botaoChat);
-        bts.addView(botao("Fechar", -1, 2, this::finish));
-        col.addView(bts);
+        LinearLayout falar = botao("Falar", Icone.MIC, 0, this::ouvir);
+        LinearLayout chat = botao("Abrir o chat", Icone.CHAT, 1, this::abrirChat);
+        botaoChat = chat;
+        LinearLayout fechar = botao("Fechar", -1, 2, this::finish);
+        if (getResources().getConfiguration().screenWidthDp < 600) {
+            // celular: os três lado a lado mal cabiam (e passavam da tela com letra grande); Falar e Abrir o chat dividem a
+            // largura e o Fechar vai embaixo, só texto
+            for (LinearLayout bt : new LinearLayout[]{falar, chat}) {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(48), 1);
+                lp.setMargins(bt == falar ? 0 : dp(8), 0, 0, 0);
+                bts.addView(bt, lp);
+            }
+            col.addView(bts, new LinearLayout.LayoutParams(-1, -2));
+            col.addView(fechar, new LinearLayout.LayoutParams(-1, dp(48)));
+        } else {
+            bts.addView(falar);
+            bts.addView(chat);
+            bts.addView(fechar);
+            col.addView(bts);
+        }
         // não deixa os botões ficarem embaixo da barra de navegação / do relógio
         col.setOnApplyWindowInsetsListener((v, ins) -> {
             android.graphics.Insets bs = ins.getInsets(android.view.WindowInsets.Type.systemBars());
@@ -115,7 +130,7 @@ public class FalarActivity extends Activity {
         b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(tipo == 0 ? 0x22000000 : 0x1FFFFFFF), g, Ui.fundo(this, Color.WHITE, 10)));
         b.setPadding(dp(icone >= 0 ? 14 : 16), 0, dp(16), 0);
         b.setOnClickListener(v -> acao.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(46));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(48));
         lp.setMargins(dp(5), 0, dp(5), 0);
         b.setLayoutParams(lp);
         return b;
