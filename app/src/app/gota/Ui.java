@@ -519,9 +519,9 @@ final class Ui {
             fila.addView(q, lq);
         }
         if (fila != null) for (int k = fila.getChildCount(); k < colunas; k++) {   // completa a última fileira (mesma largura)
-            LinearLayout.LayoutParams lq = new LinearLayout.LayoutParams(0, 1, 1);
+            LinearLayout.LayoutParams lq = new LinearLayout.LayoutParams(0, -1, 1);   // -1 como os quadrados (com altura fixa a fileira encolhia); LinearLayout vazio mede 0, uma View pura tomaria a tela toda
             lq.leftMargin = dp(c, 8);
-            fila.addView(new View(c), lq);
+            fila.addView(new LinearLayout(c), lq);
         }
         return g;
     }
