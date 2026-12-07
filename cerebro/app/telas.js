@@ -811,7 +811,7 @@ async function editorFluxo() {
   const gSetas = sv('g');
   const svg = sv('svg', { class: 'fx-setas' }, gSetas);
   const xAresta = h('button', { class: 'fx-x-aresta', title: 'Tirar esta ligação (Delete)', hidden: true, onclick: ev => { ev.stopPropagation(); if (E.sel.aresta != null) tirarAresta(E.sel.aresta); } }, C.icone('fechar', 11));
-  const dica = h('div', { class: 'fx-dica', hidden: true }, 'Clique em “Adicionar nó” ou arraste da bolinha à direita do Gatilho até outro nó para ligar.');
+  const dica = h('div', { class: 'fx-dica', hidden: true }, (matchMedia('(pointer: coarse)').matches ? 'Toque' : 'Clique') + ' em “Adicionar nó” ou arraste da bolinha à direita do Gatilho até outro nó para ligar.');
   camada.append(svg, xAresta);
   palco.append(camada, dica);
   const cartoes = new Map();
@@ -1485,8 +1485,9 @@ async function editorFluxo() {
       h('div', { class: 'fx-hist-cab' }, C.icone('historico', 15), h('b', {}, 'Histórico'), h('span', { class: 'fraco pequeno' }, E.execs.length ? String(E.execs.length) : ''),
         h('button', { class: 'fx-ic-bt', title: 'Fechar', onclick: () => { E.hist = false; hist.hidden = true; desenharExec(); } }, C.icone('fechar', 14))),
       !f.id ? h('p', { class: 'fx-nota' }, 'Salve e execute o fluxo para ver as execuções aqui.')
-        : !E.execs.length ? h('p', { class: 'fx-nota' }, 'Nenhuma execução ainda. Clique em “Executar fluxo”.')
-          : h('p', { class: 'fx-nota' }, E.exec ? 'O resultado de cada nó aparece no canvas. Clique de novo para limpar.' : 'Clique numa execução para ver o resultado de cada nó.'),
+        : !E.execs.length ? h('p', { class: 'fx-nota' }, 'Nenhuma execução ainda. ' + (matchMedia('(pointer: coarse)').matches ? 'Toque' : 'Clique') + ' em “Executar fluxo”.')
+          : h('p', { class: 'fx-nota' }, E.exec ? 'O resultado de cada nó aparece no canvas. ' + (matchMedia('(pointer: coarse)').matches ? 'Toque' : 'Clique') + ' de novo para limpar.'
+            : (matchMedia('(pointer: coarse)').matches ? 'Toque' : 'Clique') + ' numa execução para ver o resultado de cada nó.'),
       h('div', { class: 'fx-hist-lista' }, ...E.execs.map(x => h('button', { class: 'fx-hist-item' + (x.id === E.exec ? ' sel' : ''), onclick: () => {
         E.exec = E.exec === x.id ? null : x.id;
         if (E.exec && palco.clientWidth < 760) { E.hist = false; hist.hidden = true; }   // tela estreita: o painel sai da frente do canvas
