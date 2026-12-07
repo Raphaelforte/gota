@@ -222,9 +222,8 @@ public class HabilidadesActivity extends Activity {
             v.setOrientation(LinearLayout.VERTICAL);
             v.setPadding(dp(14), dp(16), dp(14), dp(16));
             v.addView(Ui.texto(this, "Nenhuma habilidade instalada ainda. Uma habilidade ensina as gotas a fazer uma tarefa nova, "
-                    + "como ler PDFs, montar planilhas ou apresentações.", 14, false, Ui.TEXTO_2));
-            v.addView(Ui.botaoLinha(this, "Instalar uma habilidade", true, this::instalar), Ui.margem(-1, dp(12)));
-            v.addView(Ui.botaoLinha(this, "Criar a partir de uma conversa", false, this::criarDaConversa), Ui.margem(-1, dp(8)));
+                    + "como ler PDFs, montar planilhas ou apresentações. Comece por \"Instalar\" ou \"Criar de uma conversa\", logo acima.", 14, false, Ui.TEXTO_2));
+            // sem os mesmos dois botões de novo: o topo já tem "Instalar" e "Criar de uma conversa" (no celular os quatro enchiam a tela)
             lista.addView(v);
         }
         corpo.addView(Ui.grupo(this, "Jeitos de responder"), Ui.margem(-1, dp(18)));

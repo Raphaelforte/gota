@@ -41,7 +41,7 @@ public class DockActivity extends Activity {
         } catch (Exception ignored) {}
         lista = new LinearLayout(this);
         lista.setOrientation(LinearLayout.VERTICAL);
-        lista.setPadding(dp(16), dp(10), dp(16), dp(40));
+        lista.setPadding(dp(16), dp(4), dp(16), dp(40));
         setContentView(Ui.tela(this, lista, 640));
         montar();
         carregarServidores();
@@ -61,7 +61,7 @@ public class DockActivity extends Activity {
 
     private void montar() {
         lista.removeAllViews();
-        lista.addView(Ui.topo(this, "Dock", true));
+        lista.addView(Ui.cabecalho(this, "Dock", this::onBackPressed), Ui.sangrar(this));
         TextView sub = Ui.texto(this, "As gotas na borda da tela, prontas para uma conversa rápida por cima de qualquer app. Enquanto o app da Gota está aberto, elas saem da frente e voltam quando você sai.", 13, false, Ui.TEXTO_2);
         sub.setPadding(0, 0, 0, dp(4));
         lista.addView(sub);

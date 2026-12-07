@@ -104,7 +104,7 @@ public class PainelIntegracoes {
 
     private TextView titulo(String s) {
         TextView t = texto(s, 13, true, TEXTO_2);
-        t.setPadding(dp(4), dp(22), 0, dp(6));
+        t.setPadding(0, dp(22), 0, dp(6));   // na margem de 16dp, como os outros cabeçalhos de grupo
         return t;
     }
 
@@ -141,7 +141,7 @@ public class PainelIntegracoes {
         t.setBackground(fundo(0xFF29292D, 20));
         t.setPadding(dp(14), 0, dp(14), 0);
         t.setGravity(android.view.Gravity.CENTER);
-        t.setMinHeight(dp(40));   // alvo de toque (com 13sp e 6dp de folga ficava com ~30dp)
+        t.setMinimumHeight(dp(40));   // alvo de toque (com 13sp e 6dp de folga ficava com ~30dp)
         t.setOnClickListener(v -> r.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.rightMargin = dp(6);

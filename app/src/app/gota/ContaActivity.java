@@ -54,7 +54,7 @@ public class ContaActivity extends Activity {
         sv.setBackgroundColor(FUNDO);
         lista = new LinearLayout(this);
         lista.setOrientation(LinearLayout.VERTICAL);
-        lista.setPadding(dp(22), dp(28), dp(22), dp(40));
+        lista.setPadding(dp(16), dp(28), dp(16), dp(40));   // 16dp: a mesma margem das outras telas
         FrameLayout centro = new FrameLayout(this);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.min(dp(560), getResources().getDisplayMetrics().widthPixels), -2);
         lp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -94,7 +94,7 @@ public class ContaActivity extends Activity {
 
     private TextView titulo(String s) {
         TextView t = texto(s, 13, true, TEXTO_2);
-        t.setPadding(dp(4), dp(22), 0, dp(6));
+        t.setPadding(0, dp(22), 0, dp(6));
         return t;
     }
 
@@ -130,7 +130,7 @@ public class ContaActivity extends Activity {
         t.setBackground(fundo(0xFF29292D, 20));
         t.setPadding(dp(14), 0, dp(14), 0);
         t.setGravity(android.view.Gravity.CENTER);
-        t.setMinHeight(dp(40));   // alvo de toque (com 13sp e 6dp de folga ficava com ~30dp)
+        t.setMinimumHeight(dp(40));   // alvo de toque (com 13sp e 6dp de folga ficava com ~30dp)
         t.setOnClickListener(v -> r.run());
         return t;
     }
