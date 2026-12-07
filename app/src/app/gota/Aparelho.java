@@ -29,16 +29,16 @@ final class Aparelho {
         JSONObject r = new JSONObject();
         if (acao.equals("agenda")) {
             if (!pode(c, Manifest.permission.READ_CALENDAR))
-                return r.put("erro", "A Gota não tem permissão para ver a agenda. A pessoa pode liberar no app da Gota, em Recursos extras › Agenda e contatos.");
+                return r.put("erro", "A Gota não tem permissão para ver a agenda. A pessoa pode liberar no app da Gota, em Ajustes › Geral › Agenda e contatos.");
             return r.put("ok", agenda(c, Math.max(1, Math.min(60, cmd.optInt("dias", 7)))));
         }
         if (acao.startsWith("agenda_") || acao.equals("agendas")) {
             if (!pode(c, Manifest.permission.READ_CALENDAR))
-                return r.put("erro", "A Gota não tem permissão para ver a agenda. A pessoa pode liberar no app da Gota, em Recursos extras › Agenda e contatos.");
+                return r.put("erro", "A Gota não tem permissão para ver a agenda. A pessoa pode liberar no app da Gota, em Ajustes › Geral › Agenda e contatos.");
             if (acao.equals("agendas")) return r.put("ok", agendas(c));
             if (acao.equals("agenda_ver")) return r.put("ok", ver(c, cmd.optLong("id")));
             if (!pode(c, Manifest.permission.WRITE_CALENDAR))
-                return r.put("erro", "A Gota pode ler, mas ainda não tem permissão para mexer na agenda. A pessoa libera no app da Gota, em Recursos extras › Agenda e contatos.");
+                return r.put("erro", "A Gota pode ler, mas ainda não tem permissão para mexer na agenda. A pessoa libera no app da Gota, em Ajustes › Geral › Agenda e contatos.");
             if (acao.equals("agenda_criar")) return r.put("ok", criar(c, cmd));
             if (acao.equals("agenda_alterar")) return r.put("ok", alterar(c, cmd));
             if (acao.equals("agenda_apagar")) return r.put("ok", apagar(c, cmd.optLong("id")));
@@ -46,7 +46,7 @@ final class Aparelho {
         }
         if (acao.equals("contatos")) {
             if (!pode(c, Manifest.permission.READ_CONTACTS))
-                return r.put("erro", "A Gota não tem permissão para ver os contatos. A pessoa pode liberar no app da Gota, em Recursos extras › Agenda e contatos.");
+                return r.put("erro", "A Gota não tem permissão para ver os contatos. A pessoa pode liberar no app da Gota, em Ajustes › Geral › Agenda e contatos.");
             return r.put("ok", contatos(c, cmd.optString("texto")));
         }
         return r.put("erro", "comando desconhecido");

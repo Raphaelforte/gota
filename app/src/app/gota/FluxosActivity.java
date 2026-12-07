@@ -66,7 +66,7 @@ public class FluxosActivity extends Activity {
         web.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onJsConfirm(WebView v, String url, String msg, JsResult r) {
-                new AlertDialog.Builder(FluxosActivity.this).setMessage(msg)
+                new AlertDialog.Builder(FluxosActivity.this, Ui.DIALOGO).setMessage(msg)
                         .setPositiveButton("OK", (d, w) -> r.confirm()).setNegativeButton("Cancelar", (d, w) -> r.cancel())
                         .setOnCancelListener(d -> r.cancel()).show();
                 return true;
@@ -74,7 +74,7 @@ public class FluxosActivity extends Activity {
 
             @Override
             public boolean onJsAlert(WebView v, String url, String msg, JsResult r) {
-                new AlertDialog.Builder(FluxosActivity.this).setMessage(msg).setPositiveButton("OK", (d, w) -> r.confirm())
+                new AlertDialog.Builder(FluxosActivity.this, Ui.DIALOGO).setMessage(msg).setPositiveButton("OK", (d, w) -> r.confirm())
                         .setOnCancelListener(d -> r.confirm()).show();
                 return true;
             }
@@ -104,7 +104,9 @@ public class FluxosActivity extends Activity {
             final String t = tok;
             runOnUiThread(() -> {
                 if (t == null) { mostrarAviso("Não consegui falar com o cérebro da Gota."); return; }
-                web.loadUrl("http://127.0.0.1:" + Linux.PORTA + "/app/fluxos.html#t=" + Uri.encode(t));
+                String sv = getIntent().getStringExtra("servidor");
+                web.loadUrl("http://127.0.0.1:" + Linux.PORTA + "/app/fluxos.html#t=" + Uri.encode(t)
+                        + (sv != null && !sv.isEmpty() && !sv.equals("local") ? "&servidor=" + Uri.encode(sv) : ""));
             });
         }).start();
     }

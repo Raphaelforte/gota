@@ -186,6 +186,8 @@ public class FloatService extends Service {
             cuidarDoCerebro();
             new Thread(this::ouvirEventos, "eventos").start();
             prefs.registerOnSharedPreferenceChangeListener(ouvintePrefs);   // Configurações › Dock aplicadas na hora
+            acompanharApp(getApplication());
+            appNaFrente = telasAbertas > 0;
         }
         if (("ANEXO".equals(acao) || "ABRIR".equals(acao) || "REUNIAO".equals(acao) || "PULSO".equals(acao) || "CODIGO".equals(acao)) && intent != null) {
             if (wm == null) mostrarNaTela(intent.getIntExtra("tela", prefs.getInt("tela", 0)));
@@ -327,7 +329,7 @@ public class FloatService extends Service {
                 h.postDelayed(() -> tratar(it), 500);
                 return;
             }
-            Toast.makeText(this, "Essa gota não está no dock agora (veja Preferências › Dock).", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Essa gota não está no dock agora (veja Ajustes › Dock e gotinha).", Toast.LENGTH_LONG).show();
             return;
         }
         if (b == null) b = bolhaTerminal();
@@ -402,6 +404,7 @@ public class FloatService extends Service {
     private void evento(JSONObject e) {
         String tipo = e.optString("tipo"), origem = e.optString("origem"), txt = e.optString("texto");
         if (tipo.equals("remoto")) { eventoRemoto(e.optString("servidor"), e.optJSONObject("ev")); return; }
+        if (tipo.equals("cofre_pedido")) { avisarPedidoCofre(e, "local"); return; }
         if (tipo.equals("conversa") || tipo.equals("lida")) {   // mensagens novas e "já li" (contador do anel do dock)
             Bolha c = bolhas.get(e.optString("gota"));
             if (c != null) { if (tipo.equals("lida")) c.marcarNaoLidas(0); else c.conversa(e.optJSONObject("msg")); }
@@ -424,9 +427,28 @@ public class FloatService extends Service {
         }
     }
 
+    /** Uma gota pediu uma senha/chave: a pessoa digita no Cofre (nunca pelo chat). Toque abre o Cofre daquele servidor. */
+    private void avisarPedidoCofre(JSONObject e, String servidor) {
+        JSONObject p = e.optJSONObject("pedido");
+        if (p == null) return;
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel("gota_cofre", "Cofre (pedidos das gotas)", NotificationManager.IMPORTANCE_HIGH));
+        PendingIntent pi = PendingIntent.getActivity(this, p.optString("id").hashCode(),
+                new Intent(this, CofreActivity.class).putExtra("servidor", servidor).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n = new Notification.Builder(this, "gota_cofre")
+                .setSmallIcon(android.R.drawable.ic_lock_lock)
+                .setContentTitle(p.optString("gota_nome", "Uma gota") + " pede: " + p.optString("titulo"))
+                .setContentText("Toque para digitar no Cofre (o valor não passa pelo chat nem pela IA).")
+                .setContentIntent(pi).setAutoCancel(true).build();
+        nm.notify(700 + Math.abs(p.optString("id").hashCode() % 100), n);
+        Sons.tocar(this, R.raw.gota_alerta);
+    }
+
     /** Eventos das gotas dos outros servidores (o cérebro daqui repassa embrulhados no tipo "remoto"). */
     private void eventoRemoto(String sid, JSONObject ev) {
         if (ev == null) return;
+        if (ev.optString("tipo").equals("cofre_pedido")) { avisarPedidoCofre(ev, sid); return; }
         Bolha b = bolhas.get(sid + "/" + ev.optString("gota"));
         if (ev.optString("tipo").equals("aprovado")) {   // respondida em qualquer aparelho: some de todos
             for (Bolha x : bolhas.values()) if (sid.equals(x.servidor)) x.aprovacaoResolvida(ev.optString("id"));
@@ -552,7 +574,52 @@ public class FloatService extends Service {
         cutucar();
     }
 
-    private boolean dockVisivel() { return prefs.getBoolean("dock_mostrar", true); }
+    private boolean dockVisivel() { return prefs.getBoolean("dock_mostrar", true) && !appNaFrente; }
+
+    // ---------- o app da Gota aberto: o dock sai da frente (senão cobre botões e textos do próprio app) ----------
+
+    /** Telas do app abertas agora (as transparentes, como Falar, Anexo e Teclado, não contam: elas convivem com o dock;
+     *  a tela Dock também não: ela mostra as mudanças de lado, altura e tamanho ao vivo, no próprio dock). */
+    private static int telasAbertas = 0;
+    private static boolean acompanhando = false;
+    private boolean appNaFrente = false;
+    private final Runnable conferirApp = this::conferirApp;
+
+    private static boolean contaComoApp(android.app.Activity a) {
+        return !(a instanceof FalarActivity || a instanceof AnexoActivity || a instanceof GravadorActivity
+                || a instanceof TrocarTeclado || a instanceof Captura || a instanceof DockActivity);
+    }
+
+    /** Passa a contar as telas do app abertas (chamado pelo serviço e pela tela principal; só registra uma vez). */
+    static void acompanharApp(android.app.Application app) {
+        if (acompanhando || app == null) return;
+        acompanhando = true;
+        app.registerActivityLifecycleCallbacks(new android.app.Application.ActivityLifecycleCallbacks() {
+            @Override public void onActivityStarted(android.app.Activity a) { if (contaComoApp(a)) { telasAbertas++; avisar(); } }
+            @Override public void onActivityStopped(android.app.Activity a) { if (contaComoApp(a)) { telasAbertas = Math.max(0, telasAbertas - 1); avisar(); } }
+            @Override public void onActivityCreated(android.app.Activity a, Bundle b) {}
+            @Override public void onActivityResumed(android.app.Activity a) {}
+            @Override public void onActivityPaused(android.app.Activity a) {}
+            @Override public void onActivitySaveInstanceState(android.app.Activity a, Bundle b) {}
+            @Override public void onActivityDestroyed(android.app.Activity a) {}
+            private void avisar() {
+                FloatService s = instancia;
+                if (s == null) return;
+                s.h.removeCallbacks(s.conferirApp);
+                // ao entrar, esconde logo; ao sair, espera um pouco (trocar de uma tela do app para outra não pisca o dock)
+                s.h.postDelayed(s.conferirApp, telasAbertas > 0 ? 0 : 350);
+            }
+        });
+    }
+
+    private void conferirApp() {
+        boolean agora = telasAbertas > 0;
+        if (agora == appNaFrente || wm == null) { appNaFrente = agora; return; }
+        appNaFrente = agora;
+        if (agora) { h.removeCallbacks(ocultarR); dockOculto = false; }
+        visibilidadeDock();
+        if (!agora) cutucar();
+    }
 
     /** "Mostrar o dock" desligado: as gotas somem da borda (o serviço, os avisos e o chat aberto pelo app continuam). */
     private void visibilidadeDock() {
@@ -1124,14 +1191,35 @@ public class FloatService extends Service {
             return d;
         }
 
+        /** Botão redondo: o círculo tem "tam" dp, mas o alvo de toque tem pelo menos 44dp (a folga fica transparente). */
         View botaoIcone(int tipo, int tam, GradientDrawable bg, Runnable acao) {
             Icone i = new Icone(tela, tipo);
-            i.setBackground(bg);
+            int alvo = Math.max(tam, 44), folga = dp((alvo - tam) / 2f);
+            i.setBackground(new android.graphics.drawable.InsetDrawable(bg, folga));
+            i.setPadding(folga, folga, folga, folga);
             i.setOnClickListener(v -> acao.run());
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(tam), dp(tam));
-            lp.leftMargin = dp(6);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(alvo), dp(alvo));
+            lp.leftMargin = dp(alvo > tam ? 0 : 6);
             i.setLayoutParams(lp);
             return i;
+        }
+
+        /** Celular (tela estreita): menos botões soltos no topo e no campo, para o nome e o texto caberem. */
+        boolean estreito() {
+            android.util.DisplayMetrics m = tela.getResources().getDisplayMetrics();
+            return Math.min(m.widthPixels, m.heightPixels) / m.density < 600;
+        }
+
+        void trocarTeclado() {
+            fecharPainel(true);
+            boolean ligado = false;
+            for (android.view.inputmethod.InputMethodInfo i : getSystemService(android.view.inputmethod.InputMethodManager.class).getEnabledInputMethodList())
+                if (i.getPackageName().equals(getPackageName())) ligado = true;
+            // Teclado da Gota ligado: a lista para trocar de teclado. Desligado: o app explica o que é antes (não pula direto
+            // para os ajustes de teclado do Android, que pareciam não ter nada a ver)
+            if (ligado) startActivity(new Intent(FloatService.this, TrocarTeclado.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            else startActivity(new Intent(FloatService.this, MainActivity.class).putExtra("teclado", true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP));
         }
 
         void construirPainel() {
@@ -1182,12 +1270,15 @@ public class FloatService extends Service {
             nomes.addView(status);
             topo.addView(nomes, new LinearLayout.LayoutParams(0, -2, 1));
             int bgTopo = Color.argb(22, 255, 255, 255);
-            topo.addView(botaoIcone(Icone.TECLADO, 34, circulo(bgTopo), () -> {
-                fecharPainel(true);
-                startActivity(new Intent(FloatService.this, TrocarTeclado.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-            }));
+            boolean estreito = estreito();
+            if (!estreito) {   // no celular o teclado vai para o menu da engrenagem
+                View tec = botaoIcone(Icone.TECLADO, 34, circulo(bgTopo), this::trocarTeclado);
+                tec.setContentDescription("Teclado da Gota");
+                topo.addView(tec);
+            }
             View cfg = botaoIcone(Icone.CONFIG, 34, circulo(bgTopo), this::menuConfiguracoes);
             cfg.setTag("config");
+            cfg.setContentDescription("Configurações");
             topo.addView(cfg);
             iconeSom = (Icone) botaoIcone(falar ? Icone.SOM : Icone.MUDO, 34, circulo(bgTopo), () -> {
                 falar = !falar;
@@ -1196,8 +1287,11 @@ public class FloatService extends Service {
                 Toast.makeText(FloatService.this, falar ? "Vou ler as respostas em voz alta" : "Respostas sem voz", Toast.LENGTH_SHORT).show();
                 if (!falar && tts != null) tts.stop();
             });
+            iconeSom.setContentDescription("Ler as respostas em voz alta");
             topo.addView(iconeSom);
-            topo.addView(botaoIcone(Icone.FECHAR, 34, circulo(bgTopo), () -> fecharPainel(true)));
+            View fechar = botaoIcone(Icone.FECHAR, 34, circulo(bgTopo), () -> fecharPainel(true));
+            fechar.setContentDescription("Fechar");
+            topo.addView(fechar);
             painel.addView(topo);
 
             View linha = new View(tela);
@@ -1236,7 +1330,7 @@ public class FloatService extends Service {
             GradientDrawable gb = fundo(CAMPO, 12);
             gb.setStroke(dp(1), Color.argb(26, 255, 255, 255));
             baixo.setBackground(gb);
-            baixo.setPadding(dp(6), dp(5), dp(6), dp(5));
+            baixo.setPadding(dp(4), dp(2), dp(4), dp(2));
             campo = new EditText(tela);
             campo.setHint("Pergunte qualquer coisa…");
             campo.setTextColor(Color.WHITE);
@@ -1253,8 +1347,25 @@ public class FloatService extends Service {
                 return false;
             });
             baixo.addView(campo, new LinearLayout.LayoutParams(0, -2, 1));
-            baixo.addView(botaoIcone(Icone.CLIPE, 38, circulo(Color.argb(22, 255, 255, 255)), this::escolherArquivo));
-            baixo.addView(botaoIcone(Icone.CAMERA, 38, circulo(Color.argb(22, 255, 255, 255)), this::tirarFoto));
+            if (estreito) {   // celular: arquivo e foto num "+" só (o campo de texto ganha espaço)
+                View mais = botaoIcone(Icone.MAIS, 38, circulo(Color.argb(22, 255, 255, 255)), null);
+                mais.setContentDescription("Anexar");
+                mais.setOnClickListener(v -> {
+                    android.widget.PopupMenu pm = new android.widget.PopupMenu(new android.view.ContextThemeWrapper(tela, R.style.Gota), v);
+                    pm.getMenu().add(0, 1, 0, "Arquivo ou foto da galeria");
+                    pm.getMenu().add(0, 2, 1, "Tirar foto");
+                    pm.setOnMenuItemClickListener(it -> { if (it.getItemId() == 2) tirarFoto(); else escolherArquivo(); return true; });
+                    pm.show();
+                });
+                baixo.addView(mais);
+            } else {
+                View clipe = botaoIcone(Icone.CLIPE, 38, circulo(Color.argb(22, 255, 255, 255)), this::escolherArquivo);
+                clipe.setContentDescription("Anexar arquivo");
+                baixo.addView(clipe);
+                View cam = botaoIcone(Icone.CAMERA, 38, circulo(Color.argb(22, 255, 255, 255)), this::tirarFoto);
+                cam.setContentDescription("Tirar foto");
+                baixo.addView(cam);
+            }
             botaoMic = (Icone) botaoIcone(Icone.MIC, 38, circulo(Color.argb(22, 255, 255, 255)), this::ouvir);
             botaoMic.setContentDescription("Falar");
             baixo.addView(botaoMic);
@@ -1262,6 +1373,7 @@ public class FloatService extends Service {
             GradientDrawable ge = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{cg[0], cg[1]});
             ge.setShape(GradientDrawable.OVAL);
             botaoEnviar = botaoIcone(Icone.ENVIAR, 38, ge, this::enviar);
+            botaoEnviar.setContentDescription("Enviar");
             botaoEnviar.setAlpha(0.45f);
             baixo.addView(botaoEnviar);
             campo.addTextChangedListener(new TextWatcher() {
@@ -1386,7 +1498,9 @@ public class FloatService extends Service {
             if (visivel && sobre > 0) {
                 int[] loc = new int[2];
                 raizPainel.getLocationOnScreen(loc);
-                int topoTeclado = loc[1] + raizPainel.getHeight() - sobre;
+                // a janela tem uma margem transparente (sombra) de 14dp: ela pode ficar atrás do teclado (que fica por cima e
+                // recebe os toques), senão sobrava uma faixa vazia entre o chat e o teclado
+                int topoTeclado = loc[1] + raizPainel.getHeight() - sobre + dp(14) - dp(4);
                 int topoMin = ins.getInsets(android.view.WindowInsets.Type.statusBars()).top + dp(4);
                 int alt = Math.max(dp(220), Math.min(lpPainel.height, topoTeclado - topoMin));
                 lpPainel.y += (topoTeclado - alt) - loc[1];
@@ -1445,7 +1559,8 @@ public class FloatService extends Service {
             final View raiz = raizPainel;
             painel.animate().alpha(0f).scaleX(0.9f).scaleY(0.9f).setDuration(170).setInterpolator(new DecelerateInterpolator())
                     .withEndAction(() -> { try { wm.removeView(raiz); } catch (Exception ignored) {} }).start();
-            if (encaixar) h.postDelayed(() -> { if (!painelAberto) mover(true, null); }, 120);
+            if (encaixar) h.postDelayed(() -> { if (!painelAberto) mover(true, () -> { if (!painelAberto && (!dockVisivel() || dockOculto)) gota.setVisibility(View.INVISIBLE); }); }, 120);
+            else if (!dockVisivel()) gota.setVisibility(View.INVISIBLE);
         }
 
         TextView bolha(String s, boolean meu) {
@@ -2075,7 +2190,14 @@ public class FloatService extends Service {
             gota.splat();
         }
 
-        void abrir() { if (!painelAberto) { h.removeCallbacks(toqueSimples); if (encaixada) mover(false, this::abrirPainel); else abrirPainel(); } }
+        void abrir() {
+            if (painelAberto) return;
+            h.removeCallbacks(toqueSimples);
+            if (gota.getVisibility() != View.VISIBLE) {   // dock escondido (ex.: app da Gota aberto): a gota do chat aparece junto
+                gota.animate().cancel(); gota.setAlpha(1f); gota.setTranslationX(0); gota.setVisibility(View.VISIBLE);
+            }
+            if (encaixada) mover(false, this::abrirPainel); else abrirPainel();
+        }
 
         // ----- etiqueta: o balãozinho ao lado da gota com o que ela está fazendo -----
 
@@ -2126,10 +2248,18 @@ public class FloatService extends Service {
             if (etiqueta != null && etiqueta.getParent() != null) { try { wm.removeView(etiqueta); } catch (Exception ignored) {} }
         }
 
+        /** O status vem do que a IA está rodando, às vezes técnico e em inglês ("Rodando: Install skill…"): vira "Trabalhando…". */
+        String statusClaro(String t) {
+            if (t == null) return "";
+            if (t.matches("(?is)^(rodando\\b|(running|reading|searching|fetching|writing|editing|using|install|run|read|search|fetch|write|edit|list|check|create|update|download|open)\\b).*"))
+                return "Trabalhando…";
+            return t;
+        }
+
         void trabalhando(String txt, String origem) {
             if (origem.equals("gota") && !ocupado) return;   // resto de uma conversa que já respondeu
             if (gota.getEstado() != GotaView.PRECISA) estado(GotaView.PENSANDO);
-            if (aprovacoes.isEmpty()) etiqueta((origem.equals("terminal") ? "Terminal: " : "") + txt, 0);
+            if (aprovacoes.isEmpty()) etiqueta(origem.equals("terminal") ? "Terminal: " + txt : statusClaro(txt), 0);
             h.removeCallbacks(fimTrabalho);
             h.postDelayed(fimTrabalho, 120000);
             if (origem.equals("terminal")) widget(txt, false);
@@ -2181,8 +2311,9 @@ public class FloatService extends Service {
             b.setTextSize(14);
             b.setGravity(Gravity.CENTER);
             b.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
-            b.setBackground(fundo(cor, 18));
+            b.setBackground(fundo(cor, 24));
             b.setPadding(dp(8), dp(10), dp(8), dp(10));
+            b.setMinimumHeight(dp(48));   // alvo de toque de 48dp (Negar / Permitir)
             b.setOnClickListener(v -> acao.run());
             return b;
         }
@@ -2226,7 +2357,7 @@ public class FloatService extends Service {
             LinearLayout bt = new LinearLayout(tela);
             bt.setPadding(0, dp(12), 0, 0);
             LinearLayout.LayoutParams lb = new LinearLayout.LayoutParams(0, -2, 1);
-            lb.setMargins(dp(3), 0, dp(3), 0);
+            lb.setMargins(dp(4), 0, dp(4), 0);
             bt.addView(botaoTexto("Negar", 0xFF303035, () -> responderAprovacao(id, "negar")), lb);
             bt.addView(botaoTexto("Permitir", 0xFFEA580C, () -> responderAprovacao(id, "permitir")), lb);
             c.addView(bt);
@@ -2457,7 +2588,7 @@ public class FloatService extends Service {
                 @Override public void onEndOfSpeech() { estado(GotaView.PENSANDO); }
                 @Override public void onError(int e) {
                     estado(GotaView.PARADO);
-                    etiqueta(e == SpeechRecognizer.ERROR_CLIENT ? "Ditado cancelado" : "Não entendi, segure e tente de novo", 2500);
+                    etiqueta(e == SpeechRecognizer.ERROR_CLIENT ? "Ditado cancelado" : FalarActivity.erroVoz(e), 3000);
                 }
                 @Override public void onResults(Bundle b) {
                     ArrayList<String> l = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
@@ -2489,16 +2620,21 @@ public class FloatService extends Service {
                 android.widget.PopupMenu pm = new android.widget.PopupMenu(new android.view.ContextThemeWrapper(tela, R.style.Gota), ancora);
                 pm.getMenu().add(0, 1, 0, "Configurações da Gota");
                 pm.getMenu().add(0, 2, 1, "Configurações do dock");
-                pm.setOnMenuItemClickListener(it -> { if (it.getItemId() == 2) abrirDock(); else abrirConfiguracoes(); return true; });
+                if (estreito()) pm.getMenu().add(0, 3, 2, "Teclado da Gota");
+                pm.setOnMenuItemClickListener(it -> {
+                    if (it.getItemId() == 3) trocarTeclado(); else if (it.getItemId() == 2) abrirDock(); else abrirConfiguracoes();
+                    return true;
+                });
                 pm.show();
             } catch (Exception e) { abrirConfiguracoes(); }
         }
 
         void abrirDock() {
             fecharPainel(true);
-            Intent i = new Intent(FloatService.this, DockActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            // "chat": ao voltar, a tela do dock reabre este mini chat (antes caía na lista do app)
+            Intent i = new Intent(FloatService.this, DockActivity.class).putExtra("chat", chave()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             try { startActivity(i, android.app.ActivityOptions.makeBasic().setLaunchDisplayId(telaAtual).toBundle()); }
-            catch (Exception e) { Toast.makeText(FloatService.this, "Abra o app Gota › Preferências › Dock", Toast.LENGTH_LONG).show(); }
+            catch (Exception e) { Toast.makeText(FloatService.this, "Abra o app Gota › Ajustes › Dock e gotinha", Toast.LENGTH_LONG).show(); }
         }
 
         /** Abre o app de configuração na mesma tela em que a gota está. */
@@ -2523,9 +2659,16 @@ public class FloatService extends Service {
         }
 
         void ouvir() {
-            if (micOuvindo) {   // tocar de novo enquanto ouve = parar
-                if (ouvido != null) ouvido.stopListening();
+            if (micOuvindo) {   // tocar de novo enquanto ouve = parar (na hora: antes o "ouvindo…" ficava mais uns 2 s)
                 micVisual(false);
+                estado(GotaView.PARADO);
+                if (campo.getText().toString().trim().isEmpty()) {   // nada entendido ainda: cancela
+                    if (ouvido != null) ouvido.cancel();
+                    definirStatus(null);
+                } else {   // já tem texto: termina e envia o que entendeu
+                    if (ouvido != null) ouvido.stopListening();
+                    definirStatus("entendendo…");
+                }
                 return;
             }
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -2538,7 +2681,7 @@ public class FloatService extends Service {
             }
             if (ouvido == null) ouvido = SpeechRecognizer.createSpeechRecognizer(FloatService.this);
             ouvido.setRecognitionListener(new RecognitionListener() {
-                @Override public void onReadyForSpeech(Bundle b) { estado(GotaView.OUVINDO); definirStatus("ouvindo…"); micVisual(true); }
+                @Override public void onReadyForSpeech(Bundle b) { if (!micOuvindo) return; estado(GotaView.OUVINDO); definirStatus("ouvindo…"); micVisual(true); }
                 @Override public void onBeginningOfSpeech() {}
                 @Override public void onRmsChanged(float v) { micNivel(v); }
                 @Override public void onBufferReceived(byte[] b) {}
@@ -2547,11 +2690,12 @@ public class FloatService extends Service {
                     estado(GotaView.PARADO);
                     definirStatus(null);
                     micVisual(false);
-                    if (e != SpeechRecognizer.ERROR_CLIENT) Toast.makeText(FloatService.this, "Não entendi, tente de novo", Toast.LENGTH_SHORT).show();
+                    if (e != SpeechRecognizer.ERROR_CLIENT) Toast.makeText(FloatService.this, FalarActivity.erroVoz(e), Toast.LENGTH_SHORT).show();
                 }
                 @Override public void onResults(Bundle b) {
                     ArrayList<String> l = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     micVisual(false);
+                    definirStatus(null);
                     if (l != null && !l.isEmpty()) { campo.setText(l.get(0)); enviar(); }
                 }
                 @Override public void onPartialResults(Bundle b) {   // mostra no campo o que está entendendo

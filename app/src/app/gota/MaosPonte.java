@@ -96,7 +96,7 @@ final class MaosPonte {
             }
             if (acao.startsWith("agenda") || acao.equals("contatos")) return Aparelho.executar(c, cmd);
             if (!instalado(c))
-                return r.put("erro", "As Mãos da Gota não estão instaladas. A pessoa pode instalar no app da Gota, em Recursos extras › Mãos da Gota.");
+                return r.put("erro", "As Mãos da Gota não estão instaladas. A pessoa pode instalar no app da Gota, em Ajustes › Uso do celular (Mãos).");
             Bundle x = new Bundle();
             if (cmd.has("id")) x.putInt("id", cmd.optInt("id"));
             if (cmd.has("texto")) x.putString("texto", cmd.optString("texto"));

@@ -2,18 +2,18 @@
 // (este computador = "Local", o celular, a VPS…), abas de conversas, seletor de modelo e esforço, mensagens ricas.
 // Conversa com o cérebro deste computador (127.0.0.1) com a chave dele; os outros servidores vão pela rede v2.
 // Sem innerHTML: todo texto entra como texto (a resposta da IA nunca vira HTML).
-import { Gota as Desenho, PARADO, PENSANDO, FELIZ, PRECISA, cores, hex, escurecer, icone, CORES as CORES_G } from './gota-desenho.js';
+import { Gota as Desenho, PARADO, PENSANDO, FELIZ, PRECISA, cores, hex, escurecer, icone, roupaEfetiva, CORES as CORES_G } from './gota-desenho.js';
 import { textoRico, configurarRico, el } from './rico.js';
-import { TELAS, ctxTelas, telaAtiva } from './telas.js';
+import { TELAS, ctxTelas, telaAtiva, cartaoPedido, plural } from './telas.js';
 import { criarAcoesMsg } from './acoes-msg.js';
 
 const $ = s => document.querySelector(s);
 const CORES = Object.fromEntries(Object.entries(CORES_G).map(([k, c]) => [k, [hex(c[0]), hex(c[1])]]));
 const est = { token: '', servidores: [], erroServ: '', conta: false, abas: [], atual: null, vista: 'gotas', ocupada: {}, estado: {},
-  conv: {}, mais: {}, aprov: {}, anexos: [], seq: -1, filtro: 'todos', busca: '', filtroServ: 'todos', pilulas: [], nome: '',
+  conv: {}, mais: {}, aprov: {}, cofrePed: {}, anexos: [], seq: -1, filtro: 'todos', busca: '', filtroServ: 'todos', pilulas: [], nome: '',
   provedores: [], aba: 'geral', versao: '', computador: '', modelos: {}, cfgConv: {} };
 const chave = (s, g) => s + '/' + g;
-const PLAT = { android: '📱', linux: '💻', vps: '☁️' };
+const nGotas = n => n === 1 ? '1 gota' : n + ' gotas';
 const ICONE_PLAT = { android: 'celular', linux: 'computador', vps: 'nuvem' };
 const Reconhecedor = window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -36,8 +36,15 @@ function hora(seg) {
 }
 
 let avisoT;
+/** aviso como frase: 1ª letra maiúscula e ponto final (só mexe se começar/terminar com letra ou número) */
+function frase(t) {
+  t = String(t ?? '').trim();
+  if (/^\p{Ll}/u.test(t)) t = t[0].toLocaleUpperCase('pt-BR') + t.slice(1);
+  if (/[\p{L}\p{N}]$/u.test(t)) t += '.';
+  return t;
+}
 function aviso(t) {
-  const a = $('#aviso'); a.textContent = t; a.hidden = false;
+  const a = $('#aviso'); a.textContent = frase(t); a.hidden = false;
   clearTimeout(avisoT); avisoT = setTimeout(() => { a.hidden = true; }, 4500);
 }
 
@@ -83,16 +90,24 @@ function opcoesDe(s) {
 
 function rotulo(a, remoto) {
   switch (a.acao) {
-    case 'link': return '🔗 Abrir';
-    case 'email': return '✉️ Abrir no programa de e-mail';
-    case 'whatsapp': return '💬 Abrir no WhatsApp Web';
-    case 'mapa': return a.navegar ? '🧭 Ver rota' : '🗺️ Ver no mapa';
-    case 'copiar': return '📋 Copiar';
-    case 'arquivo': return a.caminho ? (remoto ? '⬇️ Baixar ' : '📄 Abrir ') + a.caminho.split('/').pop().slice(0, 40) : null;
-    case 'lembrete': return remoto ? '📱 Só no aparelho da gota' : a.tarefa ? '🔁 Criar rotina' : '⏰ Criar lembrete';
-    case 'sms': case 'ligar': case 'alarme': case 'timer': case 'app': case 'agenda': case 'compartilhar': return '📱 Só no celular';
+    case 'link': return 'Abrir';
+    case 'email': return 'Abrir no programa de e-mail';
+    case 'whatsapp': return 'Abrir no WhatsApp Web';
+    case 'mapa': return a.navegar ? 'Ver rota' : 'Ver no mapa';
+    case 'copiar': return 'Copiar';
+    case 'arquivo': return a.caminho ? (remoto ? 'Baixar ' : 'Abrir ') + a.caminho.split('/').pop().slice(0, 40) : null;
+    case 'lembrete': return remoto ? 'Só no aparelho da gota' : a.tarefa ? 'Criar rotina' : 'Criar lembrete';
+    case 'sms': case 'ligar': case 'alarme': case 'timer': case 'app': case 'agenda': case 'compartilhar': return 'Só no celular';
     default: return null;
   }
+}
+
+// ícone de traço de cada botão de ação (no lugar dos emojis)
+const SO_CELULAR = ['sms', 'ligar', 'alarme', 'timer', 'app', 'agenda', 'compartilhar'];
+function iconeAcao(a, remoto) {
+  if (SO_CELULAR.includes(a.acao)) return 'celular';
+  return { link: 'encaminhar', email: 'email', whatsapp: 'responder', mapa: 'seta', copiar: 'copiar', lembrete: 'relogio',
+    arquivo: remoto ? 'baixar' : 'documento' }[a.acao] || 'raio';
 }
 
 function detalhe(a) {
@@ -131,7 +146,7 @@ async function executar(a, conv) {
       { const r = await apiOk('/servidores/arquivo', { servidor: conv.s, caminho: a.caminho }); return abrir({ caminho: r.caminho }); }
     case 'lembrete': {
       const r = await apiOk('/lembretes/criar', { texto: a.texto || '', tarefa: a.tarefa || '', quando: a.quando || '', repetir: a.repetir || 'nao', gota: conv.g });
-      return aviso('⏰ ' + (r.lembrete.descricao || 'Lembrete criado'));
+      return aviso(r.lembrete.descricao ? 'Lembrete criado: ' + r.lembrete.descricao : 'Lembrete criado.');
     }
   }
 }
@@ -177,7 +192,7 @@ async function atualizarRemotos() {
     try {
       const r = await api('/servidores/gotas', { servidor: s.id });
       if (r.gotas) {
-        for (const g of r.gotas) est.ultimas[chave(s.id, g.id)] = { nao_lidas: g.nao_lidas, ultima: g.ultima, ocupada: g.ocupada };
+        for (const g of r.gotas) est.ultimas[chave(s.id, g.id)] = { nao_lidas: g.nao_lidas, ultima: g.ultima, ocupada: g.ocupada, pronta: g.pronta };
         s.gotas = s.gotas.map(g => Object.assign({}, g, r.gotas.find(x => x.id === g.id) || {}));
       }
     } catch {}
@@ -198,9 +213,9 @@ function desenharLista() {
   const q = est.busca.trim().toLowerCase();
   if (q) l = l.filter(c => (c.nome + ' ' + (c.papel || '') + ' ' + c.servidor_nome + ' ' + ((c.ultima || {}).texto || '')).toLowerCase().includes(q));
   const sv = est.servidores.find(s => s.id === est.filtroServ);
-  $('#servidor-nome').textContent = sv ? (PLAT[(sv.servidor || {}).plataforma] || '') + ' ' + sv.nome : 'Todos os servidores';
+  $('#servidor-nome').textContent = sv ? sv.nome : 'Todos os servidores';
   if (est.erroServ) box.append(el('p', { class: 'erro-txt pequeno' }, est.erroServ));
-  if (!l.length) box.append(el('p', { class: 'fraco pequeno centro' }, est.filtro === 'nao-lidas' ? 'Nada novo por aqui. 🎉' : 'Nenhuma conversa.'));
+  if (!l.length) box.append(el('p', { class: 'fraco pequeno centro' }, est.filtro === 'nao-lidas' ? 'Nada novo por aqui.' : 'Nenhuma conversa.'));
   // grupos: a pasta da gota (se tiver) ou o servidor
   const grupos = new Map();
   for (const c of l) {
@@ -235,9 +250,9 @@ function itemConversa(c) {
       c.ocupada ? el('i', { class: 'ocupada' }) : null),
     el('span', { class: 'c-txt' },
       el('span', { class: 'c-linha' }, el('b', {}, c.nome), c.papel ? el('em', { class: 'papel' }, c.papel) : null,
-        !c.local ? el('em', { class: 'selo-serv', title: 'Espelho da gota do ' + c.servidor_nome + ' (a mesma conversa)' }, icone(ICONE_PLAT[c.plataforma] || 'rede', 11), c.servidor_nome) : null,
+        !c.local && c.pasta ? el('em', { class: 'selo-serv', title: 'Espelho da gota do ' + c.servidor_nome + ' (a mesma conversa)' }, icone(ICONE_PLAT[c.plataforma] || 'rede', 11), c.servidor_nome) : null,
         el('small', { class: 'c-hora' }, c.ultima && c.ultima.t ? hora(c.ultima.t) : '')),
-      el('small', { class: 'c-prev' }, est.estado[chave(c.s, c.g)] || ult || (c.local ? 'Este computador' : c.servidor_nome))));
+      el('small', { class: 'c-prev' }, est.estado[chave(c.s, c.g)] || ult || (c.local ? 'Este computador' : 'A mesma conversa, ao vivo'))));
 }
 
 // ---------- gotas de outros aparelhos (espelhos: a MESMA conversa, guardada no aparelho de origem) ----------
@@ -254,6 +269,22 @@ function janelaEspelho(titulo) {
   return { corpo, fechar, tit };
 }
 
+/** Confirmação dentro da janela (no lugar do confirm() do navegador). Enter confirma, Esc ou clicar fora cancela. */
+function confirmar(titulo, texto, sim = 'Confirmar', perigo = false) {
+  return new Promise(ok => {
+    const j = janelaEspelho(titulo);
+    j.corpo.closest('.modal').classList.add('modal-confirmar');
+    const fim = v => { document.removeEventListener('keydown', tecla, true); j.fechar(); ok(v); };
+    const tecla = ev => { if (ev.key === 'Escape') { ev.stopPropagation(); fim(false); } };
+    document.addEventListener('keydown', tecla, true);
+    const bt = el('button', { class: perigo ? 'perigo' : 'principal', onclick: () => fim(true) }, sim);
+    j.corpo.replaceChildren(el('p', {}, texto), el('div', { class: 'linha', style: 'justify-content:flex-end' }, el('button', { class: 'secundario', onclick: () => fim(false) }, 'Cancelar'), bt));
+    j.corpo.closest('.fundo-modal').addEventListener('click', ev => { if (ev.target === ev.currentTarget) fim(false); });
+    j.corpo.closest('.modal').querySelector('.modal-cab .redondo').addEventListener('click', () => fim(false));
+    bt.focus();
+  });
+}
+
 /** Adicionar gota de outro aparelho: escolhe o aparelho → escolhe a gota → ela entra na lista (espelho, não cópia). */
 async function adicionarEspelho() {
   const j = janelaEspelho('Adicionar gota de outro aparelho');
@@ -265,7 +296,7 @@ async function adicionarEspelho() {
         const v2 = (s.v || 1) >= 2;
         return el('button', { class: 'menu-linha linha-espelho' + (v2 ? '' : ' desligada'), disabled: !v2, onclick: () => passo2(s) },
           icone(ICONE_PLAT[(s.servidor || {}).plataforma] || 'rede', 18),
-          el('span', { class: 'c-txt' }, el('b', {}, s.nome), el('small', { class: 'c-prev' }, !v2 ? 'Versão antiga: atualize a Gota de lá' : (s.online ? 'ligado agora' : 'offline') + ' · ' + (s.gotas || []).length + ' gota(s)')));
+          el('span', { class: 'c-txt' }, el('b', {}, s.nome), el('small', { class: 'c-prev' }, !s.na_rede ? 'Sem gotas na rede: abra a Gota de lá' : !v2 ? 'Versão antiga: atualize a Gota de lá' : (s.online ? 'ligado agora' : 'offline') + ' · ' + nGotas((s.gotas || []).length))));
       }) : [el('p', { class: 'fraco centro' }, est.conta ? 'Nenhum outro aparelho na sua Conta Gota ainda.' : 'Entre na Conta Gota para ver os seus outros aparelhos.')]));
   };
   const passo2 = async s => {
@@ -309,8 +340,13 @@ function abrirConversa(s, g) {
   if (!est.abas.some(a => a.s === s && a.g === g)) {
     est.abas.push({ s, g });
     const fixas = est.abas.filter(a => a.fixa), soltas = est.abas.filter(a => !a.fixa);
+    const fora = soltas.slice(0, -Math.max(1, 8 - fixas.length));
     est.abas = [...fixas, ...soltas.slice(-Math.max(1, 8 - fixas.length))];
     guardar('gota-abas', est.abas);
+    if (fora.length) {   // no máximo 8 abas: avisa qual fechou (a conversa continua na lista)
+      const n = fora.map(a => (convDe(a.s, a.g) || {}).nome).filter(Boolean);
+      aviso((n.length === 1 ? `Fechei a aba ${n[0]}` : `Fechei ${fora.length} abas`) + ': cabem 8 abertas. Fixe as que quiser manter.');
+    }
   }
   document.body.classList.remove('lista-aberta');
   mostrarVista('gotas');
@@ -345,11 +381,13 @@ function desenharAbas() {
     const c = convDe(a.s, a.g);
     const ativa = est.vista === 'gotas' && est.atual && a.s === est.atual.s && a.g === est.atual.g;
     box.append(el('div', { class: 'aba-conv' + (ativa ? ' ativa' : '') + (a.fixa ? ' fixa' : ''), onclick: () => abrirConversa(a.s, a.g), title: c.nome + ' · ' + c.servidor_nome },
-      bolinha(c.cor, 20, c.roupa, c.forma), el('span', {}, c.nome), c.nao_lidas ? el('b', { class: 'selo-peq' }, String(c.nao_lidas)) : null,
+      bolinha(c.cor, 20, c.roupa, c.forma), el('span', {}, c.local ? c.nome : c.nome + ' · ' + c.servidor_nome), c.nao_lidas ? el('b', { class: 'selo-peq' }, String(c.nao_lidas)) : null,
       el('button', { class: 'fixar' + (a.fixa ? ' on' : ''), title: a.fixa ? 'Desafixar' : 'Fixar', onclick: ev => { ev.stopPropagation(); a.fixa = !a.fixa; guardar('gota-abas', est.abas); desenharAbas(); } }, icone('fixar', 13)),
       a.fixa ? null : el('button', { class: 'x', title: 'Fechar', onclick: ev => fecharAba(i, ev) }, '✕')));
   });
   box.hidden = !est.abas.length;
+  const ativa = box.querySelector('.aba-conv.ativa');   // com muitas abas, a ativa não fica cortada
+  if (ativa) ativa.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
 // ---------- conversa aberta ----------
@@ -367,16 +405,17 @@ function desenharCab() {
   $('#cab-nome').replaceChildren(c.nome, c.papel ? el('em', { class: 'papel' }, c.papel) : '');
   $('#anexar').hidden = true;   // anexar fica no menu "+" (e arrastar/colar continua valendo)
   const pt = $('#parte'); if (pt && !pt.hidden && pt._k !== k) pt.hidden = true;
-  $('#texto').placeholder = 'Mensagem para ' + c.nome + '…';
+  $('#texto').placeholder = innerWidth < 560 || c.nome.length > 18 ? 'Mensagem…' : 'Mensagem para ' + c.nome + '…';
   const ocupada = !!est.ocupada[k];
   const b = $('#enviar'); b.replaceChildren(icone(ocupada && c.v >= 2 ? 'parar' : 'enviar', 20));
   b.classList.toggle('parar', ocupada && c.v >= 2);
   b.title = ocupada ? 'Parar' : 'Enviar';
   b.disabled = ocupada && c.v < 2;
   prontoParaEnviar();
-  const onde = c.local ? '' : `${PLAT[c.plataforma] || '🌐'} ${c.servidor_nome} · ${c.online ? 'online' : 'offline (fica na fila)'} · `;
-  const prov = c.local ? ((est.provedores.find(p => p.id === (c.efetivo || c.provedor)) || {}).nome || '').replace(/ \(.*/, '') : (c.provedor || '');
-  $('#cab-estado').textContent = est.estado[k] || (onde + (c.v < 2 ? 'versão antiga: só pedidos' : c.pronta === false ? '⚠️ Sem conta de IA' : prov || 'pronta'));
+  const onde = c.local ? '' : `${c.servidor_nome} · ${c.online ? 'online' : 'offline (fica na fila)'} · `;
+  const prov = c.local ? ((est.provedores.find(p => p.id === (c.efetivo || c.provedor)) || {}).nome || '').replace(/ \(.*/, '')
+    : ({ claude: 'Claude', codex: 'ChatGPT', auto: '' }[c.provedor] ?? (c.provedor || ''));
+  $('#cab-estado').textContent = est.estado[k] || (onde + (c.v < 2 ? 'versão antiga: só pedidos' : c.pronta === false ? 'Sem conta de IA' : prov || 'pronta'));
 }
 
 function prontoParaEnviar() {
@@ -384,14 +423,18 @@ function prontoParaEnviar() {
   b.classList.toggle('pronto', b.classList.contains('parar') || !!$('#texto').value.trim() || est.anexos.length > 0);
 }
 
+const recorte = (t, n) => { t = String(t || '').replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : t; };
+
 function saudacao(c) {
   const h = new Date().getHours(), nome = est.nome;
   const oi = h < 5 ? 'Ainda acordado' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
-  const abre = oi + (nome ? ', ' + nome : '') + (h < 5 ? '? 🌙' : h < 12 ? '! ☀️' : h < 18 ? '! 👋' : '! 🌙');
-  if (!c.local) return [abre, `Aqui é a ${c.nome}, do ${c.servidor_nome}. Eu rodo lá e respondo aqui, com a conversa completa.`];
-  if (c.pronta === false) return [abre, `Aqui é a ${c.nome}. Para a gente começar, conecte uma conta de IA em Ajustes › Contas de IA. É rapidinho!`];
+  const abre = oi + (nome ? ', ' + nome : '') + (h < 5 ? '?' : '!');
+  // "a gota E-mail" (o artigo fica com "gota", serve para qualquer nome) e o papel dela, se tiver
+  const quem = (/^gota$/i.test(c.nome.trim()) ? 'a Gota' : `a gota ${c.nome}`) + (c.papel ? `, ${c.papel.toLowerCase()}` : '');
+  if (!c.local) return [abre, `Aqui é ${quem}, do ${c.servidor_nome}. Eu rodo lá e respondo aqui, com a conversa completa.`];
+  if (c.pronta === false) return [abre, `Aqui é ${quem}. Para a gente começar, conecte uma conta de IA (Claude ou ChatGPT). É rapidinho!`];
   const conv = ['Em que posso te ajudar agora?', 'O que vamos resolver juntos?', 'Quer que eu adiante alguma coisa pra você?', 'Tô por aqui. É só pedir!'];
-  return [abre, `Aqui é a ${c.nome}. ${conv[(new Date().getDate() + h) % conv.length]}`];
+  return [abre, `Aqui é ${quem}. ${conv[(new Date().getDate() + h) % conv.length]}`];
 }
 
 /** Histórico de antes (guardado só neste computador pela janela antiga) — aparece antes do histórico do cérebro. */
@@ -441,8 +484,10 @@ function desenharMensagens(rolarFim) {
     const [a, b] = saudacao(c);
     const cv = el('canvas', { class: 'gota-grande' });
     box.append(el('div', { class: 'ola' }, cv, el('p', {}, el('b', {}, a)), el('p', {}, b),
-      el('p', { class: 'fraco' }, c.local ? 'Posso organizar arquivos, pesquisar, escrever, instalar programas e falar com as gotas dos seus outros servidores.'
-        : 'Ações que não têm volta (enviar, apagar, pagar…) eu confirmo com você antes.')));
+      c.local && c.pronta === false ? el('p', {}, el('button', { class: 'principal', onclick: () => abrirConfig('contas') }, 'Conectar agora')) : null,
+      el('p', { class: 'fraco' }, c.local && (est.personas || {})[c.g] ? 'Como você me descreveu: “' + recorte(est.personas[c.g], 200) + '”'
+        : c.local ? 'Posso organizar arquivos, pesquisar, escrever, instalar programas e falar com as gotas dos seus outros servidores.'
+          : 'Ações que não têm volta (enviar, apagar, pagar…) eu confirmo com você antes.')));
     cv._gota = new Desenho(cv, { cor: c.cor, roupa: c.roupa, forma: c.forma });
   }
   if (!l) box.append(el('p', { class: 'fraco pequeno centro' }, 'Carregando a conversa…'));
@@ -451,7 +496,7 @@ function desenharMensagens(rolarFim) {
     if (m.de === 'sistema') { box.append(el('div', { class: 'sistema' }, '— ' + m.texto + ' —')); return; }
     if (m.de === 'eu') {
       box.append(el('div', { class: 'msg eu' + (m.fixada ? ' fixada' : ''), 'data-id': m.id }, acoesMsg(m, c, l, i), textoRico(m.texto),
-        (m.anexos || []).length ? el('div', { class: 'pequeno' }, m.anexos.map(n => '📎 ' + n).join('  ')) : null,
+        (m.anexos || []).length ? el('div', { class: 'pequeno' }, icone('clipe', 12), ' ', m.anexos.join(' · ')) : null,
         el('span', { class: 'hora' }, m.fixada ? icone('fixar', 11) : null, hora(m.t) + (m.origem && m.origem.startsWith('remoto:') ? ' · pelo ' + m.origem.slice(7) : ''))),
         ...[reacoesMsg(m, c)].filter(Boolean));
       return;
@@ -460,18 +505,18 @@ function desenharMensagens(rolarFim) {
       textoRico(semMarcas(m.texto) || '(sem texto)'), el('span', { class: 'hora' }, m.fixada ? icone('fixar', 11) : null, hora(m.t))), ...[reacoesMsg(m, c)].filter(Boolean));
     for (const a of acoesDe(m.texto)) {
       const r = rotulo(a, !c.local); if (!r) continue;
-      const so = r.startsWith('📱');
+      const so = SO_CELULAR.includes(a.acao);
       box.append(el('button', { class: 'acao' + (so ? ' so-celular' : ''), disabled: so, onclick: async ev => {
         const b = ev.currentTarget; b.disabled = true;
         try { await executar(a, c); } catch (e) { aviso(e.message); } finally { setTimeout(() => { b.disabled = false; }, 1200); }
-      } }, el('b', {}, r), el('small', {}, detalhe(a))));
+      } }, el('b', {}, icone(iconeAcao(a, !c.local), 14), ' ', r), el('small', {}, detalhe(a))));
     }
     const ops = ultima ? opcoesDe(m.texto) : [];
     if (ops.length) {
       const col = el('div', { class: 'opcoes' });
-      ops.forEach((o, j) => {
+      ops.forEach(o => {
         const vis = o.replace(/\s+[0-9a-f]{4}$/, '');
-        col.append(el('button', { class: 'opcao' + (j === 0 ? ' primeira' : ''), disabled: !!est.ocupada[k], onclick: () => enviar(o, vis === o ? o : `${vis} (${o.slice(-4)})`) }, vis));
+        col.append(el('button', { class: 'opcao', disabled: !!est.ocupada[k], onclick: () => enviar(o, vis === o ? o : `${vis} (${o.slice(-4)})`) }, vis));
       });
       box.append(col);
     }
@@ -544,7 +589,13 @@ function ditar() {
   const base = $('#texto').value ? $('#texto').value.replace(/\s*$/, ' ') : '';
   r.onresult = ev => { $('#texto').value = base + [...ev.results].map(x => x[0].transcript).join(''); ajustarTexto(); };
   r.onend = () => { ditado = null; b.classList.remove('ditando'); };
-  r.onerror = ev => { if (ev.error !== 'aborted' && ev.error !== 'no-speech') aviso('Ditado: ' + (ev.error === 'not-allowed' ? 'o microfone não foi liberado.' : ev.error)); };
+  r.onerror = ev => {
+    if (ev.error === 'aborted' || ev.error === 'no-speech') return;
+    aviso(ev.error === 'not-allowed' || ev.error === 'service-not-allowed'
+      ? 'O microfone está bloqueado para a Gota. Para liberar, clique no cadeado (ou no ícone de microfone) ao lado do endereço, escolha Microfone › Permitir e toque no microfone de novo.'
+      : ev.error === 'audio-capture' ? 'Não achei nenhum microfone ligado neste computador.'
+        : ev.error === 'network' ? 'O ditado precisa de internet. Confira a conexão e tente de novo.' : 'O ditado não funcionou agora. Tente de novo.');
+  };
   try { r.start(); ditado = r; b.classList.add('ditando'); } catch (e) { aviso(e.message); }
 }
 
@@ -554,9 +605,9 @@ async function desenharModelos() {
   const c = convAtual(), sel = $('#sel-modelo'), esf = $('#sel-esforco');
   if (!c) return;
   const k = chave(c.s, c.g), cfg = est.cfgConv[k] || {};
-  esf.value = cfg.esforco || ''; esf.hidden = c.v < 2;
+  esf.value = esforcoDe(c); esf.hidden = c.v < 2;
   sel.hidden = c.v < 2;
-  sel.replaceChildren(el('option', { value: '' }, 'Modelo da gota'));
+  sel.replaceChildren(el('option', { value: '' }, 'Modelo padrão'));
   if (c.v < 2) return;
   const prov = c.efetivo || c.provedor;
   const mk = c.s + ':' + prov;
@@ -567,14 +618,29 @@ async function desenharModelos() {
       est.modelos[mk] = (r.modelos || []).filter(Boolean).slice(0, 200);
     } catch {}
   }
-  for (const m of est.modelos[mk]) sel.append(el('option', { value: m, selected: m === cfg.modelo }, m.replace(/^claude-/, '')));
-  if (cfg.modelo && !est.modelos[mk].includes(cfg.modelo)) sel.append(el('option', { value: cfg.modelo, selected: true }, cfg.modelo));
+  for (const m of est.modelos[mk]) sel.append(el('option', { value: m, selected: m === cfg.modelo }, nomeModelo(m)));
+  if (cfg.modelo && !est.modelos[mk].includes(cfg.modelo)) sel.append(el('option', { value: cfg.modelo, selected: true }, nomeModelo(cfg.modelo)));
+  sel.hidden = sel.options.length < 2;   // sem lista de modelos (gota Automática sem conta, Codex…): não mostra um seletor vazio
 }
 
-function salvarCfgConv() {
+/** "claude-opus-5-5" → "Opus 5.5", "gpt-5.1-codex" → "GPT 5.1 Codex" (o id continua sendo o valor). */
+function nomeModelo(m) {
+  const t = String(m || '').replace(/^claude-/, '').replace(/-(\d+)-(\d+)(?=$|-)/, ' $1.$2').replace(/[-_]/g, ' ').trim();
+  return t.replace(/\bgpt\b/gi, 'GPT').replace(/(^|\s)([a-z])/g, (x, e, l) => e + l.toUpperCase());
+}
+
+/** Esforço da conversa: o guardado na gota (cérebros novos mandam 'esforco' na lista) ou, nos antigos, o deste computador. */
+function esforcoDe(c) { return ('esforco' in c ? c.esforco : (est.cfgConv[chave(c.s, c.g)] || {}).esforco) || ''; }
+
+function salvarCfgConv(ev) {
   const c = convAtual(); if (!c) return;
-  est.cfgConv[chave(c.s, c.g)] = { modelo: $('#sel-modelo').value, esforco: $('#sel-esforco').value };
+  const esforco = $('#sel-esforco').value;
+  est.cfgConv[chave(c.s, c.g)] = { modelo: $('#sel-modelo').value, esforco };
   guardar('gota-cfg-conversas', est.cfgConv);
+  if (ev && ev.target && ev.target.id === 'sel-esforco' && 'esforco' in c) {   // guarda na gota, no servidor dela (vale em todos os aparelhos)
+    const g = ((est.servidores.find(s => s.id === c.s) || {}).gotas || []).find(x => x.id === c.g); if (g) g.esforco = esforco;
+    apiOk('/servidores/op', { servidor: c.s, op: 'gota_esforco', args: { gota: c.g, esforco } }).catch(e => aviso(e.message));
+  }
 }
 
 // ---------- enviar ----------
@@ -592,7 +658,7 @@ async function enviar(texto, mostrar) {
   if (c.v < 2) return enviarV1(c, texto);
   const cfg = est.cfgConv[k] || {};
   try {
-    await apiOk('/servidores/enviar', { servidor: c.s, gota: c.g, texto, mostrar: mostrar || undefined, anexos, modelo: cfg.modelo || undefined, esforco: cfg.esforco || undefined });
+    await apiOk('/servidores/enviar', { servidor: c.s, gota: c.g, texto, mostrar: mostrar || undefined, anexos, modelo: cfg.modelo || undefined, esforco: esforcoDe(c) || undefined });
     if (!c.local) est.estado[k] = c.online ? 'Pensando…' : 'Guardado: será feito quando o servidor ligar';
   } catch (e) {
     est.ocupada[k] = false; delete est.estado[k];
@@ -642,7 +708,7 @@ async function anexar(arquivos) {
 
 function desenharAnexos() {
   const box = $('#anexos'); box.replaceChildren();
-  est.anexos.forEach((a, i) => box.append(el('span', { class: 'chip' }, '📎 ' + a.nome,
+  est.anexos.forEach((a, i) => box.append(el('span', { class: 'chip' }, icone('clipe', 12), ' ' + a.nome,
     el('button', { title: 'Tirar', onclick: () => { est.anexos.splice(i, 1); desenharAnexos(); } }, '✕'))));
   prontoParaEnviar();
 }
@@ -673,15 +739,17 @@ function tratarEvento(s, e) {
       break;
     }
     case 'trabalho':
-      if (c && e.texto) { est.estado[k] = (e.origem === 'terminal' ? '🖥️ Terminal: ' : '') + e.texto; if (e.origem !== 'terminal') est.ocupada[k] = true; }
+      if (c && e.texto) { est.estado[k] = (e.origem === 'terminal' ? 'Terminal: ' : '') + e.texto; if (e.origem !== 'terminal') est.ocupada[k] = true; }
       break;
     case 'parcial': if (c && e.texto) est.estado[k] = String(e.texto).slice(-140); break;
     case 'pronto': if (c) { delete est.estado[k]; if (e.origem === 'remoto' || e.origem === 'rotina' || e.origem === 'rede') est.ocupada[k] = false; } break;
     case 'lida': { const g = (est.servidores.find(x => x.id === s) || { gotas: [] }).gotas.find(x => x.id === e.gota); if (g) g.nao_lidas = 0; break; }
     case 'aviso': if (e.texto) aviso(e.texto); break;
-    case 'logins': if ((e.avisos || []).length) aviso('🔑 ' + e.avisos[0].texto); break;   // login perto de vencer (Renovar por 1 ano)
+    case 'logins': if ((e.avisos || []).length) aviso(e.avisos[0].texto); break;   // login perto de vencer (Renovar por 1 ano)
     case 'aprovar': est.aprov[s + ':' + e.id] = Object.assign({}, e, { servidor: s }); desenharAprovacoes(); if (document.hidden) notificar(null, 'Pedido de permissão: ' + e.texto); break;
     case 'aprovado': delete est.aprov[s + ':' + e.id]; desenharAprovacoes(); break;
+    case 'cofre_pedido': if (e.pedido) { est.cofrePed[s + ':' + e.pedido.id] = { servidor: s, p: e.pedido }; desenharAprovacoes(); if (document.hidden) notificar(null, e.texto || 'Uma gota pediu uma senha'); } break;
+    case 'cofre_pedido_fim': delete est.cofrePed[s + ':' + e.id]; desenharAprovacoes(); if (est.vista === 'cofre') mostrarVista('cofre'); break;
     case 'msg': aplicarMsg(k, e.id, e.apagada ? null : e.msg); break;
     case 'espelhadas': if (s === 'local') carregarServidores().catch(() => {}); break;
     case 'topico': TELAS.topicos && est.vista === 'topicos' && mostrarVista('topicos'); break;
@@ -714,12 +782,14 @@ function desenharAprovacoes() {
         if (!res.ok) aviso('Já tinha sido respondido em outro aparelho.');
       } catch (e) { aviso(e.message); }
     };
-    box.append(el('div', { class: 'aprovar' }, el('b', {}, a.fluxo ? `🔀 Fluxo pede aprovação${a.servidor !== 'local' && s ? ' (' + s.nome + ')' : ''}` : `🔐 ${a.servidor === 'local' ? 'O Claude do Terminal' : (s ? s.nome : 'Um servidor')} pede permissão`), el('div', {}, a.texto || ''),
-      a.detalhe ? el('div', { class: 'det' }, a.detalhe) : null,
+    box.append(el('div', { class: 'aprovar' }, el('b', {}, icone(a.fluxo ? 'fluxos' : a.cofre ? 'cadeado' : 'aprovar', 14), a.fluxo ? ` Fluxo pede aprovação${a.servidor !== 'local' && s ? ' (' + s.nome + ')' : ''}` : a.cofre ? ` Cofre${a.servidor !== 'local' && s ? ' (' + s.nome + ')' : ''}: pedido de uso` : ` ${a.servidor === 'local' ? 'O Claude do Terminal' : (s ? s.nome : 'Um servidor')} pede permissão`), el('div', {}, a.texto || ''),
+      a.detalhe ? el('div', { class: 'det' + (a.fluxo ? ' previa' : '') }, a.detalhe) : null,
       el('div', { class: 'linha' }, el('button', { class: 'principal', onclick: () => responder('permitir') }, 'Permitir'),
         el('button', { class: 'perigo', onclick: () => responder('negar') }, 'Negar'),
-        a.servidor === 'local' && !a.fluxo ? el('button', { class: 'link', onclick: () => responder('terminal') }, 'Responder no Terminal') : null)));
+        a.servidor === 'local' && !a.fluxo && !a.cofre ? el('button', { class: 'link', onclick: () => responder('terminal') }, 'Responder no Terminal') : null)));
   }
+  for (const [ch, x] of Object.entries(est.cofrePed || {}))
+    box.append(cartaoPedido(x.p, () => { delete est.cofrePed[ch]; desenharAprovacoes(); }, x.servidor));
 }
 
 async function ouvirEventos() {
@@ -728,7 +798,7 @@ async function ouvirEventos() {
       const r = await api('/eventos', { desde: est.seq, esperar: 25 });
       const primeira = est.seq < 0;
       est.seq = r.seq;
-      for (const e of r.eventos || []) if (!primeira || e.tipo === 'aprovar') aplicarEvento(e);
+      for (const e of r.eventos || []) if (!primeira || e.tipo === 'aprovar' || e.tipo === 'cofre_pedido') aplicarEvento(e);
     } catch (e) {
       if (e instanceof SemAcesso) return semAcesso();
       await esperar(3000);
@@ -741,9 +811,9 @@ async function ouvirEventos() {
 const ITENS = [
   { id: 'gotas', nome: 'Gotas', icone: 'gotas' }, { id: 'fluxos', nome: 'Fluxos', icone: 'fluxos' }, { id: 'topicos', nome: 'Tópicos', icone: 'topicos' },
   { id: 'uso', nome: 'Uso', icone: 'uso' }, { id: 'biblioteca', nome: 'Biblioteca', icone: 'biblioteca' }, { id: 'email', nome: 'E-mail', icone: 'email' },
-  { id: 'crm', nome: 'CRM', icone: 'crm' }, { id: 'loja', nome: 'Loja', icone: 'loja' },
+  { id: 'crm', nome: 'CRM', icone: 'crm' }, { id: 'loja', nome: 'Loja', icone: 'loja' }, { id: 'cofre', nome: 'Cofre', icone: 'cofre' },
 ];
-const FIXOS_PADRAO = ['gotas', 'fluxos', 'topicos', 'uso', 'biblioteca', 'email'];
+const FIXOS_PADRAO = ['gotas', 'fluxos', 'topicos', 'uso', 'biblioteca', 'email', 'cofre'];
 
 function desenharTrilho() {
   const fixos = ler('gota-trilho', FIXOS_PADRAO);
@@ -777,18 +847,21 @@ const fecharMenu = () => AM.fecharMenu();
 function menuServidores(ev) {
   const m = $('#menu-flutuante');
   const sv = est.servidores.find(s => s.id === est.filtroServ);
-  const item = (txt, fn, cls = '') => el('button', { class: 'menu-linha ' + cls, onclick: () => { fecharMenu(); fn(); } }, txt);
+  const alvo = sv || est.servidores.find(s => s.id === 'local');
+  const filtro = (id, txt, ic) => itemMenu(est.filtroServ === id ? 'check' : ic, txt, () => { est.filtroServ = id; desenharLista(); desenharServidorTrilho(); });
   m.replaceChildren(el('div', { class: 'menu-tit' }, 'Servidores'),
-    item((est.filtroServ === 'todos' ? '✓ ' : '') + 'Todos os servidores', () => { est.filtroServ = 'todos'; desenharLista(); }),
-    ...est.servidores.map(s => item((est.filtroServ === s.id ? '✓ ' : '') + (PLAT[(s.servidor || {}).plataforma] || '🌐') + ' ' + s.nome + (s.id === 'local' ? ' (Local)' : s.online ? '' : ' · offline'),
-      () => { est.filtroServ = s.id; desenharLista(); })),
+    filtro('todos', 'Todos os servidores', 'servidor'),
+    ...est.servidores.map(s => filtro(s.id, s.nome + (s.id === 'local' ? ' (este)' : s.online ? '' : ' · offline'), ICONE_PLAT[(s.servidor || {}).plataforma] || 'rede')),
     el('div', { class: 'menu-sep' }),
-    item('＋ Adicionar gota de outro aparelho', adicionarEspelho),
-    item('＋ Adicionar servidor', () => abrirConfig('servidores')),
-    item('↻ Reiniciar ' + (sv ? sv.nome : 'este computador'), () => reiniciarServidor(sv ? sv.id : 'local')),
-    item('⚙️ Configurações do servidor', () => abrirConfig('servidores', sv ? sv.id : 'local')));
+    itemMenu('mais', 'Adicionar gota de outro aparelho', adicionarEspelho),
+    itemMenu('mais', 'Adicionar servidor', () => abrirConfig('servidores')),
+    itemMenu('reiniciar', nomeReiniciar(alvo), () => reiniciarServidor(alvo ? alvo.id : 'local'), { desligado: alvo && alvo.id !== 'local' && !alvo.online }),
+    itemMenu('config', 'Configurações do servidor', () => abrirConfig('servidores', alvo ? alvo.id : 'local')));
   abrirMenu(ev.currentTarget);
 }
+
+/** Reiniciar só reinicia a Gota (o cérebro), não o computador: o texto diz isso. */
+const nomeReiniciar = alvo => alvo && alvo.id !== 'local' ? 'Reiniciar a Gota do ' + alvo.nome : 'Reiniciar a Gota deste computador';
 
 // ---------- trilho: anéis de uso dos planos e o avatar do servidor (menu de servidores) ----------
 
@@ -849,7 +922,7 @@ async function menuServidorTrilho(ev) {
   const linha = (s, sel, fn) => el('button', { class: 'menu-linha serv-linha', onclick: ev2 => { ev2.stopPropagation(); fecharMenu(); fn(); } },
     s ? el('span', { class: 'serv-ini' }, s.nome.trim()[0].toUpperCase(), el('i', { class: 'ponto' + (s.online !== false ? ' on' : '') })) : el('span', { class: 'serv-ini todos' }, icone('servidor', 15)),
     el('span', { class: 'menu-txt' }, s ? s.nome + (s.id === 'local' ? ' (este)' : '') : 'Todos os servidores',
-      el('small', {}, s ? (s.id === 'local' ? 'Local' : s.online ? 'online' : 'offline') + ((s.servidor || {}).versao ? ' · cérebro ' + s.servidor.versao : '') + ` · ${(s.gotas || []).length} gota(s)` : `${est.servidores.length} servidor(es)`)),
+      el('small', {}, s ? (s.id === 'local' ? 'Local' : s.online ? 'online' : 'offline') + ((s.servidor || {}).versao ? ' · cérebro ' + s.servidor.versao : '') + ' · ' + plural((s.gotas || []).length, 'gota', 'gotas') : plural(est.servidores.length, 'servidor', 'servidores'))),
     sel ? el('span', { class: 'check' }, icone('check', 16)) : null);
   const hoje = el('div', { class: 'uso-hoje fraco pequeno' }, 'Hoje: …');
   const m = $('#menu-flutuante');
@@ -863,7 +936,7 @@ async function menuServidorTrilho(ev) {
     itemMenu('mais', 'Adicionar servidor', () => abrirConfig('servidores')),
     el('div', { class: 'menu-sep' }),
     itemMenu('config', 'Configurações do servidor', () => abrirConfig('servidores', alvo ? alvo.id : 'local'), { dica: alvo ? alvo.nome : '' }),
-    itemMenu('reiniciar', 'Reiniciar ' + (alvo && alvo.id !== 'local' ? alvo.nome : 'este computador'), () => reiniciarServidor(alvo ? alvo.id : 'local'), { desligado: alvo && alvo.id !== 'local' && !alvo.online }),
+    itemMenu('reiniciar', nomeReiniciar(alvo), () => reiniciarServidor(alvo ? alvo.id : 'local'), { desligado: alvo && alvo.id !== 'local' && !alvo.online }),
     alvo && alvo.id !== 'local' ? itemMenu('lixo', 'Remover ' + alvo.nome, () => removerServidor(alvo), { perigo: true }) : null].filter(Boolean));
   abrirMenu(ancora);
   const r0 = ancora.getBoundingClientRect();
@@ -872,7 +945,7 @@ async function menuServidorTrilho(ev) {
   try {
     const u = await apiOk('/servidores/op', { servidor: 'local', op: 'uso', args: { sem_planos: true } });
     const d = (u.dias || [])[u.dias.length - 1] || {};
-    hoje.textContent = `Hoje: ${d.msgs || 0} resposta(s) · ${((d.tokens || 0) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil tokens` + (d.custo ? ` · US$ ${d.custo.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '');
+    hoje.textContent = `Hoje: ${plural(d.msgs, 'resposta', 'respostas')} · ${((d.tokens || 0) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil tokens` + (d.custo ? ` · US$ ${d.custo.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '');
   } catch { hoje.textContent = ''; }
 }
 
@@ -883,7 +956,9 @@ async function reiniciarServidor(sid) {
 }
 
 function mostrarVista(v) {
+  if (v !== est.vista) $('#aviso').hidden = true;   // o aviso era da tela anterior
   est.vista = v;
+  document.body.classList.remove('lista-aberta');   // no celular, o trilho e a lista fecham ao escolher uma tela
   fecharMenu();
   $('#vista-gotas').hidden = v !== 'gotas';
   $('#vista-outra').hidden = v === 'gotas';
@@ -902,38 +977,59 @@ function mostrarVista(v) {
 
 const ctx = ctxTelas({ Desenho, api, apiOk, aviso, abrir, bolinha, hora, el, icone, textoRico, conversas, servidores: () => est.servidores,
   servidorFiltro: () => est.filtroServ, abrirConversa, recarregar: () => mostrarVista(est.vista), acoes: () => $('#vista-acoes'),
-  enviarPara: (s, g, texto) => { abrirConversa(s, g); return enviar(texto); }, PLAT, atualizarServidores: () => carregarServidores() });
+  enviarPara: (s, g, texto) => { abrirConversa(s, g); return enviar(texto); }, PLAT: ICONE_PLAT, atualizarServidores: () => carregarServidores() });
 
 // ---------- configurações: página com navegação lateral, busca e linhas "título + descrição | controle" ----------
 
 const SECOES = [
   { grupo: '', itens: [['geral', 'Geral', 'config'], ['aparencia', 'Aparência', 'aparencia'], ['notificacoes', 'Notificações', 'sino'], ['voz', 'Voz', 'mic'], ['teclado', 'Teclado', 'teclado']] },
   { grupo: 'Conta', itens: [['perfil', 'Perfil', 'perfil'], ['contas', 'Contas de IA', 'chave'], ['rede', 'Conta Gota', 'rede']] },
-  { grupo: 'Gotas', itens: [['gotas', 'Gotas', 'gotas'], ['lembretes', 'Lembretes e rotinas', 'relogio']] },
+  { grupo: 'Gotas', itens: [['gotas', 'Suas gotas', 'gotas'], ['lembretes', 'Lembretes e rotinas', 'relogio']] },
   { grupo: 'Este computador', itens: [['dock', 'Dock de gotas', 'dock'], ['uso-pc', 'Uso do computador', 'cursor'], ['servidores', 'Servidores', 'servidor']] },
   { grupo: '', itens: [['novidades', 'Novidades e ajuda', 'ajuda']] },
 ];
 const NOME_SECAO = Object.fromEntries(SECOES.flatMap(g => g.itens.map(([id, n]) => [id, n])));
 const ABAS = { geral: abaGeral, aparencia: abaAparencia, notificacoes: abaNotificacoes, voz: abaVoz, teclado: abaTeclado, perfil: abaPerfil,
   contas: abaContas, rede: abaRede, gotas: abaGotas, lembretes: abaLembretes, dock: abaDock, 'uso-pc': abaUsoPc, servidores: abaServidores, novidades: abaNovidades };
-const BUSCA_CONFIG = { geral: 'modo simples resumo semanal barra lateral telas fixadas sobre versão reiniciar', aparencia: 'tema cor destaque tamanho zoom fonte balões fundo escuro preto animações densidade lista',
-  notificacoes: 'notificações avisos som prévia contador título', voz: 'voz ler em voz alta velocidade ditado idioma microfone falar',
-  teclado: 'teclado atalhos enter enviar ctrl', perfil: 'nome perfil jeito de escrever estilo email', contas: 'claude chatgpt codex conta ia chave api openrouter gemini provedor login reserva renovar',
-  gotas: 'gota nova cor roupa forma pelúcia papel pasta persona modelo', servidores: 'servidor vps parear qr convite reiniciar instalar celular computador remover',
+const BUSCA_CONFIG = { geral: 'modo simples resumo semanal barra lateral telas fixadas sobre versão reiniciar', aparencia: 'aparência tema claro escuro cor destaque tamanho zoom fonte letra balões fundo preto animações densidade lista',
+  notificacoes: 'notificação notificações avisos som prévia contador título', voz: 'voz ler em voz alta velocidade ditado idioma microfone falar',
+  teclado: 'teclado atalhos enter enviar ctrl', perfil: 'nome perfil jeito de escrever estilo email', contas: 'claude chatgpt codex conta ia chave api openrouter gemini provedor login reserva gota reserva limite plano renovar',
+  gotas: 'gota gotas nova cor roupa forma pelúcia papel pasta persona modelo', servidores: 'servidor vps parear qr convite reiniciar instalar celular computador remover aceitar conversas aparelhos',
   rede: 'conta gota entrar sair frase senha rede', lembretes: 'lembrete rotina alarme', dock: 'dock gotinha flutuante borda lado tamanho ocultar esconder',
-  'uso-pc': 'uso do computador terminal aprovação permissão aceitar conversas aparelhos poderes', novidades: 'novidades ajuda changelog versão atalhos' };
+  'uso-pc': 'uso do computador terminal aprovação permissão poderes', novidades: 'novidades ajuda changelog versão atalhos' };
+/** Telas fora das configurações que a busca também acha (abre a tela). */
+const BUSCA_TELAS = { cofre: ['Cofre', 'cadeado', 'cofre senha senhas pin 2fa código autenticador cartão login segredo chave guardar'],
+  email: ['E-mail', 'email', 'email e-mail gmail outlook caixa de entrada conectar'], loja: ['Loja', 'loja', 'loja apps canais telegram habilidades integrações'] };
 /** Seções leves (só linhas): entram na busca por linha. */
 const BUSCA_LINHAS = ['geral', 'aparencia', 'notificacoes', 'voz', 'teclado', 'perfil', 'dock', 'uso-pc'];
 const semAcento = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+/** Busca sem acento e pelo começo das palavras ("tema" não acha "sistema"); "notificacao" acha "notificações". */
+function bateBusca(texto, qq) {
+  if (!qq) return true;
+  const t = ' ' + semAcento(texto).replace(/[^a-z0-9]+/g, ' ');
+  const q = qq.replace(/[^a-z0-9]+/g, ' ').trim();
+  if (!q) return false;
+  return t.includes(' ' + q) || (q.length > 4 && t.includes(' ' + q.replace(/(oes|aes|ao|es|s)$/, '')));
+}
+const secoesQueBatem = qq => Object.keys(BUSCA_CONFIG).filter(id => bateBusca(NOME_SECAO[id] + ' ' + BUSCA_CONFIG[id], qq));
+const telasQueBatem = qq => Object.keys(BUSCA_TELAS).filter(id => bateBusca(BUSCA_TELAS[id][0] + ' ' + BUSCA_TELAS[id][2], qq));
+function abrirTelaDaBusca(id) { $('#busca-config').value = ''; $('#fechar-config').click(); mostrarVista(id); }
 
-function desenharNavConfig(q = '') {
+/** Navegação lateral. Com busca, mostra exatamente as seções (e telas) dos resultados. */
+function desenharNavConfig(q = '', achadas = null) {
   const nav = $('#abas'); nav.replaceChildren();
   const qq = semAcento(q.trim());
+  const ids = qq ? new Set(achadas || secoesQueBatem(qq)) : null;
   for (const g of SECOES) {
-    const itens = g.itens.filter(([id, n]) => !qq || semAcento(n + ' ' + BUSCA_CONFIG[id]).includes(qq));
+    const itens = g.itens.filter(([id]) => !ids || ids.has(id));
     if (!itens.length) continue;
     if (g.grupo) nav.append(el('div', { class: 'cfg-nav-grupo' }, g.grupo));
     for (const [id, n, ic] of itens) nav.append(el('button', { class: 'aba' + (est.aba === id && !qq ? ' ativa' : ''), 'data-aba': id, onclick: () => { $('#busca-config').value = ''; desenharNavConfig(); mostrarAba(id); } }, icone(ic, 16), el('span', {}, n)));
+  }
+  const telas = qq ? telasQueBatem(qq) : [];
+  if (telas.length) {
+    nav.append(el('div', { class: 'cfg-nav-grupo' }, 'Telas'));
+    for (const id of telas) nav.append(el('button', { class: 'aba', onclick: () => abrirTelaDaBusca(id) }, icone(BUSCA_TELAS[id][1], 16), el('span', {}, BUSCA_TELAS[id][0])));
   }
   if (!nav.children.length) nav.append(el('p', { class: 'fraco pequeno', style: 'padding:6px 10px' }, 'Nada encontrado.'));
 }
@@ -941,6 +1037,7 @@ function desenharNavConfig(q = '') {
 function abrirConfig(aba, extra) {
   $('#config').hidden = false; fecharMenu(); est.extraAba = extra;
   if (!ABAS[aba || est.aba]) est.aba = 'geral';
+  $('#busca-config').value = '';
   desenharNavConfig();
   return mostrarAba(aba || est.aba);
 }
@@ -954,26 +1051,30 @@ async function mostrarAba(aba) {
   catch (e) { if (e instanceof SemAcesso) return semAcesso(); box.replaceChildren(el('p', { class: 'erro-txt' }, e.message)); }
 }
 
-/** Busca: mostra as linhas que batem (das seções leves) e as seções que tratam do assunto. */
+/** Busca: as seções e telas que tratam do assunto e, embaixo, as linhas que batem (das seções leves). */
 let buscaCfgN = 0;
 async function buscarConfig(q) {
-  desenharNavConfig(q);
   const qq = semAcento(q.trim());
+  desenharNavConfig(q);
   if (!qq) return mostrarAba(est.aba);
   const n = ++buscaCfgN, box = $('#conteudo-config');
+  const secoes = secoesQueBatem(qq), telas = telasQueBatem(qq);
   const out = [el('h1', { class: 'cfg-tit' }, 'Resultados')];
+  const abrir = id => el('button', { class: 'secundario', onclick: () => { $('#busca-config').value = ''; desenharNavConfig(); mostrarAba(id); } }, 'Abrir');
+  if (secoes.length || telas.length) out.push(el('h4', { class: 'cfg-sec' }, 'Seções'), el('div', { class: 'cfg-grupo' },
+    ...secoes.map(id => opcao(NOME_SECAO[id], 'Configurações', abrir(id))),
+    ...telas.map(id => opcao(BUSCA_TELAS[id][0], 'Abre a tela ' + BUSCA_TELAS[id][0], el('button', { class: 'secundario', onclick: () => abrirTelaDaBusca(id) }, 'Abrir')))));
+  const comLinhas = [];
   for (const id of BUSCA_LINHAS) {
     let nos = [];
     try { nos = await ABAS[id](); } catch { continue; }
     if (n !== buscaCfgN) return;
     const linhas = [];
-    for (const no of nos) if (no && no.querySelectorAll) for (const l of no.querySelectorAll('.opcao-linha')) if (semAcento(l.textContent).includes(qq)) linhas.push(l);
-    if (linhas.length) out.push(el('h4', { class: 'cfg-sec' }, NOME_SECAO[id]), el('div', { class: 'cfg-grupo' }, ...linhas));
+    for (const no of nos) if (no && no.querySelectorAll) for (const l of no.querySelectorAll('.opcao-linha')) if (bateBusca(l.textContent, qq)) linhas.push(l);
+    if (linhas.length) { comLinhas.push(id); out.push(el('h4', { class: 'cfg-sec' }, NOME_SECAO[id]), el('div', { class: 'cfg-grupo' }, ...linhas)); }
   }
-  const secoes = Object.keys(BUSCA_CONFIG).filter(id => !BUSCA_LINHAS.includes(id) && semAcento(NOME_SECAO[id] + ' ' + BUSCA_CONFIG[id]).includes(qq));
-  if (secoes.length) out.push(el('h4', { class: 'cfg-sec' }, 'Seções'), el('div', { class: 'cfg-grupo' }, ...secoes.map(id =>
-    opcao(NOME_SECAO[id], 'Abrir a seção', el('button', { class: 'secundario', onclick: () => { $('#busca-config').value = ''; desenharNavConfig(); mostrarAba(id); } }, 'Abrir')))));
-  if (out.length === 1) out.push(el('p', { class: 'fraco' }, `Nada sobre “${q}”.`));
+  if (out.length === 1) out.push(el('p', { class: 'fraco' }, `Nada sobre “${q.trim()}”.`));
+  desenharNavConfig(q, [...new Set([...secoes, ...comLinhas])]);   // a lista lateral concorda com os resultados
   box.replaceChildren(...out);
 }
 
@@ -1151,10 +1252,26 @@ async function abaUsoPc() {
     ...grupo('Poderes das gotas', '',
       opcao('Mesmos poderes do Terminal', 'As gotas do Claude e do Codex rodam neste computador como você: leem e criam arquivos, rodam programas e instalam coisas. Ações sem volta (enviar, apagar, pagar) elas confirmam antes.', null),
       opcao('Perguntar pela Gota quando o Claude do Terminal pedir permissão', 'Com a janela aberta (ou outro aparelho olhando), o pedido aparece aqui para Permitir ou Negar. Desligado: só no Terminal.', alternador(s.aprov_terminal !== false, v => salvar({ aprov_terminal: v })))),
-    ...grupo('Outros aparelhos', '',
-      opcao('Aceitar conversas dos meus outros aparelhos', 'O celular e os outros servidores da sua Conta Gota podem conversar com as gotas daqui.', alternador(s.aceita !== false, v => salvar({ aceita: v }))),
-      opcao('Gota reserva', 'Quando o plano chegar no limite, responder com outra conta conectada (e avisar no chat).', alternador(s.reserva !== false, v => salvar({ reserva: v })))),
+    // "Aceitar conversas dos meus outros aparelhos" fica em Servidores, e "Gota reserva" em Contas de IA (um lugar só para cada)
+    ...grupo('Veja também', '',
+      opcao('Conversas de outros aparelhos', 'Em Servidores.', el('button', { class: 'secundario', onclick: () => mostrarAba('servidores') }, 'Abrir')),
+      opcao('Gota reserva', 'Em Contas de IA.', el('button', { class: 'secundario', onclick: () => mostrarAba('contas') }, 'Abrir'))),
   ];
+}
+
+/** Contas que podem responder: assinaturas conectadas + provedores com chave. */
+async function contasProntas() {
+  const [c, p] = await Promise.all([api('/contas', {}).catch(() => ({})), api('/provedores', {}).catch(() => ({}))]);
+  return (c.contas || []).filter(k => k.conectada).length + (p.provedores || []).filter(x => x.precisa_chave && x.pronto).length;
+}
+
+/** Gota reserva: só faz sentido com duas contas; com menos, aparece desligada e explica (a escolha fica guardada). */
+function linhaReserva(s, prontas, aoMudar) {
+  const pode = prontas >= 2;
+  const alt = alternador(pode && s.reserva !== false, aoMudar);
+  alt.disabled = !pode;
+  return opcao('Gota reserva', 'Quando o plano chegar no limite, responder com outra conta conectada (e avisar no chat).'
+    + (pode ? '' : prontas ? ' Precisa de mais uma conta conectada.' : ' Precisa de pelo menos duas contas conectadas.'), alt);
 }
 
 async function abaContas() {
@@ -1176,8 +1293,9 @@ async function abaContas() {
     }),
     opcao('Adicionar outra conta', 'Para dividir o uso entre planos ou separar trabalho e pessoal.', el('div', { class: 'linha', style: 'flex-wrap:nowrap' },
       el('button', { class: 'secundario', onclick: () => conectar('claude') }, '+ Claude'), el('button', { class: 'secundario', onclick: () => conectar('codex') }, '+ ChatGPT')))));
+  const prontas = (c.contas || []).filter(k => k.conectada).length + est.provedores.filter(x => x.precisa_chave && x.pronto).length;
   out.push(...grupo('Quando o plano acabar', '',
-    opcao('Gota reserva', 'Responder com outra conta conectada quando o plano chegar no limite (e avisar no chat).', alternador(s.reserva !== false, async v => { await api('/servidor/config', { reserva: v }); aviso(v ? 'Gota reserva ligada.' : 'Gota reserva desligada.'); }))));
+    linhaReserva(s, prontas, async v => { await api('/servidor/config', { reserva: v }); aviso(v ? 'Gota reserva ligada.' : 'Gota reserva desligada.'); })));
   out.push(...grupo('Chaves de API', 'Opcional: outros provedores pagos por uso.', ...est.provedores.filter(x => x.precisa_chave).map(pv => {
     const inp = el('input', { type: 'password', placeholder: pv.pronto ? '•••••• (salva)' : 'Cole a chave', autocomplete: 'off', class: 'curto-cfg' });
     return opcao(pv.nome, pv.pronto ? 'Chave salva neste computador.' : 'Sem chave.', el('div', { class: 'linha', style: 'flex-wrap:nowrap' }, inp,
@@ -1196,14 +1314,14 @@ const precisaRenovar = k => k.provedor === 'claude' && (k.login !== 'ano' || k.a
 function linhaValidade(k) {
   if (!k.login_texto) return null;
   const cor = k.aviso ? 'erro-txt pequeno' : 'fraco pequeno';
-  const falta = k.aviso && k.dias != null ? (k.dias < 0 ? ' · vencido' : k.dias === 0 ? ' · vence hoje' : ` · faltam ${k.dias} dia(s)`) : '';
-  return el('div', {}, el('div', { class: cor }, (k.login === 'ano' ? '🔑 ' : '') + k.login_texto + falta),
+  const falta = k.aviso && k.dias != null ? (k.dias < 0 ? ' · vencido' : k.dias === 0 ? ' · vence hoje' : (k.dias === 1 ? ' · falta 1 dia' : ` · faltam ${k.dias} dias`)) : '';
+  return el('div', {}, el('div', { class: cor }, k.login_texto + falta),
     k.provedor === 'claude' && k.login === 'normal' && !k.aviso ? el('div', { class: 'fraco pequeno' }, 'Dica: renove por 1 ano para não precisar entrar de novo tão cedo.') : null);
 }
 
 function avisoLogin(l) {
   const txt = l.map(k => `${k.provedor === 'claude' ? 'Claude' : 'ChatGPT'}${k.email ? ' (' + k.email + ')' : ''}: ${k.dias < 0 ? 'venceu' : 'vence'} em ${k.vence_txt}`).join(' · ');
-  return el('div', { class: 'cartao2', style: 'border:1px solid #f59e0b' }, el('b', {}, '🔑 Renovar login'),
+  return el('div', { class: 'cartao2', style: 'border:1px solid #f59e0b' }, el('b', {}, 'Renovar login'),
     el('div', { class: 'pequeno' }, txt),
     el('div', { class: 'fraco pequeno' }, 'Toque em “Renovar por 1 ano” na conta para as gotas não pararem.'));
 }
@@ -1232,8 +1350,8 @@ async function conectar(prov, servidor = 'local', conta = null) {
     return false;
   };
   box.replaceChildren(el('h3', {}, (conta ? 'Renovar o Claude por 1 ano' : prov === 'claude' ? 'Conectar o Claude' : 'Conectar o ChatGPT') + (servidor === 'local' ? '' : ' no servidor')), st,
-    prov === 'claude' && r.ano === false ? el('p', { class: 'fraco pequeno' }, 'O Claude Code daqui é antigo: este será o login normal (vence em algumas semanas). Atualize o Claude Code para o login de 1 ano.') : null,
-    r.url ? el('p', { class: 'pequeno' }, 'Não abriu? ', el('a', { href: r.url, onclick: ev => { ev.preventDefault(); abrir({ url: r.url }); } }, 'abra o login')) : null,
+    prov === 'claude' && r.ano === false ? el('p', { class: 'fraco pequeno' }, 'O Claude Code daqui é antigo: este será o login normal (vence em algumas semanas). Atualize o Claude Code para o login de 1 ano.') : '',   // replaceChildren(null) escreve "null"
+    r.url ? el('p', { class: 'pequeno' }, 'Não abriu? ', el('a', { href: r.url, onclick: ev => { ev.preventDefault(); abrir({ url: r.url }); } }, 'abra o login')) : '',
     r.precisa_codigo ? el('div', {}, cod, el('div', { class: 'linha' }, el('button', { class: 'principal', onclick: async () => {
       if (!cod.value.trim()) return;
       st.textContent = 'Conferindo…'; st.className = 'fraco';
@@ -1258,28 +1376,33 @@ async function abaGotas() {
 }
 
 const NOMES_FORMA = { gota: 'Gota', nuvem: 'Nuvem', seixo: 'Seixo', fantasma: 'Fantasminha', 'agua-viva': 'Água-viva', polvo: 'Polvinho', circulo: 'Bolinha', estrela: 'Estrelinha' };
-const NOMES_ROUPA = { auto: 'Da época', nenhuma: 'Nenhuma', chapeu: 'Chapéu', oculos: 'Óculos escuros', oculos_grau: 'Óculos redondos', oculos_coracao: 'Óculos de coração', cartola: 'Cartola', bone: 'Boné', orelhas: 'Orelhas de gato', laco: 'Laço', gorro: 'Gorro', coroa: 'Coroa', fones: 'Fones', flor: 'Flor' };
+const NOMES_ROUPA = { auto: 'Da época', nenhuma: 'Nenhuma', chapeu: 'Chapéu de festa', oculos: 'Óculos escuros', oculos_grau: 'Óculos redondos', oculos_coracao: 'Óculos de coração', cartola: 'Cartola', bone: 'Boné', orelhas: 'Orelhas de gato', laco: 'Laço', gorro: 'Gorro', coroa: 'Coroa', fones: 'Fones', flor: 'Flor' };
+/** "Da época (agora: Gorro)": a roupa que muda com o mês mostra o que está valendo, para não parecer igual ao Gorro. */
+const nomeRoupa = k => k === 'auto' ? `Da época (agora: ${roupaEfetiva('auto') === 'nenhuma' ? 'nenhuma' : NOMES_ROUPA[roupaEfetiva('auto')] || 'nenhuma'})` : NOMES_ROUPA[k];
+/** Nome do provedor sem parênteses duplos: "Claude (seu plano) · não conectado". */
+const nomeProv = p => p.nome + (p.pronto ? '' : ' · não conectado');
 
 async function editarGota(g, servidor = 'local') {
   if (!est.provedores.length) est.provedores = (await api('/provedores', {})).provedores || [];
-  const novo = !g; g = g || { nome: '', cor: 'roxo', provedor: 'claude', modelo: '', persona: '', visivel: true, roupa: 'auto', forma: 'gota' };
+  // gota nova: "Automático" (a conta que estiver conectada), como a 1ª gota; sem roupa (a "Da época" fica para quem escolher)
+  const novo = !g; g = g || { nome: '', cor: 'roxo', provedor: 'auto', modelo: '', persona: '', visivel: true, roupa: 'nenhuma', forma: 'gota' };
   const nome = el('input', { value: g.nome, maxlength: 30, placeholder: 'Ex.: Master' });
   const papel = el('input', { value: g.papel || '', maxlength: 30, placeholder: 'Ex.: Líder, Pesquisa, Financeiro' });
   const pasta = el('input', { value: g.pasta || '', maxlength: 30, placeholder: 'Ex.: Trabalho (agrupa na lista)' });
-  let cor = g.cor, forma = g.forma || 'gota', roupa = g.roupa || 'auto';
+  let cor = g.cor, forma = g.forma || 'gota', roupa = g.roupa || 'auto', mudou = false;
   const previa = el('canvas', { class: 'previa-gota' });
   const des = new Desenho(previa, { cor, roupa, forma });
   const cores_ = el('div', { class: 'cores' }), formas = el('div', { class: 'formas' });
   const desenharCores = () => { cores_.replaceChildren(...Object.keys(CORES).map(c => el('button', { class: 'cor' + (c === cor ? ' sel' : ''), title: c,
-    style: `background:linear-gradient(135deg, ${CORES[c][0]}, ${CORES[c][1]})`, onclick: () => { cor = c; des.setCor(c); desenharCores(); desenharFormas(); } }))); };
+    style: `background:linear-gradient(135deg, ${CORES[c][0]}, ${CORES[c][1]})`, onclick: () => { cor = c; mudou = true; des.setCor(c); desenharCores(); desenharFormas(); } }))); };
   const desenharFormas = () => {   // cada forma aparece como uma pelúcia pequena, na cor escolhida
     for (const cv of formas.querySelectorAll('canvas')) cv._gota && cv._gota.parar();
     formas.replaceChildren(...Object.entries(NOMES_FORMA).map(([f, n]) => el('button', { class: 'forma-bt' + (f === forma ? ' sel' : ''), title: n, 'aria-label': n,
-      onclick: () => { forma = f; des.setForma && des.setForma(f); des.splat(); desenharFormas(); } }, bolinha(cor, 36, 'nenhuma', f))));
+      onclick: () => { forma = f; mudou = true; des.setForma && des.setForma(f); des.splat(); desenharFormas(); } }, bolinha(cor, 36, 'nenhuma', f))));
   };
   desenharCores(); desenharFormas();
-  const selRoupa = el('select', { onchange: () => { roupa = selRoupa.value; des.setRoupa(roupa); } }, ...Object.entries(NOMES_ROUPA).map(([k, n]) => el('option', { value: k, selected: k === roupa }, n)));
-  const prov = el('select', {}, ...est.provedores.map(p => el('option', { value: p.id, selected: p.id === g.provedor }, p.nome + (p.pronto ? '' : ' (não conectado)'))));
+  const selRoupa = el('select', { onchange: () => { roupa = selRoupa.value; mudou = true; des.setRoupa(roupa); } }, ...Object.keys(NOMES_ROUPA).map(k => el('option', { value: k, selected: k === roupa }, nomeRoupa(k))));
+  const prov = el('select', {}, ...est.provedores.map(p => el('option', { value: p.id, selected: p.id === g.provedor }, nomeProv(p))));
   const lista = el('datalist', { id: 'lista-modelos' });
   const modelo = el('input', { value: g.modelo || '', list: 'lista-modelos', placeholder: 'Padrão (deixe vazio)' });
   const carregarModelos = async () => {
@@ -1289,15 +1412,38 @@ async function editarGota(g, servidor = 'local') {
   prov.addEventListener('change', carregarModelos); carregarModelos();
   const persona = el('textarea', { rows: 4, maxlength: 2000, placeholder: 'Ex.: cuida dos meus e-mails e da minha agenda; é direta e organizada' }, g.persona || '');
   const visivel = el('input', { type: 'checkbox' }); visivel.checked = g.visivel !== false;
-  const msg = el('p', { class: 'erro-txt pequeno' });
+  const msg = el('p', { class: 'erro-txt pequeno', role: 'alert' });
+  for (const i of [nome, papel, pasta, prov, modelo, persona, visivel]) i.addEventListener(i.tagName === 'SELECT' || i.type === 'checkbox' ? 'change' : 'input', () => { mudou = true; });
+  nome.addEventListener('input', () => { if (nome.value.trim()) { msg.textContent = ''; nome.removeAttribute('aria-invalid'); } });   // o erro "Dê um nome" some ao preencher
+  const voltarLista = () => mostrarAba(servidor === 'local' ? 'gotas' : 'servidores');
+  const btSalvar = el('button', { class: 'principal' }, 'Salvar');
   const salvar = async () => {
-    const gota = { id: g.id, nome: nome.value, cor, provedor: prov.value, modelo: modelo.value, persona: persona.value, visivel: visivel.checked, roupa, conta: g.conta, forma, papel: papel.value, pasta: pasta.value };
+    const nm = nome.value.trim();
+    if (!nm) { msg.textContent = 'Dê um nome para a gota.'; nome.setAttribute('aria-invalid', 'true'); nome.focus(); return; }
+    // nome repetido: avisa (duas gotas com o mesmo nome se confundem na lista e nas abas)
+    const doServ = (est.servidores.find(s => s.id === servidor) || {}).gotas || [];
+    const igual = doServ.find(x => x.id !== g.id && semAcento(x.nome).trim() === semAcento(nm));
+    if (igual && !await confirmar('Já existe uma gota com esse nome', `Já existe uma gota chamada “${igual.nome}”${servidor === 'local' ? ' neste computador' : ''}. Salvar assim mesmo? Dá para diferenciar pelo papel ou pela cor.`, 'Salvar assim mesmo')) { nome.focus(); return; }
+    const gota = { id: g.id, nome: nm, cor, provedor: prov.value, modelo: modelo.value, persona: persona.value, visivel: visivel.checked, roupa, conta: g.conta, forma, papel: papel.value, pasta: pasta.value };
+    btSalvar.disabled = true;
     try {
-      if (servidor === 'local') { const r = await api('/gotas/salvar', { gota }); if (r.erro) throw new Error(r.erro); }
-      else await apiOk('/servidores/op', { servidor, op: 'gota_salvar', args: { gota } });
-      await carregarServidores(); mostrarAba(servidor === 'local' ? 'gotas' : 'servidores');
-    } catch (e) { msg.textContent = e.message; }
+      let salva = null;
+      if (servidor === 'local') { const r = await api('/gotas/salvar', { gota }); if (r.erro) throw new Error(r.erro); salva = r.gota; }
+      else salva = (await apiOk('/servidores/op', { servidor, op: 'gota_salvar', args: { gota } })).gota;
+      mudou = false;
+      await carregarServidores(); carregarPersonas();
+      if (novo && salva && salva.id && convDe(servidor, salva.id)) {   // gota nova: abre a conversa com ela
+        $('#config').hidden = true;
+        aviso(`Gota ${salva.nome} criada.`);
+        abrirConversa(servidor, salva.id);
+        return;
+      }
+      aviso(novo ? `Gota ${nm} criada.` : 'Gota salva.');
+      voltarLista();
+    } catch (e) { msg.textContent = /[.!?)]$/.test(e.message) ? e.message : e.message + '.'; }
+    finally { btSalvar.disabled = false; }
   };
+  btSalvar.addEventListener('click', salvar);
   // sugestões prontas (só na gota nova): preenchem nome, papel, cor, forma e personalidade
   const SUGESTOES = [
     ['E-mail', 'Assistente', 'rosa', 'nuvem', 'Cuida dos meus e-mails: resume o que chegou, rascunha respostas e não deixa nenhum retorno passar.'],
@@ -1308,23 +1454,28 @@ async function editarGota(g, servidor = 'local') {
     ['Estudos', 'Tutora', 'laranja', 'polvo', 'Explica temas difíceis com exemplos e cria planos de estudo.'],
   ];
   const sugestoes = novo ? el('div', { class: 'sugestoes' }, ...SUGESTOES.map(([n, pp, c, f, txt]) => el('button', { class: 'sugestao', onclick: () => {
-    nome.value = n; papel.value = pp; persona.value = txt; cor = c; forma = f; des.setCor(c); des.setForma(f); des.splat(); desenharCores(); desenharFormas();
+    nome.value = n; papel.value = pp; persona.value = txt; cor = c; forma = f; mudou = true; msg.textContent = ''; des.setCor(c); des.setForma(f); des.splat(); desenharCores(); desenharFormas();
   } }, bolinha(c, 34, 'nenhuma', f), el('span', {}, el('b', {}, n + ' · ' + pp), el('small', {}, txt))))) : null;
+  const voltar = async () => {   // Voltar com mudanças: pergunta antes de descartar
+    if (mudou && !await confirmar('Descartar as mudanças?', novo ? 'A gota nova ainda não foi salva.' : `As mudanças em ${g.nome} ainda não foram salvas.`, 'Descartar', true)) return;
+    voltarLista();
+  };
   $('#conteudo-config').replaceChildren(el('h3', {}, novo ? 'Nova gota' : 'Editar ' + g.nome),
+    novo ? el('details', { class: 'sugestoes-caixa' }, el('summary', {}, 'Começar de uma sugestão pronta'), sugestoes) : '',
     el('div', { class: 'editor-gota' }, previa, el('div', { style: 'flex:1;min-width:0' },
       el('label', {}, 'Nome', nome), el('label', {}, 'Papel (aparece ao lado do nome)', papel), el('label', {}, 'Pasta', pasta))),
     el('label', {}, 'Cor'), cores_, el('label', {}, 'Forma'), formas, el('label', {}, 'Roupa', selRoupa),
     el('label', {}, 'Conta de IA', prov), el('label', {}, 'Modelo', modelo, lista), el('label', {}, 'Personalidade e foco', persona),
-    el('label', {}, visivel, 'Aparece na lista e para os outros aparelhos'), msg,
-    el('div', { class: 'linha' },
-      el('button', { class: 'principal', onclick: salvar }, 'Salvar'),
-      el('button', { class: 'link', onclick: () => mostrarAba(servidor === 'local' ? 'gotas' : 'servidores') }, 'Voltar'),
+    el('label', {}, visivel, 'Aparece na lista e para os outros aparelhos'),
+    el('div', { class: 'linha editor-pe' }, msg,
+      btSalvar,
+      el('button', { class: 'link', onclick: voltar }, 'Voltar'),
       !novo && servidor === 'local' ? el('button', { class: 'perigo', style: 'margin-left:auto', onclick: async () => {
-        if (!confirm(`Apagar a gota ${g.nome}? A conversa dela também some.`)) return;
+        if (!await confirmar(`Apagar a gota ${g.nome}?`, 'A conversa dela também some.', 'Apagar', true)) return;
         try { await api('/gotas/apagar', { id: g.id }); localStorage.removeItem('gota-hist-' + g.id); await carregarServidores(); mostrarAba('gotas'); }
         catch (e) { msg.textContent = e.message; }
-      } }, 'Apagar') : null),
-    novo ? el('h3', {}, 'Sugestões') : null, sugestoes);
+      } }, 'Apagar') : null));
+  nome.focus();
 }
 
 /** Servidores: este computador (nome, aceitar conversas), parear, convite para VPS e os outros servidores da conta. */
@@ -1336,11 +1487,11 @@ async function abaServidores() {
   nomeEu.addEventListener('change', async () => { await api('/servidor/config', { nome: nomeEu.value }); aviso('Nome salvo.'); carregarServidores(); });
   out.push(...grupo('Este computador', '',
     el('div', { class: 'opcao-linha' }, el('span', { class: 'ponto-status' + (eu.na_conta && eu.ligada ? ' on' : '') }),
-      el('div', { class: 'opcao-txt' }, el('b', {}, 'Estado'), el('small', {}, eu.na_conta ? `${eu.ligada ? 'Servidor ligado' : 'Rede desligada'} · cérebro ${eu.versao} · ${eu.olhando || 0} aparelho(s) olhando agora` : 'Fora da Conta Gota: entre em Conta Gota ou pareie com o celular (abaixo).'),
+      el('div', { class: 'opcao-txt' }, el('b', {}, 'Estado'), el('small', {}, eu.na_conta ? `${eu.ligada ? 'Servidor ligado' : 'Rede desligada'} · cérebro ${eu.versao} · ${(eu.olhando || 0) === 1 ? '1 aparelho olhando' : (eu.olhando || 0) + ' aparelhos olhando'} agora` : 'Fora da Conta Gota: entre em Conta Gota ou pareie com o celular (abaixo).'),
         eu.erro ? el('small', { class: 'erro-txt' }, eu.erro) : null),
       el('button', { class: 'secundario', onclick: () => reiniciarServidor('local') }, 'Reiniciar')),
     opcao('Nome na conta', 'Como este computador aparece nos seus outros aparelhos.', nomeEu),
-    opcao('Aceitar conversas dos meus outros aparelhos', '', alternador(eu.aceita !== false, v => api('/servidor/config', { aceita: v }).then(() => aviso('Salvo.'))))));
+    opcao('Aceitar conversas dos meus outros aparelhos', 'O celular e os outros servidores da sua Conta Gota podem conversar com as gotas daqui.', alternador(eu.aceita !== false, v => api('/servidor/config', { aceita: v }).then(() => aviso('Salvo.')).catch(e => aviso(e.message))))));
   if (!eu.na_conta) {
     const qrBox = el('div', { class: 'qr' });
     out.push(...grupo('Parear com o celular', 'No app da Gota no celular: Servidores › + Adicionar servidor › Ler QR. O código vale 2 minutos.',
@@ -1355,12 +1506,13 @@ async function abaServidores() {
     const plat = (s.servidor || {}).plataforma;
     const l = el('div', { class: 'opcao-linha' + (foco === s.id ? ' foco' : '') }, el('span', { class: 'ponto-status' + (s.online ? ' on' : '') }),
       el('span', { class: 'serv-ic' }, icone(ICONE_PLAT[plat] || 'rede', 18)),
-      el('div', { class: 'opcao-txt' }, el('b', {}, s.nome), el('small', {}, s.trancado ? 'Usa outra frase de segurança' : v2 ? `${s.online ? 'Online' : 'Offline'} · cérebro ${(s.servidor || {}).versao || '?'} · ${(s.gotas || []).length} gota(s)` + ((s.servidor || {}).aceita === false ? ' · não aceita conversas' : '')
-        : s.na_rede ? 'Versão antiga: só pedidos (atualize a Gota de lá)' : 'Sem a rede de gotas ligada')),
+      el('div', { class: 'opcao-txt' }, el('b', {}, s.nome), el('small', {}, s.trancado ? 'Usa outra frase de segurança' : v2 ? `${s.online ? 'Online' : 'Offline'} · cérebro ${(s.servidor || {}).versao || '?'} · ${nGotas((s.gotas || []).length)}` + ((s.servidor || {}).aceita === false ? ' · não aceita conversas' : '')
+        : s.na_rede ? 'Versão antiga: só pedidos (atualize a Gota de lá)' : 'Entrou na conta, mas ainda não ligou a rede de gotas (um login sem gotas, ou a Gota de lá está fechada)')),
       v2 && s.online ? el('button', { class: 'secundario', onclick: () => det.childElementCount ? det.replaceChildren() : configServidor(s, det) }, 'Configurar') : null,
-      el('button', { class: 'redondo', title: 'Mais', onclick: ev => menuEm(ev.currentTarget, [
+      el('button', { class: 'redondo', title: 'Mais', onclick: ev => { const b = ev.currentTarget; menuEm(b, [
         v2 && s.online ? itemMenu('reiniciar', 'Reiniciar', () => reiniciarServidor(s.id)) : null,
-        itemMenu('lixo', 'Tirar da conta', () => removerServidor(s), { perigo: true })]) }, icone('mais-h', 16)));
+        itemMenu('lixo', 'Tirar da conta', () => removerServidor(s), { perigo: true })]);
+        const m = $('#menu-flutuante'); m.style.left = Math.max(8, b.getBoundingClientRect().right - m.offsetWidth) + 'px'; } }, icone('mais-h', 16)));   // abre para dentro do modal
     linhas.push(l, det);
     if (foco === s.id) {
       if (v2 && s.online) configServidor(s, det);
@@ -1424,7 +1576,7 @@ async function configServidor(s, det) {
         el('button', { class: 'secundario', onclick: () => apiOk('/servidores/config', { servidor: s.id, nome: nome.value }).then(() => { aviso('Nome salvo.'); setTimeout(carregarServidores, 3000); }).catch(e => aviso(e.message)) }, 'Salvar'))),
       el('label', {}, aceita, 'Aceitar conversas dos outros aparelhos'),
       el('div', { class: 'pequeno', style: 'margin-top:10px' }, el('b', {}, 'Contas de IA lá')),
-      ...(cts.contas || []).map(k => el('div', { class: 'linha' }, el('span', { style: 'flex:1' }, (k.provedor === 'claude' ? 'Claude' : 'ChatGPT') + (k.principal ? '' : ' (extra)') + ': ' + (k.conectada ? '✅ ' + (k.email || 'conectada') : 'não conectada'),
+      ...(cts.contas || []).map(k => el('div', { class: 'linha' }, el('span', { style: 'flex:1' }, (k.provedor === 'claude' ? 'Claude' : 'ChatGPT') + (k.principal ? '' : ' (extra)') + ': ' + (k.conectada ? (k.email || 'conectada') : 'não conectada'),
           k.conectada ? linhaValidade(k) : null),
         k.conectada && precisaRenovar(k) ? el('button', { class: 'secundario', onclick: () => conectar('claude', s.id, k.id) }, 'Renovar por 1 ano') : null,
         !k.conectada ? el('button', { class: 'secundario', onclick: () => conectar(k.provedor, s.id) }, 'Conectar') : null)),
@@ -1443,24 +1595,56 @@ async function configServidor(s, det) {
 async function abaRede() {
   const s = await api('/contagota/estado', {});
   if (!s.configurada) {
-    const email = el('input', { type: 'email', autocomplete: 'username', class: 'curto-cfg' });
-    const senha = el('input', { type: 'password', autocomplete: 'current-password', class: 'curto-cfg' });
-    const frase = el('input', { type: 'password', autocomplete: 'off', class: 'curto-cfg' });
+    // Entrar, Criar conta ou Esqueci a senha (a frase de segurança prova quem é: a Conta Gota não tem e-mail de recuperação)
+    const modo = est.modoConta || 'entrar';
+    const trocar = m => { est.modoConta = m; mostrarAba('rede'); };
+    const email = el('input', { type: 'email', autocomplete: 'username', class: 'curto-cfg', value: est.emailConta || '', required: true });
+    const senha = el('input', { type: 'password', autocomplete: modo === 'entrar' ? 'current-password' : 'new-password', class: 'curto-cfg', required: true, minlength: modo === 'entrar' ? null : 8 });
+    const senha2 = el('input', { type: 'password', autocomplete: 'new-password', class: 'curto-cfg' });
+    const frase = el('input', { type: 'password', autocomplete: 'off', class: 'curto-cfg', required: true, minlength: 8 });
+    const frase2 = el('input', { type: 'password', autocomplete: 'off', class: 'curto-cfg' });
     const nomeAp = el('input', { value: est.computador || '', maxlength: 60, class: 'curto-cfg' });
-    const msg = el('p', { class: 'erro-txt pequeno' });
-    const bt = el('button', { class: 'principal' }, 'Entrar');
-    bt.onclick = async () => {
-      bt.disabled = true; msg.className = 'fraco pequeno'; msg.textContent = 'Entrando e conferindo a frase…';
+    const msg = el('p', { class: 'erro-txt pequeno', role: 'status' });
+    const NOMES = { entrar: 'Entrar', criar: 'Criar conta', recuperar: 'Criar senha nova' };
+    const bt = el('button', { class: 'principal', type: 'submit' }, NOMES[modo]);
+    const erro = t => { msg.className = 'erro-txt pequeno'; msg.textContent = t; };
+    email.addEventListener('input', () => { est.emailConta = email.value; });
+    const form = el('form', { class: 'form-conta', novalidate: true });
+    form.addEventListener('submit', async ev => {
+      ev.preventDefault();
+      if (!email.value.trim() || !senha.value) return erro(modo === 'recuperar' ? 'Preencha o e-mail e a senha nova.' : 'Preencha o e-mail e a senha.');
+      if (frase.value.length < 8) return erro('A frase de segurança tem pelo menos 8 caracteres.');
+      if (modo !== 'entrar' && senha.value.length < 8) return erro('A senha precisa de pelo menos 8 caracteres.');
+      if (modo === 'recuperar' && senha.value !== senha2.value) return erro('As duas senhas novas não são iguais.');
+      if (modo === 'criar' && frase.value !== frase2.value) return erro('As duas frases de segurança não são iguais.');
+      if (modo === 'criar' && frase.value === senha.value) return erro('Use uma frase de segurança diferente da senha da conta.');
+      bt.disabled = true; msg.className = 'fraco pequeno';
+      msg.textContent = modo === 'criar' ? 'Criando a conta…' : modo === 'recuperar' ? 'Conferindo a frase…' : 'Entrando e conferindo a frase…';
       try {
-        const r = await api('/contagota/entrar', { email: email.value, senha: senha.value, frase: frase.value, nome_aparelho: nomeAp.value });
-        if (r.erro) { msg.className = 'erro-txt pequeno'; msg.textContent = r.erro; return; }
-        aviso('Pronto: este computador entrou na Conta Gota.'); await carregarServidores(); mostrarAba('rede');
-      } catch (e) { msg.className = 'erro-txt pequeno'; msg.textContent = e.message; } finally { bt.disabled = false; senha.value = ''; }
+        const r = await api('/contagota/entrar', { modo, email: email.value, senha: senha.value, frase: frase.value, nome_aparelho: nomeAp.value });
+        if (r.erro) return erro(r.erro);
+        est.modoConta = 'entrar';
+        aviso(modo === 'criar' ? 'Pronto: conta criada, e este computador já está nela.' : modo === 'recuperar' ? 'Pronto: senha nova criada, e este computador entrou na Conta Gota.' : 'Pronto: este computador entrou na Conta Gota.');
+        await carregarServidores(); mostrarAba('rede');
+      } catch (e) { erro(e.message); } finally { bt.disabled = false; }
+    });
+    const abas = el('div', { class: 'seg-conta', role: 'tablist' }, ...[['entrar', 'Entrar'], ['criar', 'Criar conta']].map(([m, n]) =>
+      el('button', { type: 'button', role: 'tab', 'aria-selected': String(modo === m || (m === 'entrar' && modo === 'recuperar')), class: 'seg' + (modo === m || (m === 'entrar' && modo === 'recuperar') ? ' ativo' : ''), onclick: () => trocar(m) }, n)));
+    const DESC = {
+      entrar: 'Use a mesma Conta Gota e a mesma frase de segurança do app no celular. Assim as gotas de todos os seus aparelhos aparecem juntas, com a conversa completa (tudo trancado com a frase).',
+      criar: 'São duas senhas: a senha da conta (para entrar) e a frase de segurança, que tranca as suas gotas antes de saírem deste computador. Anote a frase em lugar seguro: ela vai ser pedida em cada aparelho novo, e sem ela não dá para abrir o que está na nuvem, nem pela Gota.',
+      recuperar: 'Com a sua frase de segurança dá para criar uma senha nova. Os outros aparelhos vão pedir para entrar de novo. Esqueceu a frase também? Veja-a num aparelho que ainda está na conta (no celular: Conta Gota › Ver minha frase).',
     };
-    return [...grupo('Entrar', 'Use a mesma Conta Gota e a mesma frase de segurança do app no celular. Assim as gotas de todos os seus aparelhos aparecem juntas, com a conversa completa (tudo trancado com a frase).',
-      opcao('E-mail', '', email), opcao('Senha da Conta Gota', '', senha), opcao('Frase de segurança', 'Nunca sai dos seus aparelhos.', frase),
-      opcao('Nome deste computador', '', nomeAp), opcao('', '', el('div', { class: 'linha' }, msg, bt))),
-    el('p', { class: 'fraco pequeno' }, 'Sem senha por perto? Em Servidores, mostre o QR e leia com o app do celular.')];
+    const linhas = modo === 'recuperar'
+      ? [opcao('E-mail', '', email), opcao('Frase de segurança', 'A mesma dos seus aparelhos.', frase), opcao('Senha nova', 'Pelo menos 8 caracteres.', senha), opcao('Repita a senha nova', '', senha2)]
+      : [opcao('E-mail', '', email), opcao('Senha da Conta Gota', modo === 'criar' ? 'Pelo menos 8 caracteres.' : '', senha),
+        opcao('Frase de segurança', modo === 'criar' ? 'Pelo menos 8 caracteres e diferente da senha. Nunca sai dos seus aparelhos.' : 'Nunca sai dos seus aparelhos.', frase),
+        modo === 'criar' ? opcao('Repita a frase', '', frase2) : null];
+    form.append(...grupo(modo === 'recuperar' ? 'Esqueci a senha' : '', DESC[modo], ...linhas, opcao('Nome deste computador', '', nomeAp),
+      opcao('', '', el('div', { class: 'linha' }, msg, bt))).filter(Boolean));
+    return [modo === 'recuperar' ? el('button', { class: 'link', type: 'button', onclick: () => trocar('entrar') }, '‹ Voltar para Entrar') : abas, form,
+      modo === 'entrar' ? el('p', { class: 'pequeno' }, el('button', { class: 'link', type: 'button', onclick: () => trocar('recuperar') }, 'Esqueci a senha')) : null,
+      el('p', { class: 'fraco pequeno' }, 'Sem senha por perto? Em Servidores, mostre o QR e leia com o app do celular.')];
   }
   return grupo('Conta', '',
     el('div', { class: 'opcao-linha' }, el('span', { class: 'ponto-status' + (s.ligada ? ' on' : '') }), el('div', { class: 'opcao-txt' }, el('b', {}, s.email || 'Conta Gota'),
@@ -1481,6 +1665,10 @@ async function abaLembretes() {
 async function abaNovidades() {
   const it = (ic, t, d) => { const o = opcao(t, d, null); o.prepend(el('span', { class: 'serv-ic' }, icone(ic, 18))); return o; };
   return [...grupo('Nesta versão', '',
+    it('cadeado', 'Cofre', 'Senhas, logins, cartões, chaves e códigos 2FA trancados no aparelho, com PIN. As gotas usam sem ver o valor, e você aprova cada uso.'),
+    it('servidor', 'Cofre central', 'Escolha se cada servidor tem o seu cofre ou se todos usam o cofre de um servidor só, e compartilhe item por item.'),
+    it('loja', 'Canais', 'Fale com uma gota pelo Telegram (Loja › Canais), só nos chats que você vincular com um código.'),
+    it('biblioteca', 'Habilidades', 'Instale habilidades por link, arquivo ou texto, com prévia antes, e ligue em cada gota.'),
     it('emoji', 'Ações nas mensagens', 'Reagir, responder, encaminhar para outra gota, fixar, refazer a resposta e apagar. No “+” do compositor: habilidade, pergunta à parte e nova conversa.'),
     it('config', 'Configurações novas', 'Navegação lateral com busca, Aparência, Notificações, Voz, Teclado, Perfil, Dock e Uso do computador.'),
     it('servidor', 'Servidores no trilho', 'O avatar embaixo da barra abre os servidores, com estado, reiniciar e remover, e os anéis mostram o uso de cada plano.'),
@@ -1495,20 +1683,31 @@ async function abaNovidades() {
 // ---------- início ----------
 
 async function carregarBasico() {
-  const [p, c, pl] = await Promise.all([api('/provedores', {}), api('/config', {}).catch(() => ({})), api('/pilulas', {}).catch(() => ({}))]);
+  const [p, c, pl] = await Promise.all([api('/provedores', {}), api('/config', {}).catch(() => ({})), api('/pilulas', {}).catch(() => ({})), carregarPersonas()]);
   est.provedores = p.provedores || [];
   est.nome = (c.nome || '').split(' ')[0];
   const PC = new Set(['organizar', 'ideias', 'uso', 'semana']);
   est.pilulas = (pl.pilulas || []).filter(x => PC.has(x.id) || (x.texto && !/notifica|maos|mãos|print/i.test(x.texto) && !x.acao));
 }
 
+/** Personalidade de cada gota daqui (a saudação de uma conversa vazia mostra o jeito dela). */
+async function carregarPersonas() {
+  try { est.personas = Object.fromEntries(((await api('/gotas', {})).gotas || []).filter(g => g.persona).map(g => [g.id, g.persona])); } catch {}
+}
+
 function semAcesso() {
-  localStorage.removeItem('gota-token');
+  sessionStorage.removeItem('gota-token');
   $('#app').hidden = true; $('#config').hidden = true; $('#sem-acesso').hidden = false;
   new Desenho($('#gota-sem-acesso'), { cor: 'azul' });
 }
 
 async function iniciar() {
+  // a chave chega em #t=… (gota-abrir, gotinha, instalador): sai do endereço antes de tudo, para não ir ao histórico,
+  // e fica só nesta janela (sessionStorage some ao fechar). Quem abre de novo pelo atalho recebe a chave de novo.
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (location.hash) history.replaceState(null, '', location.pathname);
+  try { localStorage.removeItem('gota-token'); } catch {}   // versões antigas guardavam para sempre
+  if (h.get('t')) sessionStorage.setItem('gota-token', h.get('t'));
   aplicarPrefs();
   $('#busca-cfg-ic').append(icone('busca', 15));
   for (const [id, ic] of [['nova-conversa', 'nova'], ['anexar', 'clipe'], ['mais-comp', 'mais-c'], ['fechar-config', 'fechar'], ['abrir-lista', 'menu'], ['abrir-lista2', 'menu']])
@@ -1517,10 +1716,8 @@ async function iniciar() {
   for (const id of ['bt-mais', 'bt-config']) { const b = $('#' + id); b.dataset.dica = b.title; b.setAttribute('aria-label', b.title); b.removeAttribute('title'); }
   if (Reconhecedor) { const m = el('button', { id: 'ditar', type: 'button', class: 'redondo r38', title: 'Ditar (fale e eu escrevo)' }, icone('mic', 18)); $('#enviar').before(m); m.addEventListener('click', ditar); }
   $('#enviar').append(icone('enviar', 20));
-  const h = new URLSearchParams(location.hash.slice(1));
   const pedida = (h.get('conversa') || '').split('/');   // do mini chat do dock: abrir direto nessa conversa
-  if (h.get('t')) { localStorage.setItem('gota-token', h.get('t')); history.replaceState(null, '', location.pathname); }
-  est.token = localStorage.getItem('gota-token') || '';
+  est.token = sessionStorage.getItem('gota-token') || '';
   if (!est.token) return semAcesso();
   est.abas = ler('gota-abas', []); est.cfgConv = ler('gota-cfg-conversas', {});
   try {
@@ -1529,7 +1726,7 @@ async function iniciar() {
     await Promise.all([carregarBasico(), carregarServidores()]);
   } catch (e) {
     if (e instanceof SemAcesso) return semAcesso();
-    document.body.replaceChildren(el('div', { class: 'centro-vazio', style: 'padding-top:20vh' }, el('h2', {}, '💧 A Gota está ligando…'), el('p', { class: 'fraco' }, e.message)));
+    document.body.replaceChildren(el('div', { class: 'centro-vazio', style: 'padding-top:20vh' }, el('h2', {}, 'A Gota está ligando…'), el('p', { class: 'fraco' }, e.message)));
     setTimeout(() => location.reload(), 4000);
     return;
   }
@@ -1539,7 +1736,8 @@ async function iniciar() {
   if (est.atual) abrirConversa(est.atual.s, est.atual.g);
   addEventListener('hashchange', () => {   // a janela já aberta recebe o pedido do dock pelo #
     const x = new URLSearchParams(location.hash.slice(1)), c = (x.get('conversa') || '').split('/');
-    if (x.get('t')) history.replaceState(null, '', location.pathname);
+    if (location.hash) history.replaceState(null, '', location.pathname);
+    if (x.get('t') && x.get('t') !== est.token) { est.token = x.get('t'); sessionStorage.setItem('gota-token', est.token); }
     if (c.length === 2 && convDe(c[0], c[1])) abrirConversa(c[0], c[1]);
   });
   ouvirEventos();
@@ -1547,7 +1745,20 @@ async function iniciar() {
   atualizarUsoTrilho(); setInterval(atualizarUsoTrilho, 5 * 60 * 1000);
   setInterval(() => carregarServidores().then(atualizarRemotos).catch(() => {}), 30000);
   setInterval(() => { if (!document.hidden && est.vista === 'gotas') desenharCab(); }, 1500);   // a gota volta de "feliz" para "parada"
-  if (!est.provedores.some(p => p.pronto)) abrirConfig('contas');
+  desenharCartaoIA();
+}
+
+/** Sem nenhuma conta de IA: um cartão "Conecte sua IA" em cima da conversa (em vez de abrir as Configurações sozinhas).
+ *  "Agora não" esconde até a janela ser aberta de novo. */
+function desenharCartaoIA() {
+  const box = $('#cartao-ia'); if (!box) return;
+  const falta = est.provedores.length && !est.provedores.some(p => p.pronto) && !sessionStorage.getItem('gota-ia-depois');
+  box.hidden = !falta;
+  if (!falta) { box.replaceChildren(); return; }
+  box.replaceChildren(el('span', { class: 'serv-ic' }, icone('chave', 18)),
+    el('div', { class: 'opcao-txt' }, el('b', {}, 'Conecte sua IA'), el('small', {}, 'As gotas precisam de uma conta do Claude ou do ChatGPT para responder. Leva menos de um minuto.')),
+    el('button', { class: 'principal', onclick: () => abrirConfig('contas') }, 'Conectar agora'),
+    el('button', { class: 'link', onclick: () => { sessionStorage.setItem('gota-ia-depois', '1'); desenharCartaoIA(); } }, 'Agora não'));
 }
 
 // ---------- ligações da tela ----------
@@ -1556,7 +1767,9 @@ $('#form-msg').addEventListener('submit', ev => {
   ev.preventDefault();
   const c = convAtual();
   if (c && est.ocupada[chave(c.s, c.g)] && c.v >= 2) { api('/servidores/parar', { servidor: c.s, gota: c.g }).catch(e => aviso(e.message)); return; }
-  let t = $('#texto').value; $('#texto').value = ''; ajustarTexto();
+  let t = $('#texto').value;
+  if (t.length > MAX_TEXTO) { aviso(`A mensagem tem ${t.length.toLocaleString('pt-BR')} caracteres; o máximo é ${MAX_TEXTO.toLocaleString('pt-BR')}. Divida em partes ou anexe como arquivo.`); return; }
+  $('#texto').value = ''; ajustarTexto();
   if (est.citacao && t.trim()) { t = '> ' + est.citacao + '\n\n' + t; est.citacao = ''; const q = $('#citacao-resp'); if (q) q.remove(); }
   if (est.habilidade && t.trim()) {   // habilidade só nesta mensagem: a instrução vai junto, mas o chat mostra só o seu texto
     const h = est.habilidade; est.habilidade = null; desenharHabilidade();
@@ -1564,7 +1777,15 @@ $('#form-msg').addEventListener('submit', ev => {
   }
   enviar(t);
 });
-function ajustarTexto() { const t = $('#texto'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 140) + 'px'; prontoParaEnviar(); }
+const MAX_TEXTO = 12000;   // o cérebro aceita um pouco mais (citação e habilidade vão junto); passou disso, avisa em vez de cortar
+function ajustarTexto() {
+  const t = $('#texto'), n = t.value.length, cont = $('#contador');
+  t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 140) + 'px';
+  cont.hidden = n < MAX_TEXTO * 0.8;
+  cont.textContent = n.toLocaleString('pt-BR') + ' / ' + MAX_TEXTO.toLocaleString('pt-BR');
+  cont.classList.toggle('erro-txt', n > MAX_TEXTO);
+  prontoParaEnviar();
+}
 $('#texto').addEventListener('input', ajustarTexto);
 $('#texto').addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.isComposing && (prefs.enterEnvia ? !ev.shiftKey : (ev.ctrlKey || ev.metaKey))) { ev.preventDefault(); if ($('#texto').value.trim() || est.anexos.length) $('#form-msg').requestSubmit(); } });
 $('#texto').addEventListener('paste', ev => { const fs = [...(ev.clipboardData?.files || [])]; if (fs.length) { ev.preventDefault(); anexar(fs); } });
@@ -1578,7 +1799,7 @@ vg.addEventListener('drop', ev => { ev.preventDefault(); vg.classList.remove('ar
 $('#avatar').addEventListener('dblclick', () => avatar && avatar.carinho());
 $('#nova-conversa').addEventListener('click', async () => {
   const c = convAtual(); if (!c || est.ocupada[chave(c.s, c.g)]) return;
-  if (!confirm(`Começar uma conversa nova com a ${c.nome}? Ela esquece o contexto desta conversa (a memória de longo prazo continua).`)) return;
+  if (!await confirmar('Começar uma conversa nova?', `${c.nome} esquece o contexto desta conversa. A memória de longo prazo continua, e as mensagens antigas continuam aqui para você ler.`, 'Nova conversa')) return;
   try { if (c.v >= 2) await apiOk('/servidores/nova', { servidor: c.s, gota: c.g }); else { guardar('gota-hist-v1-' + chave(c.s, c.g), []); est.conv[chave(c.s, c.g)] = []; desenharMensagens(true); } }
   catch (e) { aviso(e.message); }
 });
@@ -1596,7 +1817,11 @@ for (const b of document.querySelectorAll('.filtro')) b.addEventListener('click'
   for (const x of document.querySelectorAll('.filtro')) x.classList.toggle('ativo', x === b);
   desenharLista();
 });
-$('#fechar-config').addEventListener('click', () => { $('#config').hidden = true; carregarServidores().then(() => { desenharCab(); desenharMensagens(false); }).catch(() => {}); });
+$('#fechar-config').addEventListener('click', () => {
+  $('#config').hidden = true;
+  carregarServidores().then(() => { desenharCab(); desenharMensagens(false); }).catch(() => {});
+  api('/provedores', {}).then(p => { est.provedores = p.provedores || est.provedores; desenharCartaoIA(); }).catch(() => {});
+});
 $('#config').addEventListener('click', ev => { if (ev.target.id === 'config') $('#fechar-config').click(); });
 let buscaCfgT = 0;
 $('#busca-config').addEventListener('input', ev => { clearTimeout(buscaCfgT); buscaCfgT = setTimeout(() => buscarConfig(ev.target.value), 180); });

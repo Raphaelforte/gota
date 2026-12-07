@@ -1,5 +1,29 @@
 # Novidades
 
+## Depois da 0.6.0 (cérebro 33 a 37)
+- **Cofre:** senhas, logins, cartões, chaves de API, notas, SSH e códigos 2FA trancados no aparelho, com PIN do cofre,
+  gerador de senha, aviso de senha fraca ou repetida e atividade. As gotas usam um item sem ver o valor, e você aprova
+  cada uso. Também no Android, com a digital.
+- **Cofre central:** escolha se cada servidor tem o seu cofre ou se todos usam o cofre de um servidor só, e compartilhe
+  item por item.
+- **Canais:** fale com uma gota pelo Telegram (Loja › Canais), só nos chats que você vincular com um código.
+- **Habilidades:** instale por link, arquivo .zip ou texto colado, com prévia antes de instalar, e ligue em cada gota.
+
+## 0.7.0 (07/12/2026)
+- **Cofre de senhas:** senhas e logins (com código 2FA), chaves de API, tokens, servidores (SSH), cartões e notas,
+  trancados no aparelho. As gotas usam uma senha sem ver o valor (`{{cofre:nome}}`), com aprovação a cada uso se você
+  quiser e registro de quem usou. Você escolhe onde o cofre fica (cada servidor com o seu ou um cofre central) e, em
+  cada item, onde ele fica e quais gotas, de qualquer aparelho, podem usar. Senha digitada no chat vira "Guardar no
+  cofre?" e sai da conversa. Importa do Chrome e do Bitwarden.
+- **Habilidades:** instale por link do GitHub, git, .zip ou texto, com prévia; atualize, volte versões, escolha quais
+  gotas usam e transforme uma conversa em habilidade.
+- **Telegram:** converse com uma gota pelo Telegram (Loja › Canais).
+- **App do celular reorganizado:** barra embaixo com Conversas, Tarefas (Tópicos, Fluxos e Lembretes juntos), Explorar
+  e Ajustes (com busca); telas ajustadas para celular e o dock some enquanto o app está aberto.
+- **Lembretes viram fluxos** (com o novo gatilho "uma vez"), sem perder os horários.
+- **Mais de 130 correções** de um teste com usuários: CRM lendo valores e status certos e aguentando planilhas grandes,
+  "Criar conta" e "Esqueci a senha" no computador e na web, erros explicados, plurais e textos, e muito mais.
+
 ## 0.6.0 (04/12/2026)
 - **Gotas espelhadas:** adicione uma gota de outro aparelho ("Adicionar gota de outro aparelho") e ela vem igual,
   com a mesma conversa, o mesmo estado e as aprovações; o que você manda de um aparelho aparece em todos.

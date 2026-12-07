@@ -187,9 +187,13 @@ final class Acoes {
     }
 
     static String tipo(java.io.File f) {
-        String ext = android.webkit.MimeTypeMap.getFileExtensionFromUrl(Uri.fromFile(f).toString()).toLowerCase(Locale.ROOT);
+        // pelo nome (o getFileExtensionFromUrl erra com espaço e acento no nome)
+        String n = f.getName(), ext = n.lastIndexOf('.') > 0 ? n.substring(n.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT) : "";
         String t = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext);
-        return t == null ? "*/*" : t;
+        if (t != null) return t;
+        // texto que o Android não conhece (ex.: .md): abre como texto, não como "qualquer coisa" (que oferecia apps de banco)
+        if (ext.matches("md|markdown|txt|log|json|ya?ml|toml|ini|conf|csv|tsv|py|js|ts|sh|html?|css|xml|sql|srt|vtt")) return "text/plain";
+        return "*/*";
     }
 
     private static String curto(String s, int n) { return s == null ? "" : s.length() > n ? s.substring(0, n - 1) + "…" : s; }

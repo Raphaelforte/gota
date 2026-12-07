@@ -22,7 +22,7 @@ import org.json.JSONObject;
  * Tudo fica em Cerebro.prefs; o FloatService ouve as mudanças e aplica na hora:
  *   dock_mostrar (bool), dock_lado ("direita"|"esquerda"), dock_altura (0..1), dock_tamanho (70..140 %),
  *   dock_ocultar (bool), dock_remotas (bool), dock_gotas (JSON com "servidor/gota"; "[]" = todas).
- * Abre pelo app (Preferências › Dock), pela engrenagem do mini chat e pela notificação do dock.
+ * Abre pelo app (Ajustes › Dock e gotinha), pela engrenagem do mini chat e pela notificação do dock.
  */
 public class DockActivity extends Activity {
     private SharedPreferences prefs;
@@ -41,16 +41,28 @@ public class DockActivity extends Activity {
         } catch (Exception ignored) {}
         lista = new LinearLayout(this);
         lista.setOrientation(LinearLayout.VERTICAL);
-        lista.setPadding(dp(16), dp(10), dp(16), dp(40));
+        lista.setPadding(dp(16), dp(4), dp(16), dp(40));
         setContentView(Ui.tela(this, lista, 640));
         montar();
         carregarServidores();
     }
 
+    /** Aberta pela engrenagem do mini chat: o Voltar reabre o mini chat (e não a lista do app, que podia estar embaixo). */
+    @Override
+    public void onBackPressed() {
+        String chat = getIntent().getStringExtra("chat");
+        if (chat != null && android.provider.Settings.canDrawOverlays(this)) {
+            try { startForegroundService(new Intent(this, FloatService.class).setAction("ABRIR").putExtra("gota", chat)); } catch (Exception ignored) {}
+            finishAndRemoveTask();
+            return;
+        }
+        super.onBackPressed();
+    }
+
     private void montar() {
         lista.removeAllViews();
-        lista.addView(Ui.topo(this, "Dock", true));
-        TextView sub = Ui.texto(this, "As gotas na borda da tela, prontas para uma conversa rápida por cima de qualquer app.", 13, false, Ui.TEXTO_2);
+        lista.addView(Ui.cabecalho(this, "Dock", this::onBackPressed), Ui.sangrar(this));
+        TextView sub = Ui.texto(this, "As gotas na borda da tela, prontas para uma conversa rápida por cima de qualquer app. Enquanto o app da Gota está aberto, elas saem da frente e voltam quando você sai.", 13, false, Ui.TEXTO_2);
         sub.setPadding(0, 0, 0, dp(4));
         lista.addView(sub);
 
@@ -81,10 +93,10 @@ public class DockActivity extends Activity {
                 Ui.chave(this, prefs.getBoolean("dock_remotas", true), v -> { prefs.edit().putBoolean("dock_remotas", v).apply(); desenharGotas(); }), null));
         lista.addView(g);
         TextView q = Ui.texto(this, "Quais gotas aparecem", 14.5f, false, Ui.TEXTO);
-        q.setPadding(dp(4), dp(16), 0, 0);
+        q.setPadding(0, dp(16), 0, 0);   // na margem de 16dp
         lista.addView(q);
         TextView qd = Ui.texto(this, "Nenhuma marcada = todas. O dock mostra até 6 gotas.", 12.5f, false, Ui.TEXTO_2);
-        qd.setPadding(dp(4), dp(2), 0, dp(6));
+        qd.setPadding(0, dp(2), 0, dp(8));
         lista.addView(qd);
         blocoGotas = Ui.bloco(this);
         lista.addView(blocoGotas);

@@ -57,7 +57,7 @@ public class EmailActivity extends Activity {
         sv.setBackgroundColor(FUNDO);
         lista = new LinearLayout(this);
         lista.setOrientation(LinearLayout.VERTICAL);
-        lista.setPadding(dp(22), dp(28), dp(22), dp(40));
+        lista.setPadding(dp(16), dp(4), dp(16), dp(40));
         FrameLayout centro = new FrameLayout(this);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.min(dp(560), getResources().getDisplayMetrics().widthPixels), -2);
         lp.gravity = Gravity.CENTER_HORIZONTAL;
@@ -101,7 +101,7 @@ public class EmailActivity extends Activity {
 
     private TextView titulo(String s) {
         TextView t = texto(s, 13, true, TEXTO_2);
-        t.setPadding(dp(4), dp(22), 0, dp(6));
+        t.setPadding(0, dp(22), 0, dp(6));   // na margem de 16dp, como os outros cabeçalhos de grupo
         return t;
     }
 
@@ -126,16 +126,18 @@ public class EmailActivity extends Activity {
         bt.setBackground(g);
         bt.setStateListAnimator(null);
         bt.setOnClickListener(v -> acao.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(44));
-        lp.topMargin = dp(10);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(48));
+        lp.topMargin = dp(12);
         bt.setLayoutParams(lp);
         return bt;
     }
 
     private TextView acao(String s, int cor, Runnable r) {
-        TextView t = texto(s, 13, true, cor);
-        t.setBackground(fundo(0xFF29292D, 14));
-        t.setPadding(dp(12), dp(6), dp(12), dp(6));
+        TextView t = texto(s, 14, true, cor);
+        t.setBackground(fundo(0xFF29292D, 20));
+        t.setPadding(dp(14), 0, dp(14), 0);
+        t.setGravity(android.view.Gravity.CENTER);
+        t.setMinimumHeight(dp(40));   // alvo de toque (com 13sp e 6dp de folga ficava com ~30dp)
         t.setOnClickListener(v -> r.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.rightMargin = dp(6);
@@ -210,16 +212,8 @@ public class EmailActivity extends Activity {
 
     private void montar() {
         lista.removeAllViews();
-        LinearLayout topo = new LinearLayout(this);
-        topo.setGravity(Gravity.CENTER_VERTICAL);
-        topo.addView(new GotaView(this, true), new LinearLayout.LayoutParams(dp(56), dp(56)));
-        LinearLayout t = new LinearLayout(this);
-        t.setOrientation(LinearLayout.VERTICAL);
-        t.setPadding(dp(12), 0, 0, 0);
-        t.addView(texto("E-mail", 24, true, Color.WHITE));
-        t.addView(texto("A Gota usa o app de e-mail do seu celular: acompanha os e-mails que chegam e, para responder, abre o seu app já preenchido. Você só confere e toca em Enviar.", 14, false, TEXTO_2));
-        topo.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-        lista.addView(topo);
+        lista.addView(Ui.cabecalho(this, "E-mail", this::onBackPressed), Ui.sangrar(this));   // mesmo cabeçalho das outras telas
+        lista.addView(texto("A Gota usa o app de e-mail do seu celular: acompanha os e-mails que chegam e, para responder, abre o seu app já preenchido. Você só confere e toca em Enviar.", 13, false, TEXTO_2));
 
         aviso = texto("", 14, false, VERDE);
         aviso.setVisibility(View.GONE);
@@ -282,7 +276,8 @@ public class EmailActivity extends Activity {
             LinearLayout k = cartao();
             k.addView(texto(c.optString("email"), 16, true, Color.WHITE));
             k.addView(texto(c.optString("provedor_nome") + " · " + (agir ? "lê e prepara envios (você confirma cada um)" : "só leitura"), 13, false, agir ? ROXO : TEXTO_2));
-            LinearLayout linha = new LinearLayout(this);
+            android.view.ViewGroup linha = Ui.quebra(this, 8);   // as três ações passavam da largura do celular: descem quando não cabem
+            linha.setPadding(0, dp(4), 0, 0);
             linha.addView(acao(agir ? "Mudar para só ler" : "Permitir preparar envios", Color.WHITE, () -> mudarModo(id, agir ? "ler" : "agir")));
             linha.addView(acao("Testar", Color.WHITE, () -> testar(id)));
             linha.addView(acao("Remover", VERMELHO, () -> dialogo().setTitle("Remover " + c.optString("email") + "?")
@@ -430,6 +425,7 @@ public class EmailActivity extends Activity {
 
         StringBuilder nomes = new StringBuilder();
         for (java.util.Map.Entry<String, String> e : apps.entrySet()) {
+            if (e.getValue() == null || e.getValue().trim().isEmpty()) continue;   // app sem nome aparecia como ", ,"
             if (nomes.length() > 0) nomes.append(", ");
             nomes.append(e.getValue()).append(e.getKey().equals(padrao) ? " (padrão)" : "");
         }

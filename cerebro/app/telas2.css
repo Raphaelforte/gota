@@ -20,15 +20,16 @@
 
 @container (max-width: 600px) {
   .tela-lado-in { grid-template-columns:minmax(0, 1fr); gap:10px; }
-  .lado-nav { position:static; flex-direction:row; overflow-x:auto; overflow-y:hidden; gap:6px; max-height:none; padding-bottom:4px; scrollbar-width:none; }
-  .lado-nav::-webkit-scrollbar { display:none; }
+  .lado-nav { position:static; flex-direction:row; flex-wrap:wrap; overflow:visible; gap:6px; max-height:none; padding-bottom:4px; }   /* quebra a linha: nenhuma aba fica escondida fora da tela */
   .lado-bt { width:auto; flex-shrink:0; border:1px solid var(--borda); padding:4px 10px; border-radius:15px; min-height:28px; }
   .lado-bt.sel { border-color:rgba(255,255,255,.25); }
   .lado-txt { overflow:visible; }
   .lado-tit, .lado-sub { display:none; }
   .loja-barra { flex-wrap:wrap; }
-  .bib-grade { columns:150px; }
-  .bib-abas { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
+  .bib-grade { grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); }
+  .bib-topo { flex-wrap:wrap; }
+  .bib-topo .troca-vista { margin-left:auto; }
+  .bib-topo .bib-abas { flex-wrap:wrap; order:2; flex:1 1 100%; }
   .bib-abas .aba-sub { flex-shrink:0; }
 }
 
@@ -38,11 +39,11 @@
 .troca-vista button:hover { color:var(--texto); }
 .troca-vista button.sel { background:var(--ativo); color:var(--texto); }
 
-/* ---------- Biblioteca: abas por tipo, "masonry" com colunas de CSS e lista ---------- */
+/* ---------- Biblioteca: abas por tipo, grade (linha a linha: o mais novo fica primeiro) e lista ---------- */
 .bib-topo { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
 .bib-abas { flex:1; margin:0; min-width:0; }
-.bib-grade { columns:190px; column-gap:12px; }
-.bib-item { display:block; width:100%; break-inside:avoid; margin:0 0 12px; text-align:left; background:var(--painel); border:1px solid var(--borda); border-radius:var(--raio-l); padding:11px 12px; color:var(--texto); font:inherit; cursor:pointer; transition:background .12s, border-color .12s; }
+.bib-grade { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:12px; align-items:start; }
+.bib-item { display:block; width:100%; min-width:0; margin:0; text-align:left; background:var(--painel); border:1px solid var(--borda); border-radius:var(--raio-l); padding:11px 12px; color:var(--texto); font:inherit; cursor:pointer; transition:background .12s, border-color .12s; }
 .bib-item:hover { background:#27272b; border-color:rgba(255,255,255,.14); }
 .bib-item.com-mini { padding:0; overflow:hidden; }
 .bib-item.com-mini .bib-cab { margin:9px 11px 0; }
@@ -65,7 +66,7 @@
 /* ---------- Loja: título, busca, seções por categoria com "Ver tudo" e Seus apps ---------- */
 .loja-tit h2 { margin:2px 0 0; font-size:20px; font-weight:600; letter-spacing:-.01em; }
 .loja-tit p { margin:3px 0 14px; font-size:13px; }
-.loja-barra { display:flex; gap:8px; align-items:center; }
+.loja-barra { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
 .loja-busca { flex:1; margin:0; min-width:180px; }
 .loja-barra .principal { white-space:nowrap; }
 .cat-cab { display:flex; align-items:baseline; justify-content:space-between; gap:10px; margin:22px 0 2px; }
@@ -97,6 +98,14 @@
 .crm-tabela th.ordenavel:hover, .crm-tabela th.ordenado { color:var(--texto); }
 .seta-ord { display:inline-block; width:10px; margin-left:3px; }
 .corta-cel { display:inline-block; max-width:240px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
+/* números do topo: o "R$" não fica numa linha e o valor na outra; os 4 cartões cabem numa linha a 900 px */
+.grade.grade-num { grid-template-columns:repeat(auto-fill, minmax(clamp(clamp(calc(25% - 8px), (600px - 100%) * 999, calc(50% - 6px)), (300px - 100%) * 999, 100%), 1fr)); }   /* 4 cartões, 2+2 abaixo de 600 px (nunca 3+1), 1 por linha abaixo de 300 px */
+.grade-num .cartao { container-type:inline-size; min-width:0; }
+.grade-num .numero { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:clamp(13px, 11cqw, 22px); }
+/* quadro por etapa: arrastar o cartão para outra coluna */
+.coluna-lista { display:flex; flex-direction:column; gap:8px; }
+.coluna.soltar { outline:2px dashed var(--acento); outline-offset:-2px; }
+.cartao.cli.arrastando { opacity:.45; }
 
 /* janelinha presa a um botão (Colunas, Exportar) */
 .pop-tela { position:fixed; z-index:40; display:flex; flex-direction:column; min-width:220px; max-height:70vh; overflow-y:auto; background:var(--menu); border:1px solid var(--borda); border-radius:var(--raio-l); padding:5px; box-shadow:var(--sombra); }
@@ -107,3 +116,149 @@
 .pop-tela .link { align-self:flex-start; border:0; background:none; padding:6px 9px; }
 .pop-tela .menu-linha { font-size:13px; padding:7px 9px; gap:9px; border-radius:var(--raio-s); }
 .pop-tela .menu-linha svg { color:var(--fraco); }
+/* seletor de servidor no topo das telas (botão + menu, no lugar do <select>) */
+.sel-serv-bt { max-width:240px; min-width:0; flex-shrink:1; padding:7px 11px; font-size:13px; }
+.sel-serv-bt .corta { min-width:0; }
+.sel-serv-bt > svg:last-child { color:var(--fraco); flex-shrink:0; }
+.pop-serv .menu-linha .corta { flex:1; min-width:0; }
+.pop-serv .menu-linha.sel { font-weight:600; }
+.pop-serv .menu-linha.sel svg:last-child { color:var(--texto); }
+
+/* ---------- Cofre ---------- */
+.cofre input.alternador, .modal input.alternador, .cofre-pedido input.alternador { appearance:none; -webkit-appearance:none; width:34px; height:20px; border-radius:10px; background:rgba(255,255,255,.16); position:relative; cursor:pointer; margin:0; padding:0; border:0; flex-shrink:0; transition:background .15s; }
+.cofre input.alternador::after, .modal input.alternador::after, .cofre-pedido input.alternador::after { content:''; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#fff; transition:transform .15s; }
+.cofre input.alternador:checked, .modal input.alternador:checked, .cofre-pedido input.alternador:checked { background:#3b82f6; }
+.cofre input.alternador:disabled, .modal input.alternador:disabled { opacity:.4; cursor:default; }
+.cofre input.alternador:checked::after, .modal input.alternador:checked::after, .cofre-pedido input.alternador:checked::after { transform:translateX(14px); }
+.cofre-lista { display:flex; flex-direction:column; gap:1px; border:1px solid var(--borda, rgba(255,255,255,.08)); border-radius:10px; overflow:hidden; }
+.cofre-linha { display:flex; align-items:center; gap:12px; padding:10px 12px; cursor:pointer; background:rgba(255,255,255,.015); }
+.cofre-linha:hover, .cofre-linha:focus-visible { background:rgba(255,255,255,.05); outline:none; }
+.cofre-linha .app-txt { flex:1; min-width:0; }
+.cofre-linha .app-txt b { display:flex; align-items:center; gap:8px; min-width:0; }
+.cofre-linha .app-txt small { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; opacity:.65; }
+.cofre-ic { width:34px; height:34px; border-radius:9px; display:grid; place-items:center; flex-shrink:0; background:rgba(255,255,255,.07); color:#d4d4d8; }
+.cofre-ic.tipo-login { background:rgba(59,130,246,.16); color:#93c5fd; }
+.cofre-ic.tipo-api { background:rgba(168,85,247,.16); color:#d8b4fe; }
+.cofre-ic.tipo-token { background:rgba(234,179,8,.14); color:#fde68a; }
+.cofre-ic.tipo-nota { background:rgba(148,163,184,.14); color:#cbd5e1; }
+.cofre-ic.tipo-cartao { background:rgba(34,197,94,.14); color:#86efac; }
+.cofre-ic.tipo-ssh { background:rgba(249,115,22,.14); color:#fdba74; }
+.cofre-ic.grande { width:64px; height:64px; border-radius:18px; margin:0 auto 10px; }
+.cofre-marca { font-size:11px; font-weight:400; opacity:.5; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.cofre-selos { display:flex; gap:4px; flex-wrap:wrap; justify-content:flex-end; }
+.cofre-selos .etiqueta { font-size:10.5px; display:inline-flex; align-items:center; gap:3px; }
+.cofre-linha .mini-bt { opacity:.55; }
+.cofre-linha:hover .mini-bt { opacity:1; }
+.cofre-tranca { max-width:340px; margin:8vh auto 0; text-align:center; display:flex; flex-direction:column; gap:10px; }
+.cofre-tranca input { text-align:center; font-size:18px; letter-spacing:4px; }
+.cofre-campo { display:flex; flex-direction:column; gap:4px; margin:8px 0; }
+.cofre-inp { display:flex; gap:6px; align-items:flex-start; }
+.cofre-inp input, .cofre-inp textarea { flex:1; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13px; }
+.cofre-oculto { -webkit-text-security:disc; }
+.cofre-forca { font-size:11.5px; }
+.cofre-totp { display:flex; align-items:center; gap:6px; margin:4px 0; }
+.cofre-totp b { font-size:16px; letter-spacing:1px; font-variant-numeric:tabular-nums; }
+.cofre-gotas { display:flex; flex-wrap:wrap; gap:6px 14px; padding:6px 14px 10px; }
+.cofre-gerada { display:block; padding:12px; border-radius:8px; background:rgba(255,255,255,.06); font-size:16px; word-break:break-all; margin-bottom:8px; user-select:all; }
+.cofre-ativ { display:flex; flex-direction:column; gap:2px; }
+.cofre-ev { display:grid; grid-template-columns:104px 1fr; gap:10px; padding:8px 4px; border-bottom:1px solid rgba(255,255,255,.05); font-size:13px; }
+.cofre-ev code { font-size:11.5px; margin-right:4px; }
+.cofre-ev.negado { opacity:.8; }
+.cofre-cmd { display:block; margin-top:3px; opacity:.6; white-space:pre-wrap; word-break:break-all; }
+.cofre-pedido { margin:8px 0; display:flex; flex-direction:column; gap:6px; border:1px solid rgba(251,146,60,.35); }
+.vermelha-txt { color:#f87171; } .verde-txt { color:#4ade80; }
+@container (max-width: 560px) { .cofre-marca { display:none; } }   /* selos do cofre estreito: mais abaixo (só os de onde fica) */
+.cofre-2col { align-items:flex-start; flex-wrap:nowrap; }
+.cofre-2col > label { flex:1; min-width:0; display:flex; flex-direction:column; gap:4px; }
+.cofre-2col input { width:100%; box-sizing:border-box; }
+
+/* Habilidades (Loja) */
+.hab-linha { display:flex; flex-direction:column; gap:6px; padding:10px 0; border-bottom:1px solid var(--borda); }
+.hab-linha .app-linha { padding:0; border:0; }
+.hab-linha .app-txt b { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.hab-linha .app-txt b .etiqueta { font-size:10.5px; font-weight:500; }
+.hab-linha .abas-tela { margin-left:46px; flex-wrap:wrap; }
+.hab-logo { font-size:16px; }
+.hab-texto { width:100%; min-height:300px; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12.5px; line-height:1.5; resize:vertical; }
+.hab-arqs { max-height:220px; overflow:auto; white-space:pre-wrap; background:var(--fundo2, rgba(127,127,127,.08)); padding:8px 10px; border-radius:var(--raio-s); }
+.hab-aviso { display:flex; gap:8px; align-items:flex-start; padding:8px 10px; border-radius:var(--raio-s); background:rgba(245,158,11,.12); color:inherit; font-size:13px; }
+.hab-aviso svg { color:#f59e0b; flex-shrink:0; margin-top:2px; }
+.hab-aviso p { margin:0 0 4px; }
+.hab-inst { margin-top:10px; }
+.hab-inst input, .hab-inst textarea { width:100%; }
+.hab-varias { max-height:55vh; overflow-y:auto; }
+.hab-busca { width:100%; margin:2px 0 8px; }
+.aviso-hab { color:var(--laranja, #f59e0b); margin:6px 0 0; }
+.hab-logo svg { color:#fff; }
+.modal-corpo details { margin:6px 0; }
+
+/* Canais (Loja) */
+.canal-cartao { display:flex; flex-direction:column; gap:10px; max-width:640px; }
+.canal-cartao.esperando { opacity:.6; pointer-events:none; transition:opacity .15s; }
+.canal-form { display:flex; flex-direction:column; gap:8px; max-width:420px; }
+.canal-form input, .canal-form select { width:100%; }
+.canal-codigo { font:600 34px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing:8px; text-align:center; padding:14px; margin:10px 0; border-radius:var(--raio-l); background:rgba(127,127,127,.12); }
+/* onde fica o cofre (rodada 5) */
+.etiqueta.selo-local { background:rgba(148,163,184,.12); color:#cbd5e1; }
+.etiqueta.selo-compart { background:rgba(56,189,248,.14); color:#7dd3fc; display:inline-flex; align-items:center; gap:3px; }
+.etiqueta.selo-central { background:rgba(167,139,250,.16); color:#c4b5fd; display:inline-flex; align-items:center; gap:4px; }
+.cofre-compart { display:block; opacity:.55; font-size:11px; }
+.cofre-onde { display:flex; align-items:center; gap:6px; color:#c4b5fd; margin-top:4px; }
+.cofre-gotas-serv { display:flex; flex-wrap:wrap; gap:4px 14px; align-items:center; width:100%; }
+.cofre-gotas-serv > small { width:100%; text-transform:uppercase; letter-spacing:.5px; font-size:10px; margin-top:4px; }
+.cofre-modos { display:flex; flex-direction:column; gap:8px; }
+.cofre-modo { display:flex; gap:10px; align-items:flex-start; padding:10px 12px; border:1px solid rgba(255,255,255,.08); border-radius:8px; cursor:pointer; }
+.cofre-modo:has(input:checked) { border-color:rgba(167,139,250,.55); background:rgba(167,139,250,.07); }
+.cofre-modo input { width:auto; flex:0 0 auto; margin:3px 0 0; }
+.cofre-modo span { display:flex; flex-direction:column; gap:2px; flex:1; }
+@container (max-width: 560px) { .cofre-selos .selo-local, .cofre-selos .selo-compart, .cofre-selos .selo-central { display:inline-flex; } .cofre-selos { display:flex; } .cofre-selos .etiqueta:not([class*=selo-]) { display:none; } }
+/* cofre estreito (QA #15): chip do cofre central, busca e "Novo" numa linha só; as abas de tipo quebram linha em vez de sumir */
+.vista-cab:has(.busca-cofre) h2 { flex:1 0 auto; }
+#vista-acoes:has(.busca-cofre) { flex-wrap:nowrap; min-width:0; align-items:center; }
+#vista-acoes .busca-cofre { width:auto; flex:0 1 210px; min-width:72px; }
+#vista-acoes .cofre-chip { flex:0 1 auto; min-width:0; max-width:200px; white-space:nowrap; overflow:hidden; }
+#vista-acoes .cofre-chip svg { flex-shrink:0; }
+.cofre-chip-txt { overflow:hidden; text-overflow:ellipsis; }
+#vista-acoes .cofre-novo { flex-shrink:0; white-space:nowrap; }
+@media (max-width: 560px) { .cofre-chip-pre { display:none; } #vista-acoes .cofre-chip { max-width:96px; } #vista-acoes .cofre-novo .rot { display:none; } }
+@container (max-width: 600px) { .cofre-tela .lado-nav { flex-wrap:wrap; overflow-x:visible; } }
+
+/* Biblioteca e Loja usam a largura da tela grande (a Biblioteca ficava presa em ~940 px a 1920) */
+#vista-outra:has(.tela-lado) { max-width:1480px; }
+/* Biblioteca: abrir um arquivo num servidor sem tela ou pela web (prévia e baixar) */
+.arq-previa { max-height:60vh; overflow:auto; border-radius:var(--raio-s); background:rgba(127,127,127,.08); }
+.arq-previa img { display:block; max-width:100%; height:auto; margin:0 auto; }
+.arq-previa > div { white-space:pre-wrap; font-size:13.5px; line-height:1.5; }
+.arq-previa pre { margin:0; padding:10px 12px; white-space:pre-wrap; word-break:break-word; font-size:12.5px; }
+.arq-previa iframe { display:block; width:100%; height:60vh; border:0; background:#fff; }
+.modal:has(.arq-previa) { width:min(860px, 94vw); }
+.arq-renomear { gap:8px; margin-top:8px; flex-wrap:wrap; }
+.arq-renomear input { flex:1 1 220px; min-width:0; }
+.modal:has(.arq-previa) .modal-pe { flex-wrap:wrap; }
+/* Uso: no celular o gráfico cabe inteiro (uma coluna só) e os valores aparecem com um toque */
+.uso-topo > * { min-width:0; }
+.barras-emp .col { cursor:pointer; overflow:visible; }
+.barras-emp .col.ver { filter:brightness(1.2); }
+.barras-emp .col.ver::after { content:attr(data-v); position:absolute; bottom:100%; left:50%; transform:translateX(-50%); font-size:11px; white-space:nowrap; background:#2c2c30; padding:2px 6px; border-radius:6px; z-index:1; }
+.barras-emp .col:first-child:hover::after, .barras-emp .col:first-child.ver::after, .barras-emp .col:nth-child(2):hover::after, .barras-emp .col:nth-child(2).ver::after { left:0; transform:none; }
+.barras-emp .col:last-child:hover::after, .barras-emp .col:last-child.ver::after, .barras-emp .col:nth-last-child(2):hover::after, .barras-emp .col:nth-last-child(2).ver::after { left:auto; right:0; transform:none; }
+.barras-emp .col > i:last-child { border-radius:3px 3px 0 0; }
+.grade-planos { grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); }
+@media (max-width: 600px) {
+  .uso-topo { grid-template-columns:minmax(0, 1fr); gap:18px; }
+  .barras-emp { gap:1px; }
+  .barras-emp .col { min-width:0; }
+  .uso-total { font-size:34px; }
+  .grade-planos { grid-template-columns:minmax(0, 1fr); }
+}
+
+/* ---------- Tópicos: lista (bolinha de não lido, erro em vermelho) e área de resposta ---------- */
+.linha-top .top-ponto { width:8px; height:8px; border-radius:50%; flex-shrink:0; margin:0 2px; background:transparent; }
+.linha-top.nao-lido .top-ponto { background:#a5b4fc; }
+.linha-top.nao-lido .top-ponto.laranja { background:var(--laranja, #fdba74); }
+.linha-top.nao-lido .top-ponto.vermelha { background:#f87171; }
+.linha-top.nao-lido .top-ponto.verde { background:var(--verde, #86efac); }
+.linha-top.nao-lido .t { font-weight:600; }
+.linha-top .e.erro { color:#fca5a5; }
+/* a área de resposta some no fundo da tela (antes era uma caixa mais escura que terminava de repente) */
+.responder-topico { background:linear-gradient(180deg, transparent, var(--f1, var(--fundo, #1e1e21)) 16px); padding:16px 0 8px; }

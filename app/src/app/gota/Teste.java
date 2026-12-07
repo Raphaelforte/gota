@@ -33,6 +33,9 @@ public class Teste extends BroadcastReceiver {
                     catch (Backup.PrecisaSenha e) { s.append("pediu a senha: ok\n"); }
                     Backup.restaurar(c, com, "senha-teste-123");
                     s.append("restaurado com a senha certa: ok\n");
+                } else if (acao.equals("cofre_prints")) {   // deixa tirar print do Cofre (só nesta versão de desenvolvimento)
+                    Cerebro.prefs(c).edit().putBoolean("cofre_prints", i.getBooleanExtra("ligar", false)).commit();
+                    s.append("cofre_prints: ").append(i.getBooleanExtra("ligar", false)).append('\n');
                 } else if (acao.equals("restaurar")) {
                     Backup.restaurar(c, Files.readAllBytes(new File(c.getCacheDir(), i.getStringExtra("arquivo")).toPath()), i.getStringExtra("senha"));
                     s.append("restaurado: ok\n");

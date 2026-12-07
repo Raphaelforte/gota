@@ -2,50 +2,37 @@ package app.gota;
 
 import android.app.Activity;
 import android.os.Bundle;
-import android.view.Gravity;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 
-/** Tela própria das Integrações (o mesmo painel da aba Integrações das Configurações). */
+/** Loja (Explorar › Loja): apps e integrações deste celular (catálogo MCP, conectadas, personalizadas), como a Loja do PC. */
 public class IntegracoesActivity extends Activity {
-    private LinearLayout lista;
+    private LinearLayout lista, corpo;
     private PainelIntegracoes painel;
 
-    private int dp(float v) { return Math.round(v * getResources().getDisplayMetrics().density); }
+    private int dp(float v) { return Ui.dp(this, v); }
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        ScrollView sv = new ScrollView(this);
-        sv.setBackgroundColor(0xFF171719);
         lista = new LinearLayout(this);
         lista.setOrientation(LinearLayout.VERTICAL);
-        lista.setPadding(dp(22), dp(28), dp(22), dp(40));
-        FrameLayout centro = new FrameLayout(this);
-        centro.addView(lista, larguraLista());
-        sv.addView(centro);
-        sv.setOnApplyWindowInsetsListener((v, ins) -> {   // borda a borda (targetSdk 35): nada atrás das barras nem do teclado
-            android.graphics.Insets bs = ins.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.ime());
-            v.setPadding(bs.left, bs.top, bs.right, bs.bottom);
-            return android.view.WindowInsets.CONSUMED;
-        });
-        setContentView(sv);
-        painel = new PainelIntegracoes(this, lista, false);
+        lista.setPadding(dp(16), dp(4), dp(16), dp(40));
+        setContentView(Ui.tela(this, lista, getResources().getConfiguration().screenWidthDp >= 840 ? 1100 : 600));
+        lista.addView(Ui.cabecalho(this, "Loja", this::onBackPressed), Ui.sangrar(this));
+        corpo = new LinearLayout(this);
+        corpo.setOrientation(LinearLayout.VERTICAL);
+        lista.addView(corpo);
+        painel = new PainelIntegracoes(this, corpo, true);
         painel.pausar();   // o onResume logo abaixo retoma (evita carregar duas vezes seguidas)
-    }
-
-    private FrameLayout.LayoutParams larguraLista() {
-        int max = getResources().getConfiguration().screenWidthDp >= 840 ? dp(1100) : dp(560);
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(Math.min(max, getResources().getDisplayMetrics().widthPixels), -2);
-        lp.gravity = Gravity.CENTER_HORIZONTAL;
-        return lp;
     }
 
     @Override
     public void onConfigurationChanged(android.content.res.Configuration c) {
         super.onConfigurationChanged(c);
-        lista.setLayoutParams(larguraLista());
+        // girou a tela: a largura da lista acompanha (Ui.tela calcula uma vez)
+        android.widget.FrameLayout.LayoutParams lp = (android.widget.FrameLayout.LayoutParams) lista.getLayoutParams();
+        lp.width = Math.min(dp(c.screenWidthDp >= 840 ? 1100 : 600), Math.round(c.screenWidthDp * getResources().getDisplayMetrics().density));
+        lista.setLayoutParams(lp);
         painel.remontar();
     }
 

@@ -35,6 +35,15 @@
         <item name="android:textColorPrimary">#EBFFFFFF</item>
         <item name="android:textColorSecondary">#8CFFFFFF</item>
         <item name="android:windowBackground">@drawable/dialogo_fundo</item>
+        <item name="android:buttonBarButtonStyle">@style/Gota.BotaoDialogo</item>
+    </style>
+
+    <!-- Botões do diálogo: "Cancelar", não "CANCELAR"; 15sp e alvo de 48dp -->
+    <style name="Gota.BotaoDialogo" parent="@android:style/Widget.Material.Button.Borderless.Colored">
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
     </style>
 
     <style name="Gota.Popup" parent="@android:style/Widget.Material.PopupMenu">

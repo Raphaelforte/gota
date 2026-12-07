@@ -50,7 +50,12 @@ public class FalarActivity extends Activity {
         col.setBackgroundColor(0xFF171719);
         col.setPadding(dp(24), dp(48), dp(24), dp(24));
         gota = new GotaView(this);
-        gota.setCor(Gota.cores("azul"));
+        // a mesma gota que responde (a do chat do dock): cor, roupinha e forma dela, não uma gota azul genérica
+        Gota g = gotaQueResponde();
+        gotaId = g.id;
+        gota.setCor(Gota.cores(g.cor));
+        gota.setRoupa(g.roupaEfetiva());
+        if (!g.forma.isEmpty()) gota.setForma(g.forma);
         gota.setEstado(GotaView.PARADO);
         col.addView(gota, new LinearLayout.LayoutParams(dp(130), dp(130)));
         status = texto("", simples ? 22 : 18, Color.WHITE);
@@ -67,11 +72,26 @@ public class FalarActivity extends Activity {
         bts.setBaselineAligned(false);
         bts.setPadding(0, dp(10), 0, 0);
         // padrão do PC: principal claro (Falar), secundário com contorno (Abrir o chat), Fechar só texto; ícones de traço, sem emoji
-        bts.addView(botao("Falar", Icone.MIC, 0, this::ouvir));
-        botaoChat = botao("Abrir o chat", Icone.CHAT, 1, this::abrirChat);
-        bts.addView(botaoChat);
-        bts.addView(botao("Fechar", -1, 2, this::finish));
-        col.addView(bts);
+        LinearLayout falar = botao("Falar", Icone.MIC, 0, this::ouvir);
+        LinearLayout chat = botao("Abrir o chat", Icone.CHAT, 1, this::abrirChat);
+        botaoChat = chat;
+        LinearLayout fechar = botao("Fechar", -1, 2, this::finish);
+        if (getResources().getConfiguration().screenWidthDp < 600) {
+            // celular: os três lado a lado mal cabiam (e passavam da tela com letra grande); Falar e Abrir o chat dividem a
+            // largura e o Fechar vai embaixo, só texto
+            for (LinearLayout bt : new LinearLayout[]{falar, chat}) {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(48), 1);
+                lp.setMargins(bt == falar ? 0 : dp(8), 0, 0, 0);
+                bts.addView(bt, lp);
+            }
+            col.addView(bts, new LinearLayout.LayoutParams(-1, -2));
+            col.addView(fechar, new LinearLayout.LayoutParams(-1, dp(48)));
+        } else {
+            bts.addView(falar);
+            bts.addView(chat);
+            bts.addView(fechar);
+            col.addView(bts);
+        }
         // não deixa os botões ficarem embaixo da barra de navegação / do relógio
         col.setOnApplyWindowInsetsListener((v, ins) -> {
             android.graphics.Insets bs = ins.getInsets(android.view.WindowInsets.Type.systemBars());
@@ -110,10 +130,45 @@ public class FalarActivity extends Activity {
         b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(tipo == 0 ? 0x22000000 : 0x1FFFFFFF), g, Ui.fundo(this, Color.WHITE, 10)));
         b.setPadding(dp(icone >= 0 ? 14 : 16), 0, dp(16), 0);
         b.setOnClickListener(v -> acao.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(46));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(48));
         lp.setMargins(dp(5), 0, dp(5), 0);
         b.setLayoutParams(lp);
         return b;
+    }
+
+    private String gotaId = "";
+
+    /** Igual ao FloatService.bolhaTerminal: a primeira gota daqui do Claude; senão, a primeira daqui. */
+    private Gota gotaQueResponde() {
+        Gota prim = null;
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(Cerebro.prefs(this).getString("gotas", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                Gota g = Gota.de(a.getJSONObject(i));
+                if (prim == null) prim = g;
+                if (g.provedor.equals("claude")) return g;
+            }
+        } catch (Exception ignored) {}
+        return prim != null ? prim : new Gota();
+    }
+
+    /** O motivo de verdade quando o reconhecimento de voz falha (antes era sempre "Não entendi"). */
+    static String erroVoz(int e) {
+        switch (e) {
+            case SpeechRecognizer.ERROR_NO_MATCH:
+            case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: return "Não ouvi nada. Fale mais perto do celular.";
+            case SpeechRecognizer.ERROR_NETWORK:
+            case SpeechRecognizer.ERROR_NETWORK_TIMEOUT:
+            case SpeechRecognizer.ERROR_SERVER:
+            case SpeechRecognizer.ERROR_SERVER_DISCONNECTED: return "Sem internet para entender a voz. Tente de novo.";
+            case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: return "Permita o microfone no app da Gota.";
+            case SpeechRecognizer.ERROR_RECOGNIZER_BUSY: return "O microfone está ocupado. Tente de novo em instantes.";
+            case SpeechRecognizer.ERROR_AUDIO: return "Não consegui usar o microfone. Tente de novo.";
+            case SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED:
+            case SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE: return "O reconhecimento de voz em português não está disponível neste celular.";
+            case SpeechRecognizer.ERROR_TOO_MANY_REQUESTS: return "Muitos pedidos seguidos. Espere um pouco e tente de novo.";
+            default: return "Não entendi. Tente de novo.";
+        }
     }
 
     private boolean bloqueado() { return getSystemService(KeyguardManager.class).isKeyguardLocked(); }
@@ -133,7 +188,10 @@ public class FalarActivity extends Activity {
             @Override public void onRmsChanged(float v) {}
             @Override public void onBufferReceived(byte[] b) {}
             @Override public void onEndOfSpeech() { gota.setEstado(GotaView.PENSANDO); }
-            @Override public void onError(int e) { gota.setEstado(GotaView.PARADO); status.setText("Não entendi. Toque em Falar."); }
+            @Override public void onError(int e) {
+                gota.setEstado(GotaView.PARADO);
+                if (e != SpeechRecognizer.ERROR_CLIENT) status.setText(erroVoz(e) + " Toque em Falar.");
+            }
             @Override public void onResults(Bundle b) {
                 ArrayList<String> l = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 if (l == null || l.isEmpty()) { gota.setEstado(GotaView.PARADO); status.setText("Não entendi. Toque em Falar."); return; }
@@ -179,17 +237,42 @@ public class FalarActivity extends Activity {
     /** O chat (e os botões de ação) só abrem com o celular desbloqueado. */
     private void abrirChat() {
         Runnable abrir = () -> {
-            startForegroundService(new Intent(this, FloatService.class).setAction("ABRIR"));
+            startForegroundService(new Intent(this, FloatService.class).setAction("ABRIR").putExtra("gota", gotaId));
             finish();
         };
         if (!bloqueado()) { abrir.run(); return; }
+        // celular bloqueado: pede o desbloqueio (digital, rosto ou PIN) e só então abre o chat
+        status.setText("Desbloqueie o celular para abrir o chat.");
+        if (tts != null) tts.stop();
         getSystemService(KeyguardManager.class).requestDismissKeyguard(this, new KeyguardManager.KeyguardDismissCallback() {
             @Override public void onDismissSucceeded() { abrir.run(); }
+            @Override public void onDismissCancelled() { status.setText("O chat abre depois de desbloquear. Toque em Abrir o chat de novo."); }
+            @Override public void onDismissError() {
+                // alguns aparelhos não mostram o desbloqueio por cima: manda para a tela de bloqueio e abre o chat quando destravar
+                status.setText("Desbloqueie o celular: o chat abre em seguida.");
+                abrirDepoisDeDesbloquear(abrir);
+            }
         });
+    }
+
+    private android.content.BroadcastReceiver aoDesbloquear;
+
+    private void abrirDepoisDeDesbloquear(Runnable abrir) {
+        if (aoDesbloquear != null) return;
+        aoDesbloquear = new android.content.BroadcastReceiver() {
+            @Override public void onReceive(android.content.Context c, Intent i) {
+                try { unregisterReceiver(this); } catch (Exception ignored) {}
+                aoDesbloquear = null;
+                abrir.run();
+            }
+        };
+        registerReceiver(aoDesbloquear, new android.content.IntentFilter(Intent.ACTION_USER_PRESENT));
+        moveTaskToBack(true);
     }
 
     @Override
     protected void onDestroy() {
+        if (aoDesbloquear != null) { try { unregisterReceiver(aoDesbloquear); } catch (Exception ignored) {} }
         if (ouvido != null) ouvido.destroy();
         if (tts != null) tts.shutdown();
         super.onDestroy();

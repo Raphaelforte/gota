@@ -12,7 +12,7 @@ import { TELAS, ctxTelas, telaAtiva } from './telas.js';
 
 const $ = s => document.querySelector(s);
 const est = { token: '', servidores: [], servidor: 'todos' };
-const PLAT = { android: '📱', linux: '💻', vps: '☁️' };
+const PLAT = { android: 'celular', linux: 'computador', vps: 'nuvem' };   // ícones de traço (nome do icone())
 
 class SemAcesso extends Error {}
 

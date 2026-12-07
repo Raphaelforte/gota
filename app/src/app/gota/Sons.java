@@ -8,7 +8,7 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 
-/** Sonzinhos das gotas (criados para o app). Desligáveis no app, em Preferências. */
+/** Sonzinhos das gotas (criados para o app). Desligáveis no app, em Ajustes › Notificações. */
 final class Sons {
     private static SoundPool sp;
     private static final Map<Integer, Integer> ids = new HashMap<>();

@@ -74,11 +74,22 @@ final class Gota {
     }
 
     static final String[] ROUPAS = {"auto", "nenhuma", "chapeu", "gorro", "coroa", "laco", "flor", "oculos", "oculos_grau", "oculos_coracao", "cartola", "bone", "orelhas", "fones"};
-    static final String[] NOMES_ROUPAS = {"Automática", "Nenhuma", "Chapéu de festa", "Gorro de Natal", "Coroa", "Laço", "Flor", "Óculos escuros", "Óculos redondos", "Óculos de coração", "Cartola", "Boné", "Orelhas de gato", "Fones"};
+    static final String[] NOMES_ROUPAS = {"Da época", "Nenhuma", "Chapéu de festa", "Gorro", "Coroa", "Laço", "Flor", "Óculos escuros", "Óculos redondos", "Óculos de coração", "Cartola", "Boné", "Orelhas de gato", "Fones"};
 
-    /** "Automática" muda com a época: gorro em dezembro, chapéu de festa no Ano-Novo, flor em junho, nada no resto. */
+    /** Nome para a tela (igual ao da janela do PC): a "Da época" mostra o que está valendo agora, para não parecer igual ao Gorro. */
+    static String nomeRoupa(int k) {
+        if (!"auto".equals(ROUPAS[k])) return NOMES_ROUPAS[k];
+        String e = roupaDaEpoca();
+        for (int i = 0; i < ROUPAS.length; i++) if (ROUPAS[i].equals(e) && !e.equals("nenhuma")) return "Da época (agora: " + NOMES_ROUPAS[i] + ")";
+        return "Da época (agora: nenhuma)";
+    }
+
+    /** "Da época" muda com o mês: gorro em dezembro, chapéu de festa no Ano-Novo, flor em junho, nada no resto. */
     String roupaEfetiva() {
-        if (!"auto".equals(roupa)) return roupa;
+        return "auto".equals(roupa) ? roupaDaEpoca() : roupa;
+    }
+
+    static String roupaDaEpoca() {
         java.util.Calendar k = java.util.Calendar.getInstance();
         int mes = k.get(java.util.Calendar.MONTH), dia = k.get(java.util.Calendar.DAY_OF_MONTH);
         if (mes == java.util.Calendar.DECEMBER) return "gorro";

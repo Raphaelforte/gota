@@ -28,6 +28,7 @@ em "Ler e preparar envios" aparece também "Enviar pela Gota".
 import argparse, base64, email, email.header, email.message, email.policy, email.utils, fcntl, html, imaplib, json, os, re
 import smtplib, socket, ssl, sys, threading, time, uuid
 import email_recebidos as R   # e-mails vindos das notificações do app de e-mail do celular
+_pl = R._pl   # "1 dia" / "3 dias": plural de verdade, sem "(s)"
 
 PASTA = os.environ.get('GOTA_DIR') or os.path.expanduser('~/gota')
 ARQ = f'{PASTA}/email-contas.json'          # contas com senha: 600, nunca no backup
@@ -560,8 +561,8 @@ def recentes(conta=None, dias=3, maximo=20, nao_lidos=False):
         finally:
             try: m.logout()
             except Exception: pass
-        cab = (f'{c["email"]} (conta {c["id"]}): {total} {"não lido(s)" if nao_lidos else "e-mail(s)"} na caixa de entrada '
-               f'nos últimos {dias} dia(s)' + (f', mostrando os {len(l)} mais recentes' if total > len(l) else ''))
+        cab = (f'{c["email"]} (conta {c["id"]}): {_pl(total, "não lido", "não lidos") if nao_lidos else _pl(total, "e-mail", "e-mails")} na caixa de entrada '
+               f'nos últimos {_pl(dias, "dia", "dias")}' + (f', mostrando os {len(l)} mais recentes' if total > len(l) else ''))
         blocos.append(cab + (':\n' + '\n'.join(_linha(x) for x in l) if l else '.'))
     return '\n\n'.join(blocos) + '\n(● = não lido. Para abrir: email ler ID)'
 
@@ -611,7 +612,7 @@ def buscar(termo, conta=None, dias=None, maximo=20):
             try: m.logout()
             except Exception: pass
         onde = 'todos os e-mails' if pasta_t else 'caixa de entrada'
-        cab = f'{c["email"]} (conta {c["id"]}, {onde}): {len(uids)} resultado(s)' + (f', mostrando {len(l)}' if len(uids) > len(l) else '')
+        cab = f'{c["email"]} (conta {c["id"]}, {onde}): {_pl(len(uids), "resultado", "resultados")}' + (f', mostrando {len(l)}' if len(uids) > len(l) else '')
         blocos.append(cab + (':\n' + '\n'.join(_linha(x) for x in l) if l else '.'))
     return '\n\n'.join(blocos)
 
@@ -1109,7 +1110,7 @@ def main(argv=None):
         elif o.cmd == 'contas':
             l = contas()
             st = R.status()
-            nota = (f'\nPelo app de e-mail do celular (notificações): {st["total"]} e-mail(s) guardado(s)'
+            nota = (f'\nPelo app de e-mail do celular (notificações): {_pl(st["total"], "e-mail guardado", "e-mails guardados")}'
                     + (f' de {", ".join(st["apps"])}' if st['apps'] else '') + '. Veja com email recebidos.')
             print(('\n'.join(f'{c["id"]} · {c["email"]} ({publico(c)["provedor_nome"]}) · '
                              + ('lê e prepara envios' if c.get('modo') == 'agir' else 'só ler') for c in l)

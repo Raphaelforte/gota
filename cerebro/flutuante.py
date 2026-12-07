@@ -27,8 +27,8 @@ POS = f'{DADOS}/flutuante.json'
 TAM = 96           # janela da gotinha (a gota + a sombra e os anéis em volta)
 RAIO = TAM * 0.29  # raio do corpo (o mesmo de gota-desenho.js)
 CHAT = (420, 640)  # janela do chat (o painel do celular é 380×500)
-MINI = (380, 540)  # mini chat de uma gota, ao lado do dock
-PASSO = 66         # distância entre as gotas empilhadas no dock
+MINI = (400, 540)  # mini chat de uma gota, ao lado do dock
+PASSO = 82         # distância entre as gotas empilhadas no dock (com 66 a gota e o anel de não lidas se sobrepunham ~30%)
 MAX_DOCK = 6       # mais que isso fica no app
 CORES = {'azul': ('#38bdf8', '#2563eb'), 'roxo': ('#c084fc', '#7c3aed'), 'rosa': ('#f9a8d4', '#db2777'),
          'laranja': ('#fdba74', '#ea580c'), 'verde': ('#86efac', '#16a34a'), 'amarelo': ('#fde68a', '#ca8a04'),
@@ -149,6 +149,10 @@ class Gotinha(Gtk.Application):
                 pass
             web = WebKit2.WebView.new_with_context(self.ctx)
             web.set_background_color(Gdk.RGBA(0, 0, 0, 0))
+            try:   # desenho por software: na janela transparente, a aceleração deixava a borda dos anéis serrilhada
+                web.get_settings().set_hardware_acceleration_policy(WebKit2.HardwareAccelerationPolicy.NEVER)
+            except Exception:
+                pass
             lado0 = self.lado_atual(x)
             web.load_uri(f'{BASE}/app/gotinha.html#t={token()}&lado={lado0}'
                          f'&parede={self.parede(self.area_util(), x, "direita" if lado0 > 0 else "esquerda"):.1f}')
@@ -490,9 +494,52 @@ class Gotinha(Gtk.Application):
         web.connect('context-menu', lambda *_: False)
         web.connect('notify::title', self.pedido_mini)
         web.get_settings().set_enable_developer_extras(False)
+        self.ajustes_mini(web)
         c.add(web)
         self.mini, self.web_mini = c, web
         self.add_window(c)
+
+    # ajustes do mini chat feitos daqui (a página é a gotinha.html, a mesma do app): subtítulo em até duas linhas,
+    # barra de rolagem fina dentro do painel e o status técnico ("Rodando: Install skill…", em inglês) em português simples
+    CSS_MINI = """
+    .nomes { min-width: 0; }
+    .nomes small { white-space: normal !important; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+    .msgs { padding-right: 4px !important; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; background: transparent; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,.28); }
+    ::-webkit-scrollbar-button { display: none; height: 0; }
+    """
+    JS_MINI = r"""
+    (() => {
+      const INGLES = /^(running|reading|searching|fetching|writing|editing|using|install|run|read|search|fetch|write|edit|list|check|create|update|download|open)\b/i;
+      function claro(t) {
+        let s = (t || '').replace(/^\s*\u{1F310}\s*/u, '');
+        if (/^rodando\b/i.test(s) || INGLES.test(s)) return 'Trabalhando…';
+        return s;
+      }
+      function arrumar() {
+        if (!document.body || !document.body.classList.contains('modo-chat')) return;
+        for (const e of document.querySelectorAll('.digitando small, .nomes small')) {
+          const n = claro(e.textContent);
+          if (n !== e.textContent) e.textContent = n;
+        }
+      }
+      new MutationObserver(arrumar).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+      arrumar();
+    })();
+    """
+
+    def ajustes_mini(self, web):
+        try:
+            ucm = web.get_user_content_manager()
+            ucm.add_style_sheet(WebKit2.UserStyleSheet.new(self.CSS_MINI, WebKit2.UserContentInjectedFrames.TOP_FRAME,
+                                                       WebKit2.UserStyleLevel.USER, None, None))
+            ucm.add_script(WebKit2.UserScript.new(self.JS_MINI, WebKit2.UserContentInjectedFrames.TOP_FRAME,
+                                              WebKit2.UserScriptInjectionTime.END, None, None))
+        except Exception:
+            pass   # WebKit antigo: o mini chat continua funcionando, só sem esses ajustes
 
     def pedido_mini(self, web, _prop):
         """A página do mini chat fala trocando o título: gota:fechar:N, gota:app:N."""

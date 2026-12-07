@@ -53,7 +53,7 @@ public class ServidoresActivity extends Activity {
         super.onCreate(b);
         lista = new LinearLayout(this);
         lista.setOrientation(LinearLayout.VERTICAL);
-        lista.setPadding(dp(16), dp(10), dp(16), dp(40));
+        lista.setPadding(dp(16), dp(4), dp(16), dp(40));
         ScrollView sv = Ui.tela(this, lista, 640);
         setContentView(sv);
         montarTopo();
@@ -156,12 +156,10 @@ public class ServidoresActivity extends Activity {
     // ---------- tela ----------
 
     private void montarTopo() {
-        LinearLayout topo = Ui.topo(this, "Servidores", true);
-        topo.addView(Ui.botaoIcone(this, Icone.ATUALIZAR, "Atualizar", this::carregar));
-        lista.addView(topo);
+        // o mesmo cabeçalho das outras telas (‹ a 16dp da borda, título 22sp, botão de ícone com alvo de 48dp)
+        lista.addView(Ui.cabecalho(this, "Servidores", this::onBackPressed, Ui.botaoIcone(this, Icone.ATUALIZAR, "Atualizar", this::carregar)), Ui.sangrar(this));
         TextView sub = Ui.texto(this, "Onde as suas gotas moram: este celular, um computador ou uma VPS.", 13, false, Ui.TEXTO_2);
-        sub.setPadding(0, 0, 0, dp(2));
-        lista.addView(sub);
+        lista.addView(sub, Ui.margem(-1, dp(4)));
 
         aviso = Ui.aviso(this);
         lista.addView(aviso, Ui.margem(-1, dp(12)));

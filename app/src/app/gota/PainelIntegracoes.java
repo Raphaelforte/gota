@@ -42,7 +42,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Painel de Integrações: catálogo de servidores MCP, conectadas, destaques e ferramentas personalizadas.
- *  Usado embutido na aba Integrações das Configurações e na tela própria (IntegracoesActivity). */
+ *  Usado na Loja (IntegracoesActivity, embutido: sem o título grande nem o "Voltar", que ficam no cabeçalho da tela). */
 public class PainelIntegracoes {
     private static final int FUNDO = 0xFF171719, CARTAO = 0xFF212124, TEXTO_2 = 0xFF8E8E95, VERDE = 0xFF86EFAC, VERMELHO = 0xFFFCA5A5, ROXO = 0xFFA78BFA;
     private LinearLayout lista, conectadasBox, destaquesBox, resultadosBox;
@@ -104,7 +104,7 @@ public class PainelIntegracoes {
 
     private TextView titulo(String s) {
         TextView t = texto(s, 13, true, TEXTO_2);
-        t.setPadding(dp(4), dp(22), 0, dp(6));
+        t.setPadding(0, dp(22), 0, dp(6));   // na margem de 16dp, como os outros cabeçalhos de grupo
         return t;
     }
 
@@ -129,17 +129,19 @@ public class PainelIntegracoes {
         bt.setBackground(g);
         bt.setStateListAnimator(null);
         bt.setOnClickListener(v -> acao.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(44));
-        lp.topMargin = dp(10);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(48));
+        lp.topMargin = dp(12);
         bt.setLayoutParams(lp);
         return bt;
     }
 
     /** Botão pequeno para dentro dos cartões. */
     private TextView acao(String s, int cor, Runnable r) {
-        TextView t = texto(s, 13, true, cor);
-        t.setBackground(fundo(0xFF29292D, 14));
-        t.setPadding(dp(12), dp(6), dp(12), dp(6));
+        TextView t = texto(s, 14, true, cor);
+        t.setBackground(fundo(0xFF29292D, 20));
+        t.setPadding(dp(14), 0, dp(14), 0);
+        t.setGravity(android.view.Gravity.CENTER);
+        t.setMinimumHeight(dp(40));   // alvo de toque (com 13sp e 6dp de folga ficava com ~30dp)
         t.setOnClickListener(v -> r.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.rightMargin = dp(6);
@@ -272,15 +274,19 @@ public class PainelIntegracoes {
 
     private void montar() {
         lista.removeAllViews();
-        LinearLayout topo = new LinearLayout(act);
-        topo.setGravity(Gravity.CENTER_VERTICAL);
-        topo.addView(new GotaView(act, true), new LinearLayout.LayoutParams(dp(56), dp(56)));
-        LinearLayout t = caixa();
-        t.setPadding(dp(12), 0, 0, 0);
-        t.addView(texto("Integrações", 24, true, Color.WHITE));
-        t.addView(texto("Conecte apps (Notion, Canva, Stripe…) para a Gota usar quando você pedir. Você escolhe quais gotas usam cada um e se elas só leem ou também agem.", 14, false, TEXTO_2));
-        topo.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-        lista.addView(topo);
+        String desc = "Conecte apps (Notion, Canva, Stripe…) para a Gota usar quando você pedir. Você escolhe quais gotas usam cada um e se elas só leem ou também agem.";
+        if (embutido) lista.addView(texto(desc, 13, false, TEXTO_2));   // dentro da Loja: o cabeçalho da tela já diz onde está
+        else {
+            LinearLayout topo = new LinearLayout(act);
+            topo.setGravity(Gravity.CENTER_VERTICAL);
+            topo.addView(new GotaView(act, true), new LinearLayout.LayoutParams(dp(56), dp(56)));
+            LinearLayout t = caixa();
+            t.setPadding(dp(12), 0, 0, 0);
+            t.addView(texto("Integrações", 24, true, Color.WHITE));
+            t.addView(texto(desc, 14, false, TEXTO_2));
+            topo.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
+            lista.addView(topo);
+        }
 
         aviso = texto("", 14, false, VERDE);
         aviso.setVisibility(View.GONE);
@@ -295,16 +301,18 @@ public class PainelIntegracoes {
         LinearLayout linhaBusca = new LinearLayout(act);
         linhaBusca.setGravity(Gravity.CENTER_VERTICAL);
         busca = new EditText(act);
-        busca.setHint("Buscar app (ex.: notion, stripe, hubspot)");
+        busca.setHint("Buscar app (ex.: notion)");
         busca.setTextColor(Color.WHITE);
         busca.setHintTextColor(TEXTO_2);
         busca.setSingleLine(true);
-        busca.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        busca.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        busca.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         busca.setBackground(fundo(CARTAO, 24));
         busca.setPadding(dp(16), dp(10), dp(16), dp(10));
         busca.setOnEditorActionListener((v, id, ev) -> {
-            if (id == EditorInfo.IME_ACTION_SEARCH || (ev != null && ev.getKeyCode() == KeyEvent.KEYCODE_ENTER && ev.getAction() == KeyEvent.ACTION_DOWN)) { buscar(); return true; }
-            return false;
+            // alguns teclados mandam "concluído" ou "ir" em vez de "buscar": qualquer ação do teclado (ou o Enter) busca
+            if (ev == null || (ev.getKeyCode() == KeyEvent.KEYCODE_ENTER && ev.getAction() == KeyEvent.ACTION_DOWN)) { buscar(); return true; }
+            return ev.getKeyCode() == KeyEvent.KEYCODE_ENTER;
         });
         linhaBusca.addView(busca, new LinearLayout.LayoutParams(0, dp(48), 1));
         Button bb = botao("Buscar", true, this::buscar);
@@ -360,8 +368,16 @@ public class PainelIntegracoes {
 
     private void buscar() {
         String q = busca.getText().toString().trim();
-        if (q.isEmpty()) { resultadosBox.removeAllViews(); return; }
         resultadosBox.removeAllViews();
+        if (q.isEmpty()) {
+            resultadosBox.addView(texto("Escreva o nome de um app para buscar (ex.: notion).", 14, false, TEXTO_2));
+            busca.requestFocus();
+            ((android.view.inputmethod.InputMethodManager) act.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).showSoftInput(busca, 0);
+            return;
+        }
+        // fecha o teclado para o resultado aparecer (ele cobria a lista)
+        ((android.view.inputmethod.InputMethodManager) act.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(busca.getWindowToken(), 0);
+        busca.clearFocus();
         resultadosBox.addView(texto("Buscando “" + q + "”…", 14, false, TEXTO_2));
         rede.submit(() -> {
             try {
@@ -431,7 +447,7 @@ public class PainelIntegracoes {
         LinearLayout info = new LinearLayout(act);
         info.setGravity(Gravity.CENTER_VERTICAL);
         if (!o.optString("origem").equals("custom")) info.addView(selo(o.optString("verificado")));
-        String linha = (origem.isEmpty() ? "" : origem + " · ") + o.optInt("ferramentas") + " ferramentas";
+        String linha = (origem.isEmpty() ? "" : origem + " · ") + Ui.qtd(o.optInt("ferramentas"), "ferramenta", "ferramentas");
         TextView tl = texto((o.optString("origem").equals("custom") ? "" : "  ") + linha, 12, false, TEXTO_2);
         info.addView(tl);
         k.addView(info);
@@ -755,7 +771,7 @@ public class PainelIntegracoes {
                 String e = r.optString("estado");
                 if (e.equals("conectada")) {
                     esperandoLogin = null;
-                    mostrarAviso("✓ Conectado! " + r.optInt("ferramentas") + " ferramentas disponíveis.", false);
+                    mostrarAviso("✓ Conectado! " + (r.optInt("ferramentas") == 1 ? "1 ferramenta disponível." : r.optInt("ferramentas") + " ferramentas disponíveis."), false);
                     act.runOnUiThread(this::carregar);
                     return;
                 }

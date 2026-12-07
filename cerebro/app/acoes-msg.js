@@ -20,6 +20,8 @@ export function criarAcoesMsg(x) {
   const esperar = ms => new Promise(r => setTimeout(r, ms));
   const antiga = e => /desconhecida/.test(e.message) ? 'O servidor dessa gota é de uma versão antiga: atualize a Gota lá.' : e.message;
   const est = x.est;
+  /** Mensagem de erro como frase: começa com maiúscula e termina com ponto. */
+  const frase = t => { t = String(t || 'Algo deu errado').trim(); t = t.charAt(0).toUpperCase() + t.slice(1); return /[.!?)]$/.test(t) ? t : t + '.'; };
 
   function fecharMenu() { const m = $('#menu-flutuante'); m.hidden = true; m._ancora = null; }
 
@@ -60,6 +62,7 @@ export function criarAcoesMsg(x) {
     menuEm(ancora, [
       itemMenu('responder', 'Responder', () => citar(texto)),
       itemMenu('copiar', 'Copiar mensagem', async () => { try { await navigator.clipboard.writeText(texto); x.aviso('Copiado.'); } catch { x.aviso('Não deu para copiar.'); } }),
+      m.de === 'eu' ? itemMenu('editar', 'Editar e reenviar', () => editarReenviar(texto)) : null,
       ok ? itemMenu('emoji', 'Reagir', () => menuReagir(ancora, m, c), { sub: true }) : null,
       'speechSynthesis' in window ? itemMenu('ouvir', 'Ler em voz alta', () => lerEmVozAlta(texto)) : null,
       itemMenu('encaminhar', 'Encaminhar para outra gota', () => menuEncaminhar(ancora, m, c), { sub: true }),
@@ -69,6 +72,13 @@ export function criarAcoesMsg(x) {
       ok ? el('div', { class: 'menu-sep' }) : null,
       ok ? itemMenu('lixo', 'Apagar', async () => { if (confirm('Apagar esta mensagem da conversa? Some em todos os aparelhos.')) await mudarMsg(c, m, 'apagar'); }, { perigo: true }) : null,
     ]);
+  }
+
+  /** Editar e reenviar: o texto da sua mensagem volta para o compositor, para mudar e mandar de novo. */
+  function editarReenviar(texto) {
+    const t = $('#texto');
+    t.value = texto; t.dispatchEvent(new Event('input'));
+    t.focus(); t.setSelectionRange(t.value.length, t.value.length);
   }
 
   function menuReagir(ancora, m, c) {
@@ -152,8 +162,8 @@ export function criarAcoesMsg(x) {
 
   async function menuHabilidades(ancora) {
     const c = x.atual(); if (!c) return;
-    if (!est.habilidades || est.habServ !== c.s) {
-      try { est.habilidades = (await x.op(c.s, 'habilidades', {})).habilidades || []; est.habServ = c.s; }
+    if (!est.habilidades || est.habServ !== c.s + '/' + c.g) {
+      try { est.habilidades = (await x.op(c.s, 'habilidades', { gota: c.g })).habilidades || []; est.habServ = c.s + '/' + c.g; }
       catch { est.habilidades = []; }
     }
     menuEm(ancora, [el('div', { class: 'menu-tit' }, 'Só para a próxima mensagem'),
@@ -227,9 +237,9 @@ export function criarAcoesMsg(x) {
         for (let n = 0; n < 200 && y.estado === 'trabalhando'; n++) {
           await esperar(n < 5 ? 1500 : 3000);
           const e = await x.op(c.s, 'pergunta_estado', { id: r.id });
-          if (e.estado !== 'trabalhando') Object.assign(y, { estado: e.estado, resposta: e.resposta });
+          if (e.estado !== 'trabalhando') Object.assign(y, { estado: e.estado, resposta: e.estado === 'erro' ? frase(e.resposta) : e.resposta });
         }
-      } catch (e) { Object.assign(y, { estado: 'erro', resposta: /desconhecida/.test(e.message) ? 'O servidor dessa gota é de uma versão antiga.' : e.message }); }
+      } catch (e) { Object.assign(y, { estado: 'erro', resposta: /desconhecida/.test(e.message) ? 'O servidor dessa gota é de uma versão antiga.' : frase(e.message) }); }
       if ($('#parte') === p && !p.hidden) desenhar();
     };
     campo.addEventListener('keydown', ev => { if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); perguntar(); } });
