@@ -22,6 +22,7 @@ import android.text.InputType;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -205,9 +206,17 @@ public class CofreActivity extends Activity {
         GradientDrawable g = Ui.fundo(this, ativo ? Ui.ELEVADO : 0x00000000, 8);
         g.setStroke(Math.max(1, dp(1)), ativo ? 0x33FFFFFF : Ui.BORDA);
         t.setBackground(g);
-        t.setPadding(dp(11), dp(6), dp(11), dp(6));
+        t.setPadding(dp(12), 0, dp(12), 0);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setMinimumHeight(dp(36));   // alvo de toque (com 6dp de folga ficava com ~28dp)
         t.setOnClickListener(v -> r.run());
         return t;
+    }
+
+    /** Ui.linha() traz a margem de dentro de um bloco (16dp); num diálogo ela fica alinhada aos campos. */
+    private static View semMargem(View v) {
+        v.setPadding(0, v.getPaddingTop(), 0, v.getPaddingBottom());
+        return v;
     }
 
     private LinearLayout.LayoutParams margemDir() {
@@ -511,7 +520,7 @@ public class CofreActivity extends Activity {
     private void detalhe(JSONObject it) {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setPadding(dp(20), dp(6), dp(20), dp(6));
+        l.setPadding(dp(24), dp(6), dp(24), dp(6));   // 24dp: alinhado ao título do diálogo
         JSONObject c = it.optJSONObject("campos");
         l.addView(Ui.texto(this, NOMES[indice(it.optString("tipo"))] + (it.optInt("usos") > 0 ? " · usado " + it.optInt("usos") + "×" : ""), 12.5f, false, Ui.TEXTO_2));
         TextView marca = Ui.texto(this, "Nas gotas: {{cofre:" + it.optString("nome") + "}}", 13, false, Ui.TEXTO);
@@ -529,7 +538,7 @@ public class CofreActivity extends Activity {
         bts.setOrientation(LinearLayout.VERTICAL);
         l.addView(bts, Ui.margem(-1, dp(10)));
         AlertDialog[] d = new AlertDialog[1];
-        if (temSegredo(it)) bts.addView(Ui.botaoLinha(this, it.optString("tipo").equals("login") ? "Copiar senha" : "Copiar valor", true, () -> copiarPrincipal(it)));
+        if (temSegredo(it)) bts.addView(Ui.botaoLinha(this, it.optString("tipo").equals("login") ? "Copiar senha" : "Copiar valor", true, () -> copiarPrincipal(it)), Ui.margem(-1, 0));   // largura toda, como os outros
         if (it.optString("tipo").equals("login") && c != null && !c.optString("usuario").isEmpty())
             bts.addView(Ui.botaoLinha(this, "Copiar usuário", false, () -> copiar(c.optString("usuario"), "Usuário")), Ui.margem(-1, dp(6)));
         if (tem(it, "totp")) bts.addView(Ui.botaoLinha(this, "Código 2FA agora", false, () -> codigo2fa(it)), Ui.margem(-1, dp(6)));
@@ -564,14 +573,10 @@ public class CofreActivity extends Activity {
         String[] t = {novo ? (tipo.isEmpty() ? "login" : tipo) : it.optString("tipo")};
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setPadding(dp(20), dp(6), dp(20), dp(6));
-        LinearLayout tipos = new LinearLayout(this);
-        if (novo) {
-            HorizontalScrollView hs = new HorizontalScrollView(this);
-            hs.setHorizontalScrollBarEnabled(false);
-            hs.addView(tipos);
-            l.addView(hs);
-        }
+        l.setPadding(dp(24), dp(6), dp(24), dp(6));   // 24dp: alinhado ao título do diálogo
+        // as pílulas quebram linha (numa fileira só, "Servidores escolhidos" e "Nenhuma (só eu vejo)" saíam da tela no celular)
+        ViewGroup tipos = Ui.quebra(this, 8);
+        if (novo) l.addView(tipos, Ui.margem(-1, dp(4)));
         EditText tit = Ui.campo(this, "Título (ex.: Gmail, OpenAI, VPS)", novo ? "" : it.optString("titulo"));
         EditText nome = Ui.campo(this, "Nome nas gotas (gerado do título)", novo ? "" : it.optString("nome"));
         nome.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
@@ -617,7 +622,8 @@ public class CofreActivity extends Activity {
         JSONArray sa = novo ? null : it.optJSONArray("servidores");
         for (int i = 0; sa != null && i < sa.length(); i++) servSel.add(sa.optString(i));
         l.addView(Ui.texto(this, "Onde fica este item", 13, true, Ui.TEXTO_2), Ui.margem(-1, dp(14)));
-        LinearLayout pilsOnde = new LinearLayout(this), ls = new LinearLayout(this);
+        ViewGroup pilsOnde = Ui.quebra(this, 8);
+        LinearLayout ls = new LinearLayout(this);
         ls.setOrientation(LinearLayout.VERTICAL);
         ls.setPadding(dp(14), 0, 0, 0);
         TextView avisoOnde = Ui.texto(this, "", 12.5f, false, Ui.LARANJA);
@@ -626,10 +632,7 @@ public class CofreActivity extends Activity {
         if (cen) l.addView(Ui.texto(this, ondeResumo(novo ? new JSONObject() : it) + ". Com o cofre central, os outros servidores pedem cada uso pela rede.", 13, false, Ui.TEXTO_2), Ui.margem(-1, dp(4)));
         else if (!naConta) l.addView(Ui.texto(this, "Só neste servidor. Entre na Conta Gota para levar itens aos seus outros aparelhos.", 13, false, Ui.TEXTO_2), Ui.margem(-1, dp(4)));
         else {
-            HorizontalScrollView hs2 = new HorizontalScrollView(this);
-            hs2.setHorizontalScrollBarEnabled(false);
-            hs2.addView(pilsOnde);
-            l.addView(hs2, Ui.margem(-1, dp(4)));
+            l.addView(pilsOnde, Ui.margem(-1, dp(6)));
             for (int i = 0; i < servsConta.length(); i++) {
                 JSONObject sv = servsConta.optJSONObject(i);
                 CheckBox cb = new CheckBox(this);
@@ -668,11 +671,8 @@ public class CofreActivity extends Activity {
         String[] uso = {novo ? "todas" : it.optString("uso", it.optJSONArray("gotas") != null && it.optJSONArray("gotas").toString().contains("\"*\"") ? "todas" : "escolhidas")};
         JSONArray gs = novo ? new JSONArray() : it.optJSONArray("gotas");
         l.addView(Ui.texto(this, "Quem pode usar", 13, true, Ui.TEXTO_2), Ui.margem(-1, dp(14)));
-        LinearLayout pilsUso = new LinearLayout(this);
-        HorizontalScrollView hs3 = new HorizontalScrollView(this);
-        hs3.setHorizontalScrollBarEnabled(false);
-        hs3.addView(pilsUso);
-        l.addView(hs3, Ui.margem(-1, dp(4)));
+        ViewGroup pilsUso = Ui.quebra(this, 8);
+        l.addView(pilsUso, Ui.margem(-1, dp(6)));
         LinearLayout lg = new LinearLayout(this);
         lg.setOrientation(LinearLayout.VERTICAL);
         lg.setPadding(dp(14), 0, 0, 0);
@@ -719,7 +719,7 @@ public class CofreActivity extends Activity {
         l.addView(avisoOnde);
         Switch aprovar = new Switch(this);
         aprovar.setChecked(novo ? false : it.optBoolean("aprovar"));
-        l.addView(Ui.linha(this, null, "Pedir aprovação a cada uso", "Você vê o comando e decide.", aprovar, null));
+        l.addView(semMargem(Ui.linha(this, null, "Pedir aprovação a cada uso", "Você vê o comando e decide.", aprovar, null)), Ui.margem(-1, dp(8)));
         ScrollView sv = new ScrollView(this);
         sv.addView(l);
         dialogo().setTitle(novo ? "Guardar no cofre" : it.optString("titulo")).setView(sv)
@@ -753,7 +753,7 @@ public class CofreActivity extends Activity {
     private void gerar(ComTexto usar) {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setPadding(dp(20), dp(8), dp(20), dp(4));
+        l.setPadding(dp(24), dp(8), dp(24), dp(4));
         TextView saida = Ui.texto(this, "…", 17, false, Ui.TEXTO);
         saida.setTypeface(android.graphics.Typeface.MONOSPACE);
         saida.setTextIsSelectable(true);
@@ -768,9 +768,9 @@ public class CofreActivity extends Activity {
         l.addView(tam);
         Switch sim = new Switch(this);
         sim.setChecked(true);
-        l.addView(Ui.linha(this, null, "Símbolos", "!@#$%&*…", sim, null));
+        l.addView(semMargem(Ui.linha(this, null, "Símbolos", "!@#$%&*…", sim, null)));
         Switch pal = new Switch(this);
-        l.addView(Ui.linha(this, null, "Palavras", "fácil de digitar", pal, null));
+        l.addView(semMargem(Ui.linha(this, null, "Palavras", "fácil de digitar", pal, null)));
         String[] atual = {""};
         Runnable fazerSenha = () -> {
             rot.setText(pal.isChecked() ? "5 palavras" : (tam.getProgress() + 8) + " caracteres");
@@ -986,7 +986,7 @@ public class CofreActivity extends Activity {
         fazer(a("acao", "auditoria", "limite", 200), 30_000, r -> {
             LinearLayout l = new LinearLayout(this);
             l.setOrientation(LinearLayout.VERTICAL);
-            l.setPadding(dp(20), dp(6), dp(20), dp(6));
+            l.setPadding(dp(24), dp(6), dp(24), dp(6));   // 24dp: alinhado ao título do diálogo
             JSONArray ev = r.optJSONArray("eventos");
             if (ev == null || ev.length() == 0) l.addView(Ui.texto(this, "Nada ainda. Quando uma gota usar algo do cofre, aparece aqui.", 14, false, Ui.TEXTO_2));
             for (int i = 0; ev != null && i < ev.length(); i++) {
