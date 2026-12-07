@@ -51,6 +51,17 @@ final class Ui {
         return t;
     }
 
+    /** Item de lista de diálogo com título e uma linha secundária menor e cinza (sem isso as duas linhas tinham o mesmo peso). */
+    static CharSequence duasLinhas(Context c, String titulo, String sub) {
+        if (sub == null || sub.isEmpty()) return titulo;
+        android.text.SpannableStringBuilder b = new android.text.SpannableStringBuilder(titulo).append('\n');
+        int i = b.length();
+        b.append(sub);
+        b.setSpan(new android.text.style.RelativeSizeSpan(0.87f), i, b.length(), 0);
+        b.setSpan(new android.text.style.ForegroundColorSpan(TEXTO_2), i, b.length(), 0);
+        return b;
+    }
+
     static TextView umaLinha(TextView t) {
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
@@ -100,7 +111,7 @@ final class Ui {
         if (!principal) g.setStroke(Math.max(1, dp(c, 1)), 0x29FFFFFF);
         b.setBackground(new RippleDrawable(ColorStateList.valueOf(principal ? 0x22000000 : 0x1FFFFFFF), g, null));
         b.setPadding(dp(c, 16), 0, dp(c, 16), 0);
-        b.setMinHeight(dp(c, 48));
+        b.setMinimumHeight(dp(c, 48));
         b.setOnClickListener(v -> { if (acao != null) acao.run(); });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(c, 48));
         lp.topMargin = dp(c, 12);
@@ -114,7 +125,7 @@ final class Ui {
         b.setTextSize(14);
         b.setPadding(dp(c, 14), 0, dp(c, 14), 0);
         b.setLayoutParams(new LinearLayout.LayoutParams(-2, dp(c, 40)));
-        b.setMinHeight(dp(c, 40));
+        b.setMinimumHeight(dp(c, 40));
         b.setMinWidth(dp(c, 48));
         return b;
     }
@@ -318,7 +329,7 @@ final class Ui {
             t.setGravity(Gravity.CENTER);
             t.setSingleLine(true);
             t.setEllipsize(TextUtils.TruncateAt.END);
-            t.setMinHeight(dp(c, 36));
+            t.setMinimumHeight(dp(c, 36));
             t.setPadding(dp(c, 12), dp(c, 6), dp(c, 12), dp(c, 6));
             t.setTag(a[0]);
             ts.add(t);
@@ -385,7 +396,7 @@ final class Ui {
             }
             @Override public View getDropDownView(int i, View cv, ViewGroup p) {
                 TextView t = (TextView) super.getDropDownView(i, cv, p);
-                t.setTextColor(TEXTO); t.setTextSize(15); t.setMinHeight(dp(c, 48));
+                t.setTextColor(TEXTO); t.setTextSize(15); t.setMinimumHeight(dp(c, 48));
                 t.setPadding(dp(c, 16), 0, dp(c, 16), 0);
                 return t;
             }
@@ -402,7 +413,7 @@ final class Ui {
         e.setHintTextColor(TEXTO_3);
         e.setTextSize(15);
         e.setBackground(contorno(c, PAINEL, 10));
-        e.setMinHeight(dp(c, 48));
+        e.setMinimumHeight(dp(c, 48));
         e.setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 12));
         e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         return e;

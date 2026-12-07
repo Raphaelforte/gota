@@ -133,7 +133,7 @@ final class PainelMais {
         t.setBackground(g);
         t.setPadding(dp(12), 0, dp(12), 0);
         t.setGravity(Gravity.CENTER);
-        t.setMinHeight(dp(36));
+        t.setMinimumHeight(dp(36));
         t.setOnClickListener(v -> r.run());
         return t;
     }
@@ -154,7 +154,7 @@ final class PainelMais {
         t.setBackground(g);
         t.setSingleLine(true);
         t.setGravity(Gravity.CENTER);
-        t.setMinHeight(dp(40));   // alvo de toque: com 13sp e 5dp de folga ficava com ~28dp
+        t.setMinimumHeight(dp(40));   // alvo de toque: com 13sp e 5dp de folga ficava com ~28dp
         t.setPadding(dp(14), 0, dp(14), 0);
         t.setOnClickListener(v -> { if (r != null) r.run(); });
         return t;
