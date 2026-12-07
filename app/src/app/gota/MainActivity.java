@@ -630,7 +630,7 @@ public class MainActivity extends Activity {
         }
         int naoLidas = 0;
         for (Item it : itens) if (it.resumo != null && it.resumo.optInt("nao_lidas") > 0) naoLidas++;
-        if (naoLidas == 0 && filtroLista.equals("naolidas")) filtroLista = "todos";
+        // (antes, sem não lidas, a aba voltava sozinha para "Todos": o toque em "Não lidas" parecia não fazer nada)
 
         abasConversas.removeAllViews();
         String[][] abas = {{"todos", "Todos"}, {"naolidas", naoLidas > 0 ? "Não lidas  " + naoLidas : "Não lidas"}};
@@ -652,11 +652,11 @@ public class MainActivity extends Activity {
             listaConversas.addView(linhaConversa(it));
             mostradas++;
         }
-        if (Sincronia.logado(this)) listaConversas.addView(linhaAdicionarEspelho());
         if (mostradas == 0)
             listaConversas.addView(texto(gotas.isEmpty() ? "Nenhuma gota ainda. Toque em ＋ para criar."
-                    : filtroLista.equals("naolidas") ? "Nenhuma conversa não lida." : "Nada encontrado com \"" + buscaLista + "\".", 13.5f, false, Ui.TEXTO_2),
+                    : filtroLista.equals("naolidas") && q.isEmpty() ? "Tudo lido. As conversas com mensagens novas aparecem aqui." : "Nada encontrado com \"" + buscaLista + "\".", 13.5f, false, Ui.TEXTO_2),
                     Ui.margem(-1, dp(16)));
+        if (Sincronia.logado(this) && !filtroLista.equals("naolidas")) listaConversas.addView(linhaAdicionarEspelho());
     }
 
     private View cabecalhoGrupo(String nome, int icone, boolean offline) {
@@ -831,11 +831,11 @@ public class MainActivity extends Activity {
                     .setPositiveButton("Ok", null).show();
             return;
         }
-        String[] nomes = new String[outros.size()];
+        CharSequence[] nomes = new CharSequence[outros.size()];
         for (int i = 0; i < nomes.length; i++) {
             JSONObject s = outros.get(i);
             int n = s.optJSONArray("gotas") == null ? 0 : s.optJSONArray("gotas").length();
-            nomes[i] = s.optString("nome", "Aparelho") + "\n" + (s.optInt("v", 1) < 2 ? "versão antiga: atualize a Gota de lá"
+            nomes[i] = Ui.duasLinhas(this, s.optString("nome", "Aparelho"), s.optInt("v", 1) < 2 ? "versão antiga: atualize a Gota de lá"
                     : (s.optBoolean("online") ? "ligado agora" : "offline") + " · " + n + (n == 1 ? " gota" : " gotas"));
         }
         Ui.dialogo(this).setTitle("De qual aparelho?")
@@ -873,12 +873,12 @@ public class MainActivity extends Activity {
                     JSONObject o = s.optJSONArray("gotas").optJSONObject(k);
                     if (o != null && o.optBoolean("espelhada")) ja.add(o.optString("id"));
                 }
-                String[] itens = new String[lista.length()];
+                CharSequence[] itens = new CharSequence[lista.length()];
                 for (int i = 0; i < itens.length; i++) {
                     JSONObject g = lista.optJSONObject(i);
                     String sub = g.optString("papel");
                     if (sub.isEmpty()) sub = g.optString("provedor");
-                    itens[i] = g.optString("nome") + (ja.contains(g.optString("id")) ? "  (já na lista)" : "") + (sub.isEmpty() ? "" : "\n" + sub);
+                    itens[i] = Ui.duasLinhas(this, g.optString("nome") + (ja.contains(g.optString("id")) ? "  (já na lista)" : ""), sub);
                 }
                 Ui.dialogo(this).setTitle("Gotas do " + snome)
                         .setItems(itens, (d, w) -> {
@@ -1082,10 +1082,12 @@ public class MainActivity extends Activity {
     private void secContas(Blocos b) {
         android.content.SharedPreferences cg = Sincronia.prefs(this);
         boolean logado = Sincronia.logado(this);
-        String estado = !logado ? "entrar" : cg.getBoolean("conflito", false) || !Sincronia.temFrase(this) ? "ver" : "✓ " + cg.getString("email", "");
+        // o e-mail vai na descrição: à direita, como estado, ele espremia a descrição em 4 linhas no celular
+        String estado = !logado ? "entrar" : cg.getBoolean("conflito", false) || !Sincronia.temFrase(this) ? "ver" : "✓ conectada";
+        String email = logado ? cg.getString("email", "") : "";
         lista.addView(titulo("Conta Gota"));
         por(lista, Ui.linha(this, Ui.icone(this, Icone.NUVEM, Ui.TEXTO_2, 20), "Conta Gota",
-                "Gotas, atalhos, preferências, conversas e memória iguais em todos os seus aparelhos, trancados com uma frase que só você sabe.",
+                (email.isEmpty() ? "" : email + "\n") + "Gotas, atalhos, preferências, conversas e memória iguais em todos os seus aparelhos, trancados com uma frase que só você sabe.",
                 Ui.estado(this, estado, logado && estado.startsWith("✓")), () -> startActivity(new Intent(this, ContaActivity.class))));
 
         lista.addView(titulo("Contas"));
@@ -1675,7 +1677,7 @@ public class MainActivity extends Activity {
         modelo.setThreshold(0);
         modelo.setBackground(Ui.contorno(this, Ui.PAINEL, 10));
         modelo.setDropDownBackgroundDrawable(Ui.contorno(this, Ui.ELEVADO, 10));
-        modelo.setMinHeight(dp(48));
+        modelo.setMinimumHeight(dp(48));
         modelo.setPadding(dp(14), dp(12), dp(14), dp(12));
         modelo.setOnClickListener(v -> modelo.showDropDown());
         lista.addView(modelo);
@@ -1722,7 +1724,7 @@ public class MainActivity extends Activity {
             TextView t = texto(Gota.nomeRoupa(k), 14, false, Color.WHITE);
             t.setPadding(dp(14), 0, dp(14), 0);
             t.setGravity(Gravity.CENTER_VERTICAL);
-            t.setMinHeight(dp(40));
+            t.setMinimumHeight(dp(40));
             t.setTag(id);
             t.setOnClickListener(v -> {
                 g.roupa = id;
@@ -1741,7 +1743,7 @@ public class MainActivity extends Activity {
 
         LinearLayout tela = new LinearLayout(this);
         tela.setGravity(Gravity.CENTER_VERTICAL);
-        tela.setPadding(dp(4), dp(16), 0, 0);
+        tela.setPadding(0, dp(16), 0, 0);   // alinhado aos campos
         tela.addView(texto("Mostrar na tela", 15, false, Color.WHITE), new LinearLayout.LayoutParams(0, -2, 1));
         Switch vis = new Switch(this);
         vis.setChecked(g.visivel);

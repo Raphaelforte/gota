@@ -2311,8 +2311,9 @@ public class FloatService extends Service {
             b.setTextSize(14);
             b.setGravity(Gravity.CENTER);
             b.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
-            b.setBackground(fundo(cor, 18));
+            b.setBackground(fundo(cor, 24));
             b.setPadding(dp(8), dp(10), dp(8), dp(10));
+            b.setMinimumHeight(dp(48));   // alvo de toque de 48dp (Negar / Permitir)
             b.setOnClickListener(v -> acao.run());
             return b;
         }
@@ -2356,7 +2357,7 @@ public class FloatService extends Service {
             LinearLayout bt = new LinearLayout(tela);
             bt.setPadding(0, dp(12), 0, 0);
             LinearLayout.LayoutParams lb = new LinearLayout.LayoutParams(0, -2, 1);
-            lb.setMargins(dp(3), 0, dp(3), 0);
+            lb.setMargins(dp(4), 0, dp(4), 0);
             bt.addView(botaoTexto("Negar", 0xFF303035, () -> responderAprovacao(id, "negar")), lb);
             bt.addView(botaoTexto("Permitir", 0xFFEA580C, () -> responderAprovacao(id, "permitir")), lb);
             c.addView(bt);
