@@ -93,10 +93,10 @@ public class DockActivity extends Activity {
                 Ui.chave(this, prefs.getBoolean("dock_remotas", true), v -> { prefs.edit().putBoolean("dock_remotas", v).apply(); desenharGotas(); }), null));
         lista.addView(g);
         TextView q = Ui.texto(this, "Quais gotas aparecem", 14.5f, false, Ui.TEXTO);
-        q.setPadding(dp(4), dp(16), 0, 0);
+        q.setPadding(0, dp(16), 0, 0);   // na margem de 16dp
         lista.addView(q);
         TextView qd = Ui.texto(this, "Nenhuma marcada = todas. O dock mostra até 6 gotas.", 12.5f, false, Ui.TEXTO_2);
-        qd.setPadding(dp(4), dp(2), 0, dp(6));
+        qd.setPadding(0, dp(2), 0, dp(8));
         lista.addView(qd);
         blocoGotas = Ui.bloco(this);
         lista.addView(blocoGotas);
